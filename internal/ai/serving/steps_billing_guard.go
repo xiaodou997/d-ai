@@ -51,6 +51,9 @@ func (s *BillingGuardStep) Execute(ctx context.Context, req *Request) error {
 		req.BillingSnapshots[candidate.Key()] = snapshot
 		billableCandidates = append(billableCandidates, candidate)
 	}
+	if len(billableCandidates) == 0 && sawCandidate && req.ServiceTier == domain.ServiceTierUltraFast {
+		return apiError(http.StatusPaymentRequired, "ultrafast_price_missing", "A Codex route with explicit Ultra Fast retail and upstream prices is required")
+	}
 	if len(billableCandidates) == 0 && sawCandidate {
 		return apiError(http.StatusPaymentRequired, "no_price_configured",
 			"complete retail and upstream account pricing is required for an available route")

@@ -1,3 +1,4 @@
+import type { UltraFastRatesUSD } from "./ultraFastRates";
 export interface AuditLogItem {
   id: number;
   eventType: string;
@@ -186,6 +187,7 @@ export interface TokenPriceTierDTO {
   output_per_1m_usd: number;
   cache_write_per_1m_usd: number;
   cache_read_per_1m_usd: number;
+  ultra_fast?: UltraFastRatesUSD;
 }
 
 export interface PriceBookEntryDTO {
@@ -285,6 +287,8 @@ export interface UpstreamAccountEndpointDTO extends UpstreamAccountEndpointWrite
 }
 
 export interface UpstreamAccountTransferBindingDTO {
+  codex_context_window?: number;
+  codex_image_input?: "auto" | "text" | "text_image";
   model_code: string;
   capability_type: string;
   upstream_model_name: string;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { buildCodexConfig } from "../../apikeys/apiKeyUsageConfig";
 import PortalContentCard from "../../../page/PortalContentCard.vue";
 import PortalAiDocsCodeBlock from "../PortalAiDocsCodeBlock.vue";
 
@@ -8,18 +9,7 @@ const props = defineProps<{
   baseUrl: string;
 }>();
 
-const codexConfigToml = computed(() => `# ~/.codex/config.toml
-model_provider = "OpenAI"
-model = "gpt-5.5"
-review_model = "gpt-5.5"
-model_reasoning_effort = "xhigh"
-disable_response_storage = true
-
-[model_providers.OpenAI]
-name = "OpenAI"
-base_url = "${props.baseUrl}"
-wire_api = "responses"
-requires_openai_auth = true`);
+const codexConfigToml = computed(() => buildCodexConfig({ baseUrl: props.baseUrl }));
 
 const codexAuthJson = computed(() =>
   JSON.stringify(
@@ -91,6 +81,10 @@ const toolingBaseUrlRules = computed(() => [
         <ul class="ai-docs-list">
           <li>在平台「API 密钥」页面创建一个 <code>sk-</code> 前缀的密钥并复制。</li>
           <li>终端里安装 <code>@openai/codex</code>，然后把 Base URL 指向当前平台。</li>
+          <li>在「使用 API 密钥」里填写当前密钥可调用的模型 ID，并选择模型支持的推理强度。需要实时联网且上游支持时，可将网页搜索设为实时。</li>
+          <li>Codex 0.172 会用当前密钥读取 <code>/v1/codex/models</code>，模型列表包含分组别名。上下文窗口和图片输入能力取各可用上游都支持的范围。</li>
+          <li>服务档位默认跟随客户端。上游支持优先处理时，可在密钥弹窗选择 Fast，导出的配置会写入 <code>service_tier = "priority"</code>。</li>
+          <li>Ultra Fast 需要当前 Codex 账号的模型清单或已核实套餐支持该模型的档位，且分组售价和上游成本都已配置 Ultra Fast 价格。导出配置选择 Ultra Fast 后生效。</li>
           <li>Responses API 协议要保留 <code>wire_api = "responses"</code>。</li>
           <li>平台会把 Codex 请求的 <code>/responses</code> 规范化为 <code>/v1/responses</code>；已有的 <code>/v1</code> 配置仍可继续使用。</li>
         </ul>

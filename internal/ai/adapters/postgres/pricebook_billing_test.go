@@ -438,3 +438,53 @@ func TestUnattemptedRequestIsFree(t *testing.T) {
 		t.Fatalf("unattempted billing = %+v, want all amounts zero", zeroed)
 	}
 }
+
+type premiumBooks struct {
+	billingcontrol.Repository
+	books map[string]domain.PriceBookEntry
+}
+
+func (p *premiumBooks) GetEntry(_ context.Context, book, model, capability string) (domain.PriceBookEntry, error) {
+	return p.books[book], nil
+}
+
+func TestUltraFastBillingSnapshotsBothBooksAcrossContextBoundary(t *testing.T) {
+	limit := 10
+	book := func(rate float64) domain.PriceBookEntry {
+		return domain.PriceBookEntry{TokenPriceTiers: []domain.TokenPriceTier{
+			{UpToInputTokens: &limit, InputPerToken: 1e-6, UltraFast: &domain.TokenRates{InputPerToken: rate}},
+			{InputPerToken: 1e-6, UltraFast: &domain.TokenRates{InputPerToken: rate * 2, OutputPerToken: rate, CacheReadPerToken: rate / 2, CacheWritePerToken: rate}},
+		}}
+	}
+	books := &premiumBooks{books: map[string]domain.PriceBookEntry{"cost": book(2e-6), "retail": book(4e-6)}}
+	b := NewPriceBookBiller(billingcontrol.New(books, nil), nil, nil)
+	c := &domain.RouteCandidate{RouteID: "route", PoolID: "pool", FixedProviderType: domain.FixedProviderCodex, Protocol: domain.ProtocolOpenAIResponses, CapabilityType: domain.CapabilityChat, ModelCode: "alias", AccountPriceBookID: "cost", RetailPriceBookID: "retail", TenantMultiplier: 1, GroupDefaultUserMultiplier: 1}
+	req := &serving.Request{Candidate: c, Subject: &coreidentity.Subject{Scope: coreidentity.ScopeTenant, TenantID: "tenant"}, CapabilityType: domain.CapabilityChat, ServiceTier: domain.ServiceTierUltraFast}
+	snapshot, err := b.PrepareBilling(t.Context(), req, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if books.books["cost"].TokenPriceTiers[1].InputPerToken != 1e-6 {
+		t.Fatal("mutated standard price")
+	}
+	req.BillingSnapshots = map[string]domain.BillingSnapshot{c.Key(): snapshot}
+	for _, tc := range []struct {
+		prompt, output, read, write int
+		cost, retail                int64
+	}{{10, 0, 0, 0, 20, 40}, {12, 1, 2, 1, 42, 84}} {
+		req.UsageEvidence = domain.UsageEvidence{Protocol: domain.ProtocolOpenAIResponses, Fields: map[string]int{"input_tokens": tc.prompt, "output_tokens": tc.output, "cache_read_tokens": tc.read, "cache_write_tokens": tc.write}}
+		req.TokenUsage = req.UsageEvidence.Tokens()
+		got, err := b.Calculate(t.Context(), req)
+		if err != nil || got.CatalogBaseMicro != tc.cost || got.RetailBaseMicro != tc.retail || got.ServiceTier != domain.ServiceTierUltraFast {
+			t.Fatalf("usage %+v => cost=%d retail=%d err=%v", tc, got.CatalogBaseMicro, got.RetailBaseMicro, err)
+		}
+	}
+	for _, id := range []string{"retail", "cost"} {
+		saved := books.books[id]
+		books.books[id] = chatEntry()
+		if _, err := b.PrepareBilling(t.Context(), req, c); err == nil {
+			t.Fatalf("missing %s premium rates accepted", id)
+		}
+		books.books[id] = saved
+	}
+}

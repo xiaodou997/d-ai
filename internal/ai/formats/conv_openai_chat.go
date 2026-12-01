@@ -776,7 +776,7 @@ func openaiUsageToCanonical(raw json.RawMessage) *Usage {
 	}
 	if details, ok := decodeObject(fieldOr(obj, "prompt_tokens_details", "input_tokens_details")); ok {
 		u.CacheReadTokens, _ = asUint(field(details, "cached_tokens"))
-		u.CacheWriteTokens, _ = asUint(fieldOr(details, "cached_creation_tokens", "cache_creation_tokens"))
+		u.CacheWriteTokens, _ = asUint(fieldOr(details, "cache_write_tokens", "cache_creation_tokens", "cached_creation_tokens"))
 	}
 	if total, ok := asUint(field(obj, "total_tokens")); ok {
 		u.TotalTokens = total

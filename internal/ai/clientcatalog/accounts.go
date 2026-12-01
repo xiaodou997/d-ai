@@ -36,7 +36,9 @@ func (s *Service) ReadCredentialModels(ctx context.Context, poolID string) (map[
 	}
 	for _, ref := range refs {
 		result, until := s.accountSnapshot(ref)
-		out[ref.ID] = accountCatalog(ref.ID, result, until)
+		account := accountCatalog(ref.ID, result, until)
+		account.TokenVersion = ref.TokenVersion
+		out[ref.ID] = account
 		if s.supports(ref.ProviderType) {
 			s.loadAccount(ctx, ref, false, false)
 		}
@@ -262,6 +264,9 @@ func (s *Service) inspectAccount(ctx context.Context, ref domain.CredentialModel
 	if err != nil {
 		return Result{}, "", err
 	}
+	if snapshot.TokenVersion != 0 && snapshot.TokenVersion != ref.TokenVersion {
+		return Result{}, "", domain.ErrConflict
+	}
 	observedAt := snapshot.ObservedAt
 	if observedAt.IsZero() {
 		observedAt = s.now().UTC()
@@ -272,6 +277,7 @@ func (s *Service) inspectAccount(ctx context.Context, ref domain.CredentialModel
 		}
 		result := cloneResult(entry.result)
 		result.Source, result.ObservedAt = "cache", observedAt
+		result.verifiedCodexPlan = s.verifyCodexPlan(ctx, ref, credential, result.Models)
 		return result, entry.etag, nil
 	}
 	models := []clientruntime.ModelCard{}
@@ -286,7 +292,7 @@ func (s *Service) inspectAccount(ctx context.Context, ref domain.CredentialModel
 	if len(models) == 0 {
 		return Result{}, "", fmt.Errorf("provider returned an empty account model manifest")
 	}
-	return Result{Models: cloneModels(models), Source: "live", ProfileRevision: snapshot.ProfileRevision, ObservedAt: observedAt}, snapshot.ETag, nil
+	return Result{verifiedCodexPlan: s.verifyCodexPlan(ctx, ref, credential, models), Models: cloneModels(models), Source: "live", ProfileRevision: snapshot.ProfileRevision, ObservedAt: observedAt}, snapshot.ETag, nil
 }
 
 func accountCatalog(id string, result Result, until int64) domain.CredentialModelCatalog {
@@ -299,6 +305,9 @@ func accountCatalog(id string, result Result, until int64) domain.CredentialMode
 	}
 	for _, model := range result.Models {
 		out.Models = append(out.Models, model.ID)
+		if codexUltraFast(model, result.verifiedCodexPlan) {
+			out.UltraFastModels = append(out.UltraFastModels, model.ID)
+		}
 	}
 	return out
 }

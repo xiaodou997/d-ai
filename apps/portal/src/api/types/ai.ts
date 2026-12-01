@@ -152,6 +152,8 @@ export interface CredentialPoolsOutputBody {
 }
 
 export interface UpstreamModelBindingDTO {
+  codex_context_window?: number;
+  codex_image_input?: "auto" | "text" | "text_image";
   id: string;
   model_code: string;
   capability_type: string;
@@ -172,6 +174,8 @@ export interface UpstreamModelBindingsOutputBody {
 }
 
 export interface UpstreamModelBindingWriteRequest {
+  codex_context_window?: number;
+  codex_image_input?: "auto" | "text" | "text_image";
   model_code?: string;
   capability_type?: string;
   upstream_model_name?: string;

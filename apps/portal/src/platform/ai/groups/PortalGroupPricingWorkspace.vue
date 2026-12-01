@@ -157,6 +157,14 @@ function tokenSections(row: PortalGroupEffectivePriceRecord): PricingDisplaySect
       pricePair(tier.cache_write_per_1m_usd, "/1M", "cache", "缓存写入"),
       pricePair(tier.cache_read_per_1m_usd, "/1M", "cache", "缓存读取")
     );
+    if (tier.ultra_fast) {
+      lines.push(
+        pricePair(tier.ultra_fast.input_per_1m_usd, "/1M", "input", "Ultra Fast 输入"),
+        pricePair(tier.ultra_fast.output_per_1m_usd, "/1M", "output", "Ultra Fast 输出"),
+        pricePair(tier.ultra_fast.cache_write_per_1m_usd, "/1M", "cache", "Ultra Fast 缓存写入"),
+        pricePair(tier.ultra_fast.cache_read_per_1m_usd, "/1M", "cache", "Ultra Fast 缓存读取")
+      );
+    }
     return { key: `tier-${index}`, title: `输入上下文 ${upper}`, lines };
   });
 }

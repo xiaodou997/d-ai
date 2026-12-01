@@ -3351,6 +3351,8 @@ components:
         output_per_1m_usd:
           format: double
           type: number
+        ultra_fast:
+          $ref: "#/components/schemas/UltraFastTokenRatesDTO"
         up_to_input_tokens:
           format: int64
           type:
@@ -10385,7 +10387,7 @@ components:
           format: double
           type: number
         service_tier:
-          description: 服务档位：standard/fast
+          description: 服务档位：standard/fast/ultrafast
           type: string
         stream:
           description: 是否流式请求
@@ -10549,6 +10551,9 @@ components:
           description: 输出每 100 万 token 的 USD 单价
           format: double
           type: number
+        ultra_fast:
+          $ref: "#/components/schemas/UltraFastTokenRatesDTO"
+          description: Ultra Fast 独立 USD/百万 token 单价，未配置时关闭
         up_to_input_tokens:
           description: 包含边界的最大输入 token；null 表示无上限
           format: int64
@@ -10817,6 +10822,31 @@ components:
       required:
         - timeLabel
         - amountUsd
+      type: object
+    UltraFastTokenRatesDTO:
+      additionalProperties: false
+      properties:
+        cache_read_per_1m_usd:
+          format: double
+          minimum: 0
+          type: number
+        cache_write_per_1m_usd:
+          format: double
+          minimum: 0
+          type: number
+        input_per_1m_usd:
+          format: double
+          minimum: 0
+          type: number
+        output_per_1m_usd:
+          format: double
+          minimum: 0
+          type: number
+      required:
+        - input_per_1m_usd
+        - output_per_1m_usd
+        - cache_write_per_1m_usd
+        - cache_read_per_1m_usd
       type: object
     UpdateAccountRequest:
       additionalProperties: false
@@ -11621,6 +11651,17 @@ components:
       properties:
         capability_type:
           type: string
+        codex_context_window:
+          format: int64
+          maximum: 2147483647
+          minimum: 0
+          type: integer
+        codex_image_input:
+          enum:
+            - auto
+            - text
+            - text_image
+          type: string
         image_edit_max_output_count:
           format: int64
           type: integer
@@ -11678,6 +11719,17 @@ components:
           type: string
         capability_type:
           description: 能力类型
+          type: string
+        codex_context_window:
+          description: Codex 声明的上下文窗口；0 表示自动
+          format: int64
+          type: integer
+        codex_image_input:
+          description: Codex 图片输入声明
+          enum:
+            - auto
+            - text
+            - text_image
           type: string
         created_at:
           description: 创建时间，Unix 毫秒
@@ -11759,6 +11811,19 @@ components:
             - audio_tts
             - audio_stt
             - rerank
+          type: string
+        codex_context_window:
+          description: 声明上下文窗口，0 恢复自动
+          format: int64
+          maximum: 2147483647
+          minimum: 0
+          type: integer
+        codex_image_input:
+          description: 声明输入模态；auto 恢复自动
+          enum:
+            - auto
+            - text
+            - text_image
           type: string
         image_edit_max_output_count:
           description: 图生图单次最大输出张数
@@ -12682,7 +12747,7 @@ components:
           description: 响应摘要状态
           type: string
         service_tier:
-          description: 服务档位：standard/fast
+          description: 服务档位：standard/fast/ultrafast
           type: string
         stream:
           description: 是否流式请求

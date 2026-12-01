@@ -17,7 +17,9 @@ func TestReportedUsageControlsRetryAndResetsAttemptState(t *testing.T) {
 			failed = `{"type":"response.failed","response":{"status":"failed","error":{"message":"failed"},"usage":{"input_tokens":6,"output_tokens":0}}}`
 		}
 		transport := &sequenceTransport{responses: []*UpstreamResponse{
-			sseResp("event: response.created\ndata: {\"type\":\"response.created\"}\n\nevent: response.failed\ndata: " + failed + "\n\n"),
+			sseResp("event: response.created\ndata: {\"type\":\"response.created\"}\n\n" +
+				"event: codex.rate_limits\ndata: {\"type\":\"codex.rate_limits\",\"description\":{\"text\":\"quota metadata\"}}\n\n" +
+				"event: response.failed\ndata: " + failed + "\n\n"),
 			sseResp("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n"),
 		}}
 		w := httptest.NewRecorder()

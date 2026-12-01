@@ -6786,6 +6786,7 @@ export interface components {
             input_per_1m_usd: number;
             /** Format: double */
             output_per_1m_usd: number;
+            ultra_fast?: components["schemas"]["UltraFastTokenRatesDTO"];
             /** Format: int64 */
             up_to_input_tokens: number | null;
         };
@@ -10343,7 +10344,7 @@ export interface components {
              * @description 分组零售价格表原价USD 金额
              */
             retail_base_usd: number;
-            /** @description 服务档位：standard/fast */
+            /** @description 服务档位：standard/fast/ultrafast */
             service_tier: string;
             /** @description 是否流式请求 */
             stream: boolean;
@@ -10437,6 +10438,8 @@ export interface components {
              * @description 输出每 100 万 token 的 USD 单价
              */
             output_per_1m_usd: number;
+            /** @description Ultra Fast 独立 USD/百万 token 单价，未配置时关闭 */
+            ultra_fast?: components["schemas"]["UltraFastTokenRatesDTO"];
             /**
              * Format: int64
              * @description 包含边界的最大输入 token；null 表示无上限
@@ -10565,6 +10568,16 @@ export interface components {
             /** Format: double */
             amountUsd: number;
             timeLabel: string;
+        };
+        UltraFastTokenRatesDTO: {
+            /** Format: double */
+            cache_read_per_1m_usd: number;
+            /** Format: double */
+            cache_write_per_1m_usd: number;
+            /** Format: double */
+            input_per_1m_usd: number;
+            /** Format: double */
+            output_per_1m_usd: number;
         };
         UpdateAccountRequest: {
             /**
@@ -11005,6 +11018,10 @@ export interface components {
         UpstreamAccountTransferBindingDTO: {
             capability_type: string;
             /** Format: int64 */
+            codex_context_window?: number;
+            /** @enum {string} */
+            codex_image_input?: "auto" | "text" | "text_image";
+            /** Format: int64 */
             image_edit_max_output_count?: number;
             image_edit_transport?: string;
             /** Format: int64 */
@@ -11033,6 +11050,16 @@ export interface components {
             readonly $schema?: string;
             /** @description 能力类型 */
             capability_type: string;
+            /**
+             * Format: int64
+             * @description Codex 声明的上下文窗口；0 表示自动
+             */
+            codex_context_window?: number;
+            /**
+             * @description Codex 图片输入声明
+             * @enum {string}
+             */
+            codex_image_input?: "auto" | "text" | "text_image";
             /**
              * Format: int64
              * @description 创建时间，Unix 毫秒
@@ -11089,6 +11116,16 @@ export interface components {
              * @enum {string}
              */
             capability_type?: "chat" | "image" | "video" | "embedding" | "audio_tts" | "audio_stt" | "rerank";
+            /**
+             * Format: int64
+             * @description 声明上下文窗口，0 恢复自动
+             */
+            codex_context_window?: number;
+            /**
+             * @description 声明输入模态；auto 恢复自动
+             * @enum {string}
+             */
+            codex_image_input?: "auto" | "text" | "text_image";
             /**
              * Format: int64
              * @description 图生图单次最大输出张数
@@ -11694,7 +11731,7 @@ export interface components {
             request_source: string;
             /** @description 响应摘要状态 */
             response_summary_state: string;
-            /** @description 服务档位：standard/fast */
+            /** @description 服务档位：standard/fast/ultrafast */
             service_tier: string;
             /** @description 是否流式请求 */
             stream: boolean;

@@ -1,3 +1,4 @@
+import type { UltraFastRatesUSD } from "@/api/types/ultraFastRates";
 export interface PortalVisibleGroupRecord {
   id: string;
   name: string;
@@ -29,6 +30,7 @@ export interface PortalEffectiveTokenPriceTierRecord {
   output_per_1m_usd: number;
   cache_write_per_1m_usd: number;
   cache_read_per_1m_usd: number;
+  ultra_fast?: UltraFastRatesUSD;
 }
 
 export interface PortalVisibleGroupsApi<

@@ -56,6 +56,14 @@ func buildClientInvocation(req *Request, candidate *domain.RouteCandidate, prepa
 		AffinityKey: affinityKey,
 	}
 	if req != nil {
+		if req.Envelope != nil && req.Envelope.R != nil {
+			invocation.ThreadID = req.Envelope.R.Header.Get("thread-id")
+			invocation.WindowID = req.Envelope.R.Header.Get("x-codex-window-id")
+		}
+		if req.Subject != nil {
+			invocation.CallerScope = strings.Join([]string{req.Subject.TenantID, req.Subject.UserID, req.Subject.APIKeyID}, "\x00")
+		}
+		invocation.ServiceTier = req.ServiceTier
 		invocation.RequestID = req.RequestID
 		invocation.Credential = clientruntime.SnapshotCredential(req.SelectedCredential)
 		if req.Envelope != nil && req.Envelope.R != nil {

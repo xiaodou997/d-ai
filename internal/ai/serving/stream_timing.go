@@ -31,6 +31,13 @@ func streamChunkStartsToken(data, eventType string, protocol domain.UpstreamProt
 	case domain.ProtocolAnthropicMessages:
 		return hasNestedText(payload, "text", "thinking", "partial_json", "input_json")
 	case domain.ProtocolOpenAIResponses:
+		// A preamble can echo instructions or include descriptive text. It
+		// must not commit the stream before the first generated output.
+		switch eventType {
+		case "response.created", "response.queued", "response.in_progress", "response.metadata",
+			"codex.rate_limits", "codex.response.metadata", "keepalive":
+			return false
+		}
 		return hasNestedText(payload, "delta", "text", "output_text")
 	case domain.ProtocolGeminiGenerate:
 		return hasNestedText(payload, "text", "functionCall", "function_call")

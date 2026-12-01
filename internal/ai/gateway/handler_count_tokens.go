@@ -16,13 +16,17 @@ import (
 //
 //	{"input_tokens": 1234}
 func (s *Gateway) handleCountTokens(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32*1024*1024))
 	if err != nil {
 		WriteRuntimeErrorByProtocol(w, domain.ProtocolAnthropicMessages,
 			http.StatusBadRequest, "Failed to read request body.", "body_read_error")
 		return
 	}
 
+	if !validRequestObject(body) {
+		WriteRuntimeErrorByProtocol(w, domain.ProtocolAnthropicMessages, http.StatusBadRequest, invalidRequestObject, "invalid_body")
+		return
+	}
 	// Use json.RawMessage to count bytes verbatim without re-modelling
 	// the entire Anthropic request schema. This is robust to schema drift
 	// (new fields just contribute their bytes to the estimate, which is the

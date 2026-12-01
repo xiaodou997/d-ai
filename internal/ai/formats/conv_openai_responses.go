@@ -144,18 +144,15 @@ func openaiResponsesResponseFrom(body json.RawMessage) (*Response, bool) {
 	if !ok {
 		return nil, false
 	}
-	var sr StopReason
-	if hasToolUse(content) {
-		sr = StopToolUse
-	} else {
-		switch getStr(obj, "status") {
-		case "incomplete":
-			sr = StopMaxTokens
-		case "failed":
-			sr = StopUnknown
-		default:
-			sr = StopEndTurn
+	sr := StopEndTurn
+	if getStr(obj, "status") == "incomplete" {
+		sr = StopMaxTokens
+		details, _ := decodeObject(field(obj, "incomplete_details"))
+		if getStr(details, "reason") == "content_filter" {
+			sr = StopContentFiltered
 		}
+	} else if hasToolUse(content) {
+		sr = StopToolUse
 	}
 	resp := &Response{
 		ID:         strOr(obj, "id", "resp-unknown"),
@@ -169,13 +166,32 @@ func openaiResponsesResponseFrom(body json.RawMessage) (*Response, bool) {
 	return resp, true
 }
 
+// responsesFinishStatus maps a canonical stop reason to the Responses terminal status and detail.
+func responsesFinishStatus(stop *StopReason) (status, reason string) {
+	if stop == nil {
+		return "completed", ""
+	}
+	switch *stop {
+	case StopMaxTokens:
+		return "incomplete", "max_output_tokens"
+	case StopContentFiltered:
+		return "incomplete", "content_filter"
+	default:
+		return "completed", ""
+	}
+}
+
 func openaiResponsesResponseTo(resp *Response) json.RawMessage {
 	responseID := strings.ReplaceAll(resp.ID, "chatcmpl", "resp")
+	status, reason := responsesFinishStatus(resp.StopReason)
 	out := map[string]any{
 		"id":     responseID,
 		"object": "response",
-		"status": "completed",
+		"status": status,
 		"model":  resp.Model,
+	}
+	if reason != "" {
+		out["incomplete_details"] = map[string]any{"reason": reason}
 	}
 	var output []json.RawMessage
 	var messageContent []json.RawMessage
@@ -189,7 +205,7 @@ func openaiResponsesResponseTo(resp *Response) json.RawMessage {
 			id = responseID + "_msg_" + strconv.Itoa(msgIndex)
 		}
 		output = append(output, mustRaw(map[string]any{
-			"type": "message", "id": id, "role": "assistant", "status": "completed",
+			"type": "message", "id": id, "role": "assistant", "status": status,
 			"content": coalesceResponsesText(messageContent),
 		}))
 		messageContent = nil
@@ -216,10 +232,14 @@ func openaiResponsesResponseTo(resp *Response) json.RawMessage {
 			output = append(output, mustRaw(item))
 		case BlockToolUse:
 			flush()
-			output = append(output, mustRaw(map[string]any{
+			item := map[string]any{
 				"type": "function_call", "id": b.ID, "call_id": b.ID,
 				"name": b.Name, "arguments": canonicalizeToolArgs(b.Input),
-			}))
+			}
+			if reason != "" {
+				item["status"] = status
+			}
+			output = append(output, mustRaw(item))
 		case BlockToolResult:
 			flush()
 			item := map[string]any{"type": "function_call_output", "call_id": b.ToolUseID}

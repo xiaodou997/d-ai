@@ -10,15 +10,16 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/http/httpguts"
 	"xiaodou/dai/internal/ai/domain"
 )
 
 const (
-	CodexProfileRevision = "codex-cli@0.144.1+dai.2"
+	CodexProfileRevision = "codex-cli@" + codexClientVersion + "+dai.1"
 	codexBaseURL         = "https://chatgpt.com/backend-api/codex"
-	codexUserAgent       = "codex_cli_rs/0.144.1 (Ubuntu 22.4.0; x86_64) xterm-256color"
+	codexUserAgent       = "D-AI (Codex-compatible/" + codexClientVersion + ")"
 	codexOriginator      = "codex_cli_rs"
-	codexClientVersion   = "0.144.1"
+	codexClientVersion   = "0.172.0"
 )
 
 var codexUnsupportedResponseFields = []string{
@@ -36,24 +37,24 @@ var codexUnsupportedResponseFields = []string{
 	"stream_options",
 }
 
-type codexProfileV01441 struct{}
+type codexProfile struct{}
 
-func (codexProfileV01441) revision() string {
+func (codexProfile) revision() string {
 	return CodexProfileRevision
 }
 
-func (codexProfileV01441) supports(protocol domain.UpstreamProtocol) bool {
+func (codexProfile) supports(protocol domain.UpstreamProtocol) bool {
 	return protocol == domain.ProtocolOpenAIResponses
 }
 
-func (codexProfileV01441) prepare(in Invocation) (*WireRequest, error) {
+func (codexProfile) prepare(in Invocation) (*WireRequest, error) {
 	if in.Protocol != domain.ProtocolOpenAIResponses {
 		return nil, fmt.Errorf("codex profile requires %q, got %q", domain.ProtocolOpenAIResponses, in.Protocol)
 	}
 	// The ChatGPT Codex endpoint requires SSE even when the downstream API
 	// caller requests a single JSON response. Serving owns that aggregation.
 	wireStream := in.Operation != OperationCompact
-	body, err := applyCodexResponsesContract(in.Body, in.Model, wireStream, in.Operation)
+	body, err := applyCodexResponsesContract(in.Body, in.Model, wireStream, in.Operation, in.ServiceTier)
 	if err != nil {
 		return nil, err
 	}
@@ -66,23 +67,13 @@ func (codexProfileV01441) prepare(in Invocation) (*WireRequest, error) {
 	if contentType == "" {
 		contentType = "application/json"
 	}
-	headers := map[string]string{
-		"Authorization": "Bearer " + in.Credential.AccessToken,
-		"Content-Type":  contentType,
-		"OpenAI-Beta":   "responses=experimental",
-		"User-Agent":    codexUserAgent,
-		"originator":    codexOriginator,
-		"version":       codexClientVersion,
-	}
+	headers := codexHeaders(in.Credential)
+	headers["Content-Type"] = contentType
 	if wireStream {
 		headers["Accept"] = "text/event-stream"
 	} else {
 		headers["Accept"] = "application/json"
 	}
-	if validHeaderValue(in.Credential.AccountID) {
-		headers["chatgpt-account-id"] = strings.TrimSpace(in.Credential.AccountID)
-	}
-
 	affinity := strings.TrimSpace(in.AffinityKey)
 	if affinity == "" {
 		affinity = codexPromptCacheKey(body)
@@ -90,13 +81,19 @@ func (codexProfileV01441) prepare(in Invocation) (*WireRequest, error) {
 	if affinity == "" {
 		affinity = strings.TrimSpace(in.RequestID)
 	}
+	scope := in.Credential.ID + "\x00" + in.CallerScope + "\x00"
 	if affinity != "" {
-		sessionID := stableCodexID("session", in.Credential.ID+":"+affinity)
-		headers["session_id"] = sessionID
-		headers["conversation_id"] = sessionID
+		sessionID := stableCodexID("session", scope+affinity)
+		threadID := sessionID
+		if validHeaderValue(in.ThreadID) {
+			threadID = stableCodexID("thread", scope+in.ThreadID)
+		}
+		headers["session-id"] = sessionID
+		headers["thread-id"] = threadID
+		headers["x-client-request-id"] = threadID
 	}
-	if in.RequestID != "" {
-		headers["x-codex-window-id"] = stableCodexID("window", in.Credential.ID+":"+in.RequestID)
+	if validHeaderValue(in.WindowID) {
+		headers["x-codex-window-id"] = stableCodexID("window", scope+in.WindowID)
 	}
 	if installationID := credentialMetadataString(in.Credential.Metadata,
 		"x_codex_installation_id", "installation_id"); validHeaderValue(installationID) {
@@ -112,20 +109,25 @@ func (codexProfileV01441) prepare(in Invocation) (*WireRequest, error) {
 	}, nil
 }
 
-func (codexProfileV01441) prepareInspection(in Inspection) (*WireRequest, error) {
-	if in.Credential.AccessToken == "" {
-		return nil, fmt.Errorf("codex model inspection requires an access token")
-	}
+func codexHeaders(credential Credential) map[string]string {
 	headers := map[string]string{
-		"Authorization": "Bearer " + in.Credential.AccessToken,
-		"Accept":        "application/json",
+		"Authorization": "Bearer " + credential.AccessToken,
 		"User-Agent":    codexUserAgent,
 		"originator":    codexOriginator,
 		"version":       codexClientVersion,
 	}
-	if validHeaderValue(in.Credential.AccountID) {
-		headers["chatgpt-account-id"] = strings.TrimSpace(in.Credential.AccountID)
+	if validHeaderValue(credential.AccountID) {
+		headers["chatgpt-account-id"] = strings.TrimSpace(credential.AccountID)
 	}
+	return headers
+}
+
+func (codexProfile) prepareInspection(in Inspection) (*WireRequest, error) {
+	if in.Credential.AccessToken == "" {
+		return nil, fmt.Errorf("codex model inspection requires an access token")
+	}
+	headers := codexHeaders(in.Credential)
+	headers["Accept"] = "application/json"
 	if etag := strings.TrimSpace(in.IfNoneMatch); validHeaderValue(etag) {
 		headers["If-None-Match"] = etag
 	}
@@ -137,7 +139,7 @@ func (codexProfileV01441) prepareInspection(in Inspection) (*WireRequest, error)
 	}, nil
 }
 
-func (codexProfileV01441) decodeModels(body []byte) ([]ModelCard, error) {
+func (codexProfile) decodeModels(body []byte) ([]ModelCard, error) {
 	var envelope struct {
 		Models []map[string]any `json:"models"`
 	}
@@ -148,6 +150,7 @@ func (codexProfileV01441) decodeModels(body []byte) ([]ModelCard, error) {
 		return nil, fmt.Errorf("codex models manifest is empty")
 	}
 	capabilityFields := []string{
+		"input_modalities", "context_window", "max_context_window",
 		"use_responses_lite",
 		"supports_reasoning_summary_parameter",
 		"default_reasoning_level",
@@ -187,7 +190,7 @@ func (codexProfileV01441) decodeModels(body []byte) ([]ModelCard, error) {
 	return models, nil
 }
 
-func applyCodexResponsesContract(body []byte, model string, stream bool, operation OperationKind) ([]byte, error) {
+func applyCodexResponsesContract(body []byte, model string, stream bool, operation OperationKind, serviceTier domain.ServiceTier) ([]byte, error) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var doc map[string]any
@@ -196,6 +199,11 @@ func applyCodexResponsesContract(body []byte, model string, stream bool, operati
 	}
 	if doc == nil {
 		return nil, fmt.Errorf("responses body must be an object")
+	}
+	if serviceTier == domain.ServiceTierUltraFast {
+		doc["service_tier"] = string(serviceTier)
+	} else if strings.EqualFold(strings.TrimSpace(anyString(doc["service_tier"])), string(domain.ServiceTierUltraFast)) {
+		return nil, fmt.Errorf("Ultra Fast requires a verified service tier")
 	}
 	if strings.TrimSpace(model) != "" {
 		doc["model"] = strings.TrimSpace(model)
@@ -386,5 +394,5 @@ func stableCodexID(kind, seed string) string {
 
 func validHeaderValue(value string) bool {
 	value = strings.TrimSpace(value)
-	return value != "" && len(value) <= 1024 && !strings.ContainsAny(value, "\r\n")
+	return value != "" && len(value) <= 1024 && httpguts.ValidHeaderFieldValue(value)
 }

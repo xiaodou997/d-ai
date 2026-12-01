@@ -12,7 +12,7 @@ import (
 
 // These read-only subscription endpoints follow the native clients. Quota
 // responses are reduced to numeric facts; identities and raw bodies stay local.
-func (p codexProfileV01441) prepareQuota(in Inspection) (*WireRequest, error) {
+func (p codexProfile) prepareQuota(in Inspection) (*WireRequest, error) {
 	req, err := p.prepareInspection(in)
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func (antigravityProfileV1016) prepareQuota(in Inspection) (*WireRequest, error)
 		Headers: map[string]string{"Authorization": "Bearer " + in.Credential.AccessToken, "Content-Type": "application/json", "Accept": "application/json", "User-Agent": antigravityUserAgent, "x-client-name": "antigravity", "x-goog-api-client": antigravityGoogleAPIClient}, Body: body}, nil
 }
 
-func (codexProfileV01441) decodeQuota(body []byte, now time.Time) ([]domain.CredentialQuota, error) {
+func (codexProfile) decodeQuota(body []byte, now time.Time) ([]domain.CredentialQuota, error) {
 	return upstreamquota.CodexUsage(body, now)
 }
 func (claudeProfileV21220) decodeQuota(body []byte, now time.Time) ([]domain.CredentialQuota, error) {

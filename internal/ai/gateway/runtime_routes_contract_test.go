@@ -32,6 +32,7 @@ func TestIndustryStandardRuntimeRouteContract(t *testing.T) {
 		http.MethodGet + " /v1/tasks/{taskID}",
 		http.MethodPost + " /v1/tasks/{taskID}/cancel",
 		http.MethodGet + " /v1/models",
+		http.MethodGet + " /v1/codex/models",
 		http.MethodPost + " /v1/chat/completions",
 		http.MethodPost + " /v1/responses",
 		http.MethodPost + " /v1/embeddings",

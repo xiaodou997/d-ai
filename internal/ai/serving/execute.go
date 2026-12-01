@@ -176,6 +176,10 @@ func (s *ExecuteStep) Execute(ctx context.Context, req *Request) error {
 		return apiErrorWithCause(503, "credential_state_unavailable", "upstream credentials cannot be verified", err)
 	}
 
+	ultraFastProofs, err := s.ultraFastCandidates(executionCtx, req)
+	if err != nil {
+		return err
+	}
 	// The upstream body is (re)built per picked candidate: its bytes embed both
 	// the provider wire format (client→provider conversion) and the upstream
 	// model name, so it must track the actually-selected route — including the
@@ -241,6 +245,12 @@ func (s *ExecuteStep) Execute(ctx context.Context, req *Request) error {
 			req.SelectedCredential = cred
 		}
 
+		if req.ServiceTier == domain.ServiceTierUltraFast && !validUltraFastCredential(ultraFastProofs[cand.Key()], req.SelectedCredential, time.Now().UnixMilli()) {
+			req.UsedCandidates[cand.Key()] = true
+			req.SelectedCredential = nil
+			lastErr = apiError(503, "ultrafast_entitlement_changed", "Ultra Fast entitlement must be refreshed")
+			continue
+		}
 		// Build (or rebuild) the upstream body for the selected route. The body
 		// embeds the provider wire format and upstream model, so any change of
 		// route — including the first pick when it isn't candidates[0] — requires

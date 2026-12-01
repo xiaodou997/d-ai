@@ -331,6 +331,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	})
 
 	runtimeGateway := gateway.New(gateway.Deps{
+		CodexCatalog:  aiadapters.NewCodexCatalog(grantChecker, routeInspector, commercialRepo, poolModelCatalog),
 		Logger:        appLogger,
 		Postgres:      pool,
 		Pipeline:      pipeline,

@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -215,5 +216,31 @@ func TestLoadUpstreamTestBindingUsesDomainStore(t *testing.T) {
 	}
 	if got.ImagePolicy.StreamMode != domain.ImageStreamModeForceStream || got.ImagePolicy.UpstreamResponseFormat != domain.ImageResponseFormatB64 {
 		t.Fatalf("image policy = %+v", got.ImagePolicy)
+	}
+}
+
+func TestCodexBindingCapabilitiesRoundTrip(t *testing.T) {
+	n := int64(64000)
+	raw, err := mergeImageGenerationBindingPolicy([]byte(`{"custom":"keep"}`), upstreamModelBindingWriteRequest{CodexContextWindow: &n, CodexImageInput: "text_image"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := domain.UpstreamModelBinding{ConfigJSON: raw}
+	dto := bindingRecordToDTO(item)
+	if dto.CodexContextWindow != n || dto.CodexImageInput != "text_image" {
+		t.Fatalf("bad binding %+v", dto)
+	}
+	x := transferBindingToWriteRequest(bindingRecordToTransferDTO(item))
+	if x.CodexContextWindow == nil || *x.CodexContextWindow != n || x.CodexImageInput != "text_image" {
+		t.Fatal("transfer lost capabilities")
+	}
+	zero := int64(0)
+	raw, err = mergeImageGenerationBindingPolicy(raw, upstreamModelBindingWriteRequest{CodexContextWindow: &zero, CodexImageInput: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if json.Unmarshal(raw, &cfg) != nil || cfg["codex"] != nil || cfg["custom"] != "keep" {
+		t.Fatalf("bad reset: %s", raw)
 	}
 }

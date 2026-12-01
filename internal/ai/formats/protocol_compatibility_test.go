@@ -125,3 +125,75 @@ func TestGeminiThinkingLevelSurvivesCrossProtocolConversion(t *testing.T) {
 		}
 	}
 }
+
+func TestChatToResponsesFinishStatus(t *testing.T) {
+	for _, tc := range []struct {
+		finish, status, reason string
+	}{
+		{"length", "incomplete", "max_output_tokens"},
+		{"content_filter", "incomplete", "content_filter"},
+		{"stop", "completed", ""},
+	} {
+		t.Run(tc.finish, func(t *testing.T) {
+			check := func(raw json.RawMessage) {
+				t.Helper()
+				var response struct {
+					Status  string
+					Details *struct{ Reason string } `json:"incomplete_details"`
+					Output  []struct {
+						Status  string
+						Content []struct{ Text string }
+					}
+					Usage struct {
+						Total int `json:"total_tokens"`
+					}
+				}
+				if err := json.Unmarshal(raw, &response); err != nil {
+					t.Fatal(err)
+				}
+				if response.Status != tc.status || response.Usage.Total != 7 || len(response.Output) != 1 || response.Output[0].Status != tc.status || len(response.Output[0].Content) != 1 || response.Output[0].Content[0].Text != "hello" {
+					t.Fatalf("unexpected response: %s", raw)
+				}
+				if tc.reason == "" && response.Details != nil || tc.reason != "" && (response.Details == nil || response.Details.Reason != tc.reason) {
+					t.Fatalf("unexpected incomplete_details: %s", raw)
+				}
+			}
+			const usage = `{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}`
+			body, err := ConvertResponse(FormatOpenAIChat, FormatOpenAIResponses, []byte(
+				`{"choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"`+tc.finish+`"}],"usage":`+usage+`}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(body)
+
+			provider, _ := NewStreamProvider(FormatOpenAIChat, "example")
+			emitter, _ := NewStreamEmitter(FormatOpenAIResponses)
+			stream := pumpStream(t, provider, emitter, []string{
+				`data: {"choices":[{"delta":{"content":"hello"},"finish_reason":null}]}`,
+				`data: {"choices":[{"delta":{},"finish_reason":"` + tc.finish + `"}]}`,
+				`data: {"choices":[],"usage":` + usage + `}`,
+				`data: [DONE]`,
+			})
+			events, _ := collectSSE(t, stream)
+			var terminals int
+			for _, event := range events {
+				switch typ := getStr(event, "type"); typ {
+				case "response.completed", "response.incomplete":
+					terminals++
+					if typ != "response."+tc.status {
+						t.Fatalf("unexpected terminal event %q", typ)
+					}
+					check(field(event, "response"))
+				case "response.output_item.done":
+					item, _ := decodeObject(field(event, "item"))
+					if got := getStr(item, "status"); got != tc.status {
+						t.Fatalf("output item status = %q", got)
+					}
+				}
+			}
+			if terminals != 1 {
+				t.Fatalf("got %d terminal events", terminals)
+			}
+		})
+	}
+}

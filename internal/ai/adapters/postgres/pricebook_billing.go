@@ -110,6 +110,20 @@ func (b *PriceBookBiller) PrepareBilling(ctx context.Context, req *serving.Reque
 		return domain.BillingSnapshot{}, fmt.Errorf("invalid account price entry: %w", err)
 	}
 
+	if req.ServiceTier == domain.ServiceTierUltraFast {
+		if !cand.IsPoolRoute() || cand.FixedProviderType != domain.FixedProviderCodex || cand.Protocol != domain.ProtocolOpenAIResponses || cand.CapabilityType != domain.CapabilityChat {
+			return domain.BillingSnapshot{}, domain.ErrNotFound
+		}
+		var ok bool
+		retailEntry.TokenPriceTiers, ok = corebilling.UltraFastTiers(retailEntry.TokenPriceTiers)
+		if !ok {
+			return domain.BillingSnapshot{}, domain.ErrNotFound
+		}
+		accountEntry.TokenPriceTiers, ok = corebilling.UltraFastTiers(accountEntry.TokenPriceTiers)
+		if !ok {
+			return domain.BillingSnapshot{}, domain.ErrNotFound
+		}
+	}
 	groupName := cand.GroupName
 	if groupName == "" {
 		groupName = cand.GroupID
@@ -161,6 +175,9 @@ func (b *PriceBookBiller) Calculate(_ context.Context, req *serving.Request) (do
 	snapshot, ok := req.BillingSnapshots[req.Candidate.Key()]
 	if !ok {
 		return domain.BillingResult{}, errors.New("billing snapshot is missing for winning route")
+	}
+	if req.ServiceTier == domain.ServiceTierUltraFast && snapshot.ServiceTier != req.ServiceTier {
+		return domain.BillingResult{}, errors.New("Ultra Fast billing snapshot is missing")
 	}
 	usage := settlementUsage(req)
 	units, unitType := billableUnitsForCapability(usage, req.CapabilityType)

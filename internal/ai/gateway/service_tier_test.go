@@ -27,7 +27,9 @@ func TestParseServiceTier_PriorityIsFast(t *testing.T) {
 }
 
 func TestParseServiceTier_Invalid(t *testing.T) {
-	if _, err := parseServiceTier([]byte(`{"model":"gpt-5.5","service_tier":"premium"}`), "application/json"); err == nil {
-		t.Fatal("expected invalid service tier error")
+	for _, name := range []string{"premium", "unknown"} {
+		if _, err := parseServiceTier([]byte(`{"model":"example","service_tier":"`+name+`"}`), "application/json"); err == nil {
+			t.Errorf("unconfigured service tier %q accepted", name)
+		}
 	}
 }

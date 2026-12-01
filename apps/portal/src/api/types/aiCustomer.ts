@@ -1,3 +1,4 @@
+import type { UltraFastRatesUSD } from "./ultraFastRates";
 // AI 用户自助（userType=4）类型 —— 对齐统一后端 Huma self 端点的 snake_case DTO。
 // 见 internal/ai/transport/{user_self,apikeys,usage,pricing}.go。
 
@@ -75,6 +76,7 @@ export interface AiEffectiveTokenPriceTier {
   output_per_1m_usd: number;
   cache_write_per_1m_usd: number;
   cache_read_per_1m_usd: number;
+  ultra_fast?: UltraFastRatesUSD;
 }
 
 export interface AiGroupEffectivePricesOutput {

@@ -57,9 +57,11 @@ func normalizeServiceTier(raw string) (domain.ServiceTier, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "auto", "default", "standard":
 		return domain.ServiceTierStandard, nil
+	case "ultrafast":
+		return domain.ServiceTierUltraFast, nil
 	case "priority", "fast":
 		return domain.ServiceTierFast, nil
 	default:
-		return "", fmt.Errorf("invalid service_tier %q: expected standard, fast, priority, auto, or default", raw)
+		return "", fmt.Errorf("invalid service_tier %q: expected standard, fast, priority, ultrafast, auto, or default", raw)
 	}
 }

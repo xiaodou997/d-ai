@@ -17,7 +17,7 @@ const (
 	DefaultCacheTTL       = 10 * time.Minute
 	DefaultFailureBackoff = time.Minute
 	DefaultFetchTimeout   = 15 * time.Second
-	FallbackRevision      = "builtin-model-catalog@2026-10-17"
+	FallbackRevision      = "builtin-model-catalog@2026-12-01"
 )
 
 type CredentialReader interface {
@@ -26,11 +26,12 @@ type CredentialReader interface {
 }
 
 type Result struct {
-	Models          []clientruntime.ModelCard
-	Source          string
-	ProfileRevision string
-	ObservedAt      time.Time
-	Accounts        []domain.CredentialModelCatalog
+	verifiedCodexPlan string
+	Models            []clientruntime.ModelCard
+	Source            string
+	ProfileRevision   string
+	ObservedAt        time.Time
+	Accounts          []domain.CredentialModelCatalog
 }
 
 type cacheEntry struct {
@@ -200,6 +201,9 @@ func FallbackModels(provider domain.FixedProviderType) []clientruntime.ModelCard
 	switch provider {
 	case domain.FixedProviderCodex:
 		ids = []string{
+			"gpt-6.2-sol",
+			"gpt-6.2-astra",
+			"gpt-6.1-terra",
 			"gpt-6-astra",
 			"gpt-6.1-sol",
 			"gpt-6-sol",

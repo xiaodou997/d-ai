@@ -16,12 +16,19 @@ export interface ApiKeyUsageConfigOptions {
   apiKey: string;
   platform: ApiKeyUsagePlatform;
   model?: string;
+  reasoningEffort?: CodexReasoningEffort;
+  webSearch?: CodexWebSearch;
+  serviceTier?: "default" | "priority" | "ultrafast";
 }
 
-const DEFAULT_CODEX_MODEL = "gpt-5.5";
+export const DEFAULT_CODEX_MODEL = "gpt-6.1-sol";
+export const CODEX_REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const CODEX_SEARCH_MODES = ["disabled", "cached", "live"] as const;
+type CodexReasoningEffort = typeof CODEX_REASONING_EFFORTS[number] | "default";
+type CodexWebSearch = typeof CODEX_SEARCH_MODES[number] | "default";
 
 function normalizedBaseUrl(baseUrl: string) {
-  return baseUrl.replace(/\/$/, "");
+  return baseUrl.replace(/\/+$/, "");
 }
 
 function quoteShellValue(value: string) {
@@ -36,12 +43,34 @@ function claudePath(platform: ApiKeyUsagePlatform) {
   return platform === "windows" ? "%USERPROFILE%\\.claude\\settings.json" : "~/.claude/settings.json";
 }
 
+export function buildCodexConfig(options: Pick<ApiKeyUsageConfigOptions, "baseUrl" | "model" | "reasoningEffort" | "webSearch" | "serviceTier">) {
+  const model = JSON.stringify(options.model?.trim() || DEFAULT_CODEX_MODEL);
+  const effort = options.reasoningEffort ?? "xhigh";
+  const lines = [
+    'model_provider = "OpenAI"',
+    `model = ${model}`,
+    `review_model = ${model}`
+  ];
+  if (effort !== "default") lines.push(`model_reasoning_effort = "${effort}"`);
+  if (options.webSearch && options.webSearch !== "default") lines.push(`web_search = "${options.webSearch}"`);
+  if (options.serviceTier) lines.push(`service_tier = "${options.serviceTier}"`);
+  return [
+    ...lines,
+    "",
+    "[model_providers.OpenAI]",
+    'name = "OpenAI"',
+    `base_url = ${JSON.stringify(normalizedBaseUrl(options.baseUrl))}`,
+    `model_catalog_url = ${JSON.stringify(normalizedBaseUrl(options.baseUrl).replace(/\/v1$/, "") + "/v1/codex/models")}`,
+    'wire_api = "responses"',
+    "requires_openai_auth = true"
+  ].join("\n");
+}
+
 export function buildApiKeyUsageFiles(
   tool: ApiKeyUsageTool,
   options: ApiKeyUsageConfigOptions
 ): ApiKeyUsageFile[] {
   const baseUrl = normalizedBaseUrl(options.baseUrl);
-  const model = options.model || DEFAULT_CODEX_MODEL;
 
   if (tool === "codex") {
     return [
@@ -50,17 +79,7 @@ export function buildApiKeyUsageFiles(
         label: "Codex 配置",
         path: codexPath(options.platform, "config.toml"),
         filename: "config.toml",
-        content: `model_provider = "OpenAI"
-model = "${model}"
-review_model = "${model}"
-model_reasoning_effort = "xhigh"
-disable_response_storage = true
-
-[model_providers.OpenAI]
-name = "OpenAI"
-base_url = "${baseUrl}"
-wire_api = "responses"
-requires_openai_auth = true`,
+        content: buildCodexConfig(options),
         mimeType: "application/toml;charset=utf-8",
         containsSecret: false
       },

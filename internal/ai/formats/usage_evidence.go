@@ -86,7 +86,7 @@ func ObserveUsage(prev domain.UsageEvidence, data []byte, event string, protocol
 			outputDetails = obj(usage["completion_tokens_details"])
 		}
 		read("cache_read_tokens", inputDetails, "cached_tokens")
-		read("cache_write_tokens", inputDetails, "cache_write_tokens", "cache_creation_tokens")
+		read("cache_write_tokens", inputDetails, "cache_write_tokens", "cache_creation_tokens", "cached_creation_tokens")
 		read("cache_read_tokens", usage, "cache_read_input_tokens")
 		read("cache_write_tokens", usage, "cache_creation_input_tokens")
 		read("reasoning_tokens", outputDetails, "reasoning_tokens")

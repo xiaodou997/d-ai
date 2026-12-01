@@ -130,8 +130,9 @@ const (
 type ServiceTier string
 
 const (
-	ServiceTierStandard ServiceTier = "standard"
-	ServiceTierFast     ServiceTier = "fast"
+	ServiceTierStandard  ServiceTier = "standard"
+	ServiceTierFast      ServiceTier = "fast"
+	ServiceTierUltraFast ServiceTier = "ultrafast"
 )
 
 // TaskStatus describes the lifecycle of an async task.

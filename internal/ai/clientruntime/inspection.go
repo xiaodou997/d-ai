@@ -2,6 +2,7 @@ package clientruntime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -125,6 +126,14 @@ func (r *Runtime) Inspect(ctx context.Context, in Inspection) (InspectionSnapsho
 		}
 	}
 	if in.Want == InspectQuota {
+		if in.Provider == domain.FixedProviderCodex {
+			var subscription struct {
+				Plan string `json:"plan_type"`
+			}
+			if json.Unmarshal(body, &subscription) == nil {
+				snapshot.CodexPlan = subscription.Plan
+			}
+		}
 		snapshot.Quotas, err = profile.(quotaProfile).decodeQuota(body, snapshot.ObservedAt)
 	} else {
 		snapshot.Models, err = profile.(inspectionProfile).decodeModels(body)

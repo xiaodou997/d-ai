@@ -209,7 +209,67 @@ func TestCodexFallbackContainsCurrentSubscriptionSuggestionsOnly(t *testing.T) {
 			t.Fatalf("retired subscription model remains suggested: %s", retired)
 		}
 	}
-	if !slices.Contains(ids, "gpt-6.1-sol") || !slices.Contains(ids, "gpt-6-luna") {
-		t.Fatalf("current subscription suggestions missing: %v", ids)
+	for _, model := range []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna"} {
+		if !slices.Contains(ids, model) {
+			t.Errorf("missing model suggestion %q", model)
+		}
+	}
+}
+
+func TestCodexLimitsIntersectAccountsAndRespectUnknowns(t *testing.T) {
+	reader := modelReader("a", "b")
+	s := New(reader, inspectorStub{supported: false}, nil)
+	refs, err := reader.ListModelCredentials(t.Context(), "pool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		window := float64(40000)
+		modes := []any{"text", "image"}
+		if ref.ID == "b" {
+			window = 20000
+			modes = []any{"text"}
+		}
+		s.entries[ref.ID] = cacheEntry{identity: ref, expiresAt: time.Now().Add(time.Hour), result: Result{Models: []clientruntime.ModelCard{{ID: "upstream", Capabilities: map[string]any{"context_window": window, "input_modalities": modes}}}}}
+	}
+	limits, err := s.CodexPoolLimits(t.Context(), "pool")
+	if err != nil || limits.Models["upstream"].ImageInput || limits.Models["upstream"].ContextWindow != 20000 {
+		t.Fatalf("intersection %+v %v", limits, err)
+	}
+	delete(s.entries, "b")
+	limits, err = s.CodexPoolLimits(t.Context(), "pool")
+	if err != nil || limits.Complete || limits.Models["upstream"].ContextWindow != 0 || limits.Models["upstream"].ImageInput {
+		t.Fatalf("unknown account advertised capability %+v %v", limits, err)
+	}
+}
+
+func TestUltraFastRevalidatesProPlanOnUnchangedModelManifest(t *testing.T) {
+	reader := modelReader("a")
+	plan := "pro_max"
+	ref := domain.CredentialModelIdentity{ID: "a", PoolID: "pool", ProviderType: domain.FixedProviderCodex, TokenVersion: 1}
+	s := New(reader, inspectorStub{supported: true, inspect: func(ctx context.Context, in clientruntime.Inspection) (clientruntime.InspectionSnapshot, error) {
+		if in.Want == clientruntime.InspectQuota {
+			return clientruntime.InspectionSnapshot{CodexPlan: plan, TokenVersion: 1}, nil
+		}
+		if in.IfNoneMatch != "" {
+			return clientruntime.InspectionSnapshot{NotModified: true, TokenVersion: 1}, nil
+		}
+		return clientruntime.InspectionSnapshot{ETag: "v1", TokenVersion: 1, Models: []clientruntime.ModelCard{{ID: "gpt-6.2-sol"}, {ID: "gpt-6.2-astra"}, {ID: "explicit", Capabilities: map[string]any{"service_tiers": []any{map[string]any{"id": "ultrafast"}}}}}}, nil
+	}}, nil)
+	entry := cacheEntry{}
+	for _, tc := range []struct {
+		plan string
+		want []string
+	}{{"pro_max", []string{"explicit", "gpt-6.2-astra", "gpt-6.2-sol"}}, {"pro", []string{"explicit", "gpt-6.2-sol"}}, {"plus", []string{"explicit"}}, {"", []string{"explicit"}}} {
+		plan = tc.plan
+		r, etag, err := s.inspectAccount(t.Context(), ref, entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := accountCatalog("a", r, time.Now().Add(time.Minute).UnixMilli()).UltraFastModels
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("verified plan %q yielded %v, want %v", plan, got, tc.want)
+		}
+		entry = cacheEntry{identity: ref, result: r, etag: etag}
 	}
 }

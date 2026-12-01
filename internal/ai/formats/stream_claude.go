@@ -48,29 +48,6 @@ func (p *claudeProvider) ensureStarted(out *[]StreamFrame) {
 	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvStart})
 }
 
-func (p *claudeProvider) mergeUsage(u *Usage) {
-	if u == nil {
-		return
-	}
-	if p.usage == nil {
-		p.usage = u
-		return
-	}
-	if u.InputTokens > 0 {
-		p.usage.InputTokens = u.InputTokens
-	}
-	if u.OutputTokens > 0 {
-		p.usage.OutputTokens = u.OutputTokens
-	}
-	if u.CacheReadTokens > 0 {
-		p.usage.CacheReadTokens = u.CacheReadTokens
-	}
-	if u.CacheWriteTokens > 0 {
-		p.usage.CacheWriteTokens = u.CacheWriteTokens
-	}
-	p.usage.TotalTokens = p.usage.InputTokens + p.usage.OutputTokens
-}
-
 func (p *claudeProvider) PushLine(line []byte) ([]StreamFrame, error) {
 	raw, ok := decodeSSEData(line)
 	if !ok {
@@ -90,7 +67,7 @@ func (p *claudeProvider) PushLine(line []byte) ([]StreamFrame, error) {
 			if s := getStr(msg, "model"); s != "" {
 				p.seenModel = s
 			}
-			p.mergeUsage(claudeUsageToCanonical(field(msg, "usage")))
+			p.usage = mergeClaudeUsage(p.usage, field(msg, "usage"))
 		}
 		p.ensureStarted(&out)
 	case "content_block_start":
@@ -204,7 +181,7 @@ func (p *claudeProvider) handleMessageDelta(obj map[string]json.RawMessage, out 
 	}
 	stop := getStr(delta, "stop_reason")
 	finish := claudeStopToOpenAIFinish(stop, stop == "tool_use")
-	p.mergeUsage(claudeUsageToCanonical(field(obj, "usage")))
+	p.usage = mergeClaudeUsage(p.usage, field(obj, "usage"))
 	id, model := p.identity()
 	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvFinish,
 		FinishReason: finish, HasFinish: true, Usage: p.usage})
@@ -427,7 +404,7 @@ func (e *claudeEmitter) Emit(frame StreamFrame) ([]byte, error) {
 			"delta": map[string]any{
 				"stop_reason":   openaiFinishToClaudeStop(frame.FinishReason),
 				"stop_sequence": nil},
-			"usage": map[string]any{"input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens}})...)
+			"usage": canonicalUsageToClaude(usage)})...)
 		out = append(out, encodeSSE("message_stop", map[string]any{"type": "message_stop"})...)
 		e.finished = true
 		return out, nil

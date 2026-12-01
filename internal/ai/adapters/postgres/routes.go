@@ -72,8 +72,9 @@ func capabilityTypeFromProtocol(protocol domain.UpstreamProtocol) domain.Capabil
 // routeRow holds one resolved candidate (a row of ai_group_targets joined to its
 // group, target account/pool, and explicit upstream model binding).
 type routeRow struct {
-	RouteID   string // ai_group_targets.id
-	ModelCode string
+	UltraFastPriced bool
+	RouteID         string // ai_group_targets.id
+	ModelCode       string
 
 	PriceBookID      *string // 租户结算价格表（COALESCE account→pool）
 	TenantMultiplier float64
@@ -120,6 +121,11 @@ func (s *RouteInspector) listRoutesForModels(ctx context.Context, modelCodes []s
 	if len(modelCodes) == 0 || len(groupIDs) == 0 {
 		return nil, nil
 	}
+	return s.groupModelRoutes(ctx, modelCodes, capType, groupIDs)
+}
+
+// groupModelRoutes accepts a nil model list to enumerate an authorized group.
+func (s *RouteInspector) groupModelRoutes(ctx context.Context, modelCodes []string, capType domain.CapabilityType, groupIDs []string) ([]routeRow, error) {
 	const q = `
 			SELECT
 			  gt.id::text, um.model_code,
@@ -140,13 +146,15 @@ func (s *RouteInspector) listRoutesForModels(ctx context.Context, modelCodes []s
 			  ae.api_format, um.config_json,
 			  cp.id::text, cp.fixed_provider_type, cp.oauth_strategy,
 			  g.id::text, g.name, g.retail_price_book_id::text, g.default_user_multiplier, g.allow_protocol_conversion,
-			  g.route_policy
+			  g.route_policy,
+			  COALESCE(jsonb_typeof(retail_e.token_price_tiers->0->'ultra_fast')='object'
+			    AND jsonb_typeof(account_e.token_price_tiers->0->'ultra_fast')='object',false)
 		FROM ai_group_targets gt
 		JOIN ai_groups g ON g.id = gt.group_id
 		JOIN ai_upstream_models um
 		  ON um.upstream_kind = gt.target_kind
 		 AND um.upstream_id = gt.target_id
-		 AND um.model_code = ANY($1::text[])
+		 AND ($1::text[] IS NULL OR um.model_code = ANY($1::text[]))
 		 AND um.capability_type = $2
 		 AND um.status = 'active'
 		LEFT JOIN ai_upstream_accounts a
@@ -200,7 +208,7 @@ func (s *RouteInspector) listRoutesForModels(ctx context.Context, modelCodes []s
 			&r.APIFormat, &r.ConfigJSON,
 			&r.PoolID, &r.FixedProviderType, &r.OAuthStrategy,
 			&r.GroupID, &r.GroupName, &r.RetailPriceBookID, &r.GroupDefaultUserMultiplier, &r.GroupAllowConversion,
-			&r.GroupRoutePolicy,
+			&r.GroupRoutePolicy, &r.UltraFastPriced,
 		); err != nil {
 			return nil, fmt.Errorf("scan route row: %w", err)
 		}

@@ -205,16 +205,11 @@ func decodeTaskSubmission(w http.ResponseWriter, r *http.Request) (decodedTaskSu
 	switch mediaType {
 	case imageedit.TransportJSON:
 		var envelope createTaskEnvelope
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		if err := decoder.Decode(&envelope); err != nil {
-			return decodedTaskSubmission{}, asynctask.Errorf(http.StatusBadRequest, "invalid_body", "invalid JSON request body")
-		}
-		var trailing any
-		if err := decoder.Decode(&trailing); err != io.EOF {
-			return decodedTaskSubmission{}, asynctask.Errorf(http.StatusBadRequest, "invalid_body", "request body must contain one JSON object")
+		if !validRequestObject(body) || json.Unmarshal(body, &envelope) != nil {
+			return decodedTaskSubmission{}, asynctask.Errorf(http.StatusBadRequest, "invalid_body", invalidRequestObject)
 		}
 		input := bytes.TrimSpace(envelope.Input)
-		if len(input) == 0 || input[0] != '{' || !json.Valid(input) {
+		if !validRequestObject(input) {
 			return decodedTaskSubmission{}, asynctask.Errorf(http.StatusBadRequest, "invalid_task_input", "input must be a JSON object")
 		}
 		metadata, err := normalizeTaskMetadata(envelope.Metadata)
@@ -282,7 +277,7 @@ func normalizeTaskMetadata(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return json.RawMessage(`{}`), nil
 	}
-	if raw[0] != '{' || !json.Valid(raw) {
+	if !validRequestObject(raw) {
 		return nil, asynctask.Errorf(http.StatusBadRequest, "invalid_metadata", "metadata must be a JSON object")
 	}
 	return raw, nil
