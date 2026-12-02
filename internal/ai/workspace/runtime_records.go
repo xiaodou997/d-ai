@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"xiaodou/dai/internal/ai/core/identity"
+	"xiaodou/dai/internal/ai/domain"
 )
 
 type Owner struct {
@@ -58,6 +59,7 @@ type ImageJob struct {
 	RevisedPrompts       []string
 	Assets               []ImageAsset
 	ErrorMessage         string
+	ErrorReason          domain.RequestFailureReason
 	CreatedAt            time.Time
 	CompletedAt          *time.Time
 }

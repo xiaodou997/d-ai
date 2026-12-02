@@ -5,6 +5,11 @@ import { createPortalRuntimeTransport } from "./runtime";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("AI runtime transport", () => {
+  it("preserves the balance reason from image task admission", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ code: 400, message: "recharge", reason: "user_debt" }), { status: 402 })));
+    const transport = createPortalRuntimeTransport({ baseUrl: () => "/", getAccessToken: () => "portal-token" });
+    await expect(transport.request("POST", "/runtime/v1/images/tasks", {})).rejects.toMatchObject({ status: 402, reason: "user_debt" });
+  });
   it("keeps JSON runtime requests on the current origin when the API base is root", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ code: 0, data: { items: [] } }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

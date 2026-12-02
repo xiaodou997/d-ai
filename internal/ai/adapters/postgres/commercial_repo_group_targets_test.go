@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ func openCommercialGroupTestPool(t *testing.T) (*pgxpool.Pool, context.Context) 
 	if _, err := pool.Exec(ctx, `
 		CREATE TEMP TABLE ai_groups (
 			id UUID PRIMARY KEY,
+			retail_price_book_id UUID,
 			tenant_id TEXT NOT NULL DEFAULT 'tenant-1',
 			route_policy_version BIGINT NOT NULL DEFAULT 1,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -81,6 +83,8 @@ func openCommercialGroupTestPool(t *testing.T) (*pgxpool.Pool, context.Context) 
 		);
 		CREATE TEMP TABLE ai_credential_pools (
 			id UUID PRIMARY KEY,
+			price_book_id UUID,
+			oauth_strategy TEXT NOT NULL DEFAULT 'round_robin',
 			name TEXT NOT NULL,
 			tenant_display_name TEXT NOT NULL DEFAULT '',
 			tenant_access_mode TEXT NOT NULL DEFAULT 'public',
@@ -297,6 +301,28 @@ func TestCommercialRepoReplaceGroupTargetsIsAtomicAndVersioned(t *testing.T) {
 		ExpectedVersion: 4,
 		Targets:         []commercial.GroupTargetWrite{{TargetKind: commercial.TargetKindOAuthPool, TargetID: poolID, Status: commercial.StatusActive}},
 	})
+	if !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "缺少可用凭据") {
+		t.Fatalf("unready pool should be rejected: %v", err)
+	}
+	const bookID = "99999999-dddd-dddd-dddd-dddddddddddd"
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_price_books(id,owner_type,status,name) VALUES ($1,'platform','active','pool test price book')`, bookID)
+	mustExecUsageRepo(t, ctx, pool, `UPDATE ai_groups SET retail_price_book_id=$1 WHERE id=$2`, bookID, groupID)
+	mustExecUsageRepo(t, ctx, pool, `UPDATE ai_credential_pools SET price_book_id=$1,fixed_provider_type='codex' WHERE id=$2`, bookID, poolID)
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_provider_oauth_credentials(pool_id,name,provider_type,access_token_ciphertext) VALUES ($1,'example','codex','fixture')`, poolID)
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_upstream_models(upstream_kind,upstream_id,model_code,capability_type,upstream_model_name) VALUES ('oauth_pool',$1,'public-model','chat','upstream-model')`, poolID)
+	replacement := commercial.GroupTargetBatchWrite{
+		ExpectedVersion: 4,
+		Targets:         []commercial.GroupTargetWrite{{TargetKind: commercial.TargetKindOAuthPool, TargetID: poolID, Status: commercial.StatusActive}},
+	}
+	if _, err := repo.ReplaceGroupTargets(ctx, scope, replacement); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "确认支持") {
+		t.Fatalf("unverified model should be rejected: %v", err)
+	}
+	repo.WithPoolModelObservations(groupTargetCatalogStub{})
+	if _, err := repo.ReplaceGroupTargets(ctx, scope, replacement); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "缺少账号池价卡") {
+		t.Fatalf("unpriced model should be rejected: %v", err)
+	}
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_price_book_entries(price_book_id,model_code,capability_type,token_price_tiers) VALUES ($1,'public-model','chat','[{}]')`, bookID)
+	second, err = repo.ReplaceGroupTargets(ctx, scope, replacement)
 	if err != nil {
 		t.Fatalf("second replacement: %v", err)
 	}
@@ -320,6 +346,12 @@ func TestCommercialRepoReplaceGroupTargetsIsAtomicAndVersioned(t *testing.T) {
 	if err != nil || priorityOnly.RoutePolicyVersion != 6 || priorityOnly.Targets[0].Priority != 10 {
 		t.Fatalf("priority-only replacement = %+v, err=%v", priorityOnly, err)
 	}
+}
+
+type groupTargetCatalogStub struct{}
+
+func (groupTargetCatalogStub) CachedCredentialModels(ref domain.CredentialModelIdentity) domain.CredentialModelCatalog {
+	return domain.CredentialModelCatalog{CredentialID: ref.ID, Source: "cache", Models: []string{"upstream-model"}, ValidUntil: time.Now().Add(time.Minute).UnixMilli()}
 }
 
 func TestCommercialRepoUpdateGroupRoutePolicyIsVersioned(t *testing.T) {

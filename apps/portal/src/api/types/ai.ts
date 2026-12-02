@@ -343,6 +343,7 @@ export interface PoolAvailableModelsDTO {
   pool_id: string;
   fixed_provider_type: string;
   models: string[];
+  model_sources?: Record<string, string>;
   source: string;
   profile_revision?: string;
   observed_at?: number;

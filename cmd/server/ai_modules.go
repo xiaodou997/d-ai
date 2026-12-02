@@ -256,6 +256,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 		clientcredentials.New(oauthCreds, refresher),
 	)
 	poolModelCatalog := clientcatalog.New(oauthCreds, fixedClientRuntime, appLogger)
+	commercialRepo.WithPoolModelObservations(poolModelCatalog)
 	poolQuotaInspector := clientquota.New(oauthCreds, fixedClientRuntime)
 	managementHTTPClient := &http.Client{}
 	diagnosticsHTTPClient := upstreamHTTPTransport.DiagnosticClient()

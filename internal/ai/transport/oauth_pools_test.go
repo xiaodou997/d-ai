@@ -8,10 +8,29 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"xiaodou/dai/internal/ai/clientcatalog"
+	"xiaodou/dai/internal/ai/clientruntime"
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/libs/go/server"
 )
+
+func TestPoolModelSourcesUseFreshPerAccountEvidence(t *testing.T) {
+	now := time.Now().UnixMilli()
+	result := clientcatalog.Result{
+		Models: []clientruntime.ModelCard{{ID: "verified"}, {ID: "cached"}, {ID: "expired"}, {ID: "builtin"}},
+		Accounts: []domain.CredentialModelCatalog{
+			{Source: "cache", Models: []string{"verified", "cached"}, ValidUntil: now + 60000},
+			{Source: "live", Models: []string{"verified"}, ValidUntil: now + 60000},
+			{Source: "cache", Models: []string{"expired"}, ValidUntil: now - 60000},
+		},
+	}
+	got := poolModelSources(result)
+	if got["verified"] != "live" || got["cached"] != "cache" || got["expired"] != "stale" || got["builtin"] != "fallback" {
+		t.Fatalf("per-model sources = %+v", got)
+	}
+}
 
 type credentialReaderStub struct {
 	summary *domain.OAuthCredentialSummary

@@ -60,6 +60,23 @@ func recordSearchSQL(first int) string {
  `, first, first+1, first+2, first+3, first+4)
 }
 
+const recordAttemptProjectionSQL = ` CROSS JOIN LATERAL (SELECT CASE
+ WHEN s.dimensions->>'upstream_attempted' IN ('true','false') THEN (s.dimensions->>'upstream_attempted')::boolean
+ WHEN e.stage='balance_gate' THEN false
+ WHEN r.request_id IS NOT NULL AND EXISTS (SELECT 1 FROM ai_request_attempts a WHERE a.created_at=s.created_at AND a.request_id=s.request_id AND a.ordinal>0) THEN true
+ END AS attempted) execution`
+
+func recordDiagnosticsSQL(first int) string {
+	return fmt.Sprintf(`
+ AND ($%[1]d='' OR e.code=$%[1]d) AND ($%[2]d='' OR e.stage=$%[2]d)
+ AND ($%[3]d='' OR CASE $%[3]d WHEN 'attempted' THEN execution.attempted IS TRUE
+      WHEN 'not_attempted' THEN execution.attempted IS FALSE WHEN 'unknown' THEN execution.attempted IS NULL ELSE false END)
+ AND ($%[4]d='' OR s.dimensions->>'upstream_account_id'=$%[4]d OR EXISTS (
+      SELECT 1 FROM ai_request_attempts a WHERE a.created_at=s.created_at AND a.request_id=s.request_id AND a.ordinal>0
+      AND a.upstream_kind='direct_upstream' AND a.upstream_resource_id=$%[4]d))
+ `, first, first+1, first+2, first+3)
+}
+
 func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id string) (domain.RecordPage, error) {
 	out := domain.RecordPage{Records: []domain.RequestRecord{}}
 	if q.Limit <= 0 {
@@ -87,8 +104,8 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 	rows, err := s.pool.Query(ctx, `SELECT s.request_id,s.created_at,s.tenant_id,s.user_id,s.dimensions,s.evidence,s.pricing,
  s.state,s.reason,s.billing_source,s.tenant_due,s.user_due,s.tenant_charged,s.user_charged,s.subscription_due,s.key_due,s.posted_at,s.refunded_at,
  COALESCE(r.end_reason,'details_expired'),COALESCE(r.delivery_state,'unknown'),COALESCE(r.is_error,s.reason IN ('request_error_waived','unconfirmed_execution')),
- r.request_id IS NOT NULL,e.request_id IS NOT NULL,
- CASE WHEN e.request_id IS NULL THEN NULL ELSE jsonb_build_object('origin',e.origin,'stage',e.stage,'code',e.code,'message',e.message) END,COALESCE(e.internal_detail,''),s.last_error,
+ r.request_id IS NOT NULL,e.request_id IS NOT NULL,execution.attempted,
+ CASE WHEN e.request_id IS NULL THEN NULL ELSE jsonb_build_object('origin',e.origin,'stage',e.stage,'code',e.code,'reason',s.dimensions->>'failure_reason') END,COALESCE(e.internal_detail,''),s.last_error,
  COALESCE(t.tenant_name,''),COALESCE(u.username,''),s.api_key_id,COALESCE(k.name,''),COALESCE(k.last_four,''),COALESCE(g.name,''),COALESCE(a.name,''),s.refund_reason,s.refund_operator
  FROM bill_settlements s LEFT JOIN ai_requests r ON r.created_at=s.created_at AND r.request_id=s.request_id
  LEFT JOIN ai_request_errors e ON e.created_at=s.created_at AND e.request_id=s.request_id
@@ -96,14 +113,14 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
  LEFT JOIN iam_accounts u ON u.tenant_id=s.tenant_id AND u.user_id=s.user_id
  LEFT JOIN ai_api_keys k ON k.tenant_id=s.tenant_id AND k.id::text=s.api_key_id
  LEFT JOIN ai_groups g ON g.tenant_id=s.tenant_id AND g.id::text=s.dimensions->>'group_id'
- LEFT JOIN ai_upstream_accounts a ON a.id::text=s.dimensions->>'upstream_account_id'
+ LEFT JOIN ai_upstream_accounts a ON a.id::text=s.dimensions->>'upstream_account_id'`+recordAttemptProjectionSQL+`
  WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2)
  AND ($3='' OR s.dimensions->>'model_code'=$3) AND ($4='' OR s.dimensions->>'request_source'=$4)
  AND ($5::timestamptz IS NULL OR s.created_at>=$5) AND ($6::timestamptz IS NULL OR s.created_at<$6)
  AND ($7::timestamptz IS NULL OR (s.created_at,s.request_id)<($7,$8))
  AND ($9='settlements' OR ($9='errors' AND e.request_id IS NOT NULL) OR ($9='requests' AND r.request_id IS NOT NULL AND NOT r.is_error))
  AND ($10='' OR s.request_id=$10)
- `+recordSearchSQL(12)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $11`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, id, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID)
+ `+recordSearchSQL(12)+recordDiagnosticsSQL(17)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $11`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, id, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID)
 	if err != nil {
 		return out, err
 	}
@@ -113,7 +130,7 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 		var dimensions, evidence, pricing, errorJSON []byte
 		var tenantDue, tenantCharged int64
 		var processingDetail, tenantName, userName, keyID, keyName, keyLastFour, groupName, accountName string
-		if err = rows.Scan(&r.RequestID, &r.CreatedAt, &r.TenantID, &r.UserID, &dimensions, &evidence, &pricing, &r.Charge.State, &r.Charge.Reason, &r.Charge.Source, &tenantDue, &r.Charge.UserDue, &tenantCharged, &r.Charge.UserCharged, &r.Charge.SubscriptionUsed, &r.Charge.APIKeyUsed, &r.Charge.PostedAt, &r.Charge.RefundedAt, &r.EndReason, &r.Delivery, &r.IsError, &r.ExecutionAvailable, &r.DiagnosticsAvailable, &errorJSON, &r.InternalDetail, &processingDetail, &tenantName, &userName, &keyID, &keyName, &keyLastFour, &groupName, &accountName, &r.Charge.RefundReason, &r.Charge.RefundOperator); err != nil {
+		if err = rows.Scan(&r.RequestID, &r.CreatedAt, &r.TenantID, &r.UserID, &dimensions, &evidence, &pricing, &r.Charge.State, &r.Charge.Reason, &r.Charge.Source, &tenantDue, &r.Charge.UserDue, &tenantCharged, &r.Charge.UserCharged, &r.Charge.SubscriptionUsed, &r.Charge.APIKeyUsed, &r.Charge.PostedAt, &r.Charge.RefundedAt, &r.EndReason, &r.Delivery, &r.IsError, &r.ExecutionAvailable, &r.DiagnosticsAvailable, &r.UpstreamAttempted, &errorJSON, &r.InternalDetail, &processingDetail, &tenantName, &userName, &keyID, &keyName, &keyLastFour, &groupName, &accountName, &r.Charge.RefundReason, &r.Charge.RefundOperator); err != nil {
 			return out, err
 		}
 		var facts struct {
@@ -199,6 +216,9 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 				return out, err
 			}
 		}
+		if r.Error != nil {
+			r.Error.SetPublicMessage()
+		}
 		if !q.EndUser {
 			r.Charge.TenantDue = &tenantDue
 			r.Charge.TenantCharged = &tenantCharged
@@ -275,8 +295,9 @@ func (s *RequestStore) RecordSummary(ctx context.Context, q domain.RecordQuery) 
  count(*) FILTER(WHERE (s.dimensions->>'request_total_ms')::float8>0),
  count(*) FILTER(WHERE (s.dimensions->>'first_token_latency_ms')::float8>0)
  FROM bill_settlements s LEFT JOIN ai_requests r ON r.request_id=s.request_id AND r.created_at=s.created_at
+ LEFT JOIN ai_request_errors e ON e.created_at=s.created_at AND e.request_id=s.request_id`+recordAttemptProjectionSQL+`
  WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2) AND ($3::timestamptz IS NULL OR s.created_at >= $3) AND ($4::timestamptz IS NULL OR s.created_at<$4)
- AND ($5='' OR s.dimensions->>'model_code'=$5) AND ($6='' OR s.dimensions->>'request_source'=$6)`+recordSearchSQL(7), q.TenantID, q.UserID, q.From, q.To, q.Model, q.Source, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID).Scan(&r.Requests, &r.Errors, &r.Interruptions, &r.InputTokens, &r.OutputTokens, &tc, &r.UserCharged, &tr, &r.UserRefunded, &r.CacheReadTokens, &r.CacheWriteTokens, &r.TotalTokens, &r.TokenSamples, &r.AvgTotalMs, &r.AvgFirstTokenMs, &r.TimingSamples, &r.FirstTokenSamples)
+ AND ($5='' OR s.dimensions->>'model_code'=$5) AND ($6='' OR s.dimensions->>'request_source'=$6)`+recordSearchSQL(7)+recordDiagnosticsSQL(12), q.TenantID, q.UserID, q.From, q.To, q.Model, q.Source, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID).Scan(&r.Requests, &r.Errors, &r.Interruptions, &r.InputTokens, &r.OutputTokens, &tc, &r.UserCharged, &tr, &r.UserRefunded, &r.CacheReadTokens, &r.CacheWriteTokens, &r.TotalTokens, &r.TokenSamples, &r.AvgTotalMs, &r.AvgFirstTokenMs, &r.TimingSamples, &r.FirstTokenSamples)
 	if err != nil {
 		return r, fmt.Errorf("record summary: %w", err)
 	}

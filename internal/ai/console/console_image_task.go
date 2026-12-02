@@ -166,12 +166,19 @@ func consoleImageReplayTaskResult(result gateway.ReplayResult) asynctask.Result 
 	if message == "" {
 		message = result.Request.ErrorMessage
 	}
+	code := result.Request.ErrorCode
+	if reason := domain.BalanceFailureReason(result.Request.FailureReason); code == "insufficient_balance" && reason != "" {
+		code = string(reason)
+		failure := domain.RecordError{Code: "insufficient_balance", Stage: "balance_gate", Reason: reason}
+		failure.SetPublicMessage()
+		message = failure.Message
+	}
 	return asynctask.Result{
 		Status:       domain.TaskFailed,
 		Output:       output,
 		CallerCharge: gateway.ReplayCallerChargeMicro(result.Request),
 		Failure: &asynctask.Failure{
-			Code:           result.Request.ErrorCode,
+			Code:           code,
 			Message:        message,
 			InternalDetail: result.Request.InternalErrorDetail,
 			Step:           result.Request.FailedStep,
@@ -355,6 +362,7 @@ func consoleImageTaskDTOFromView(view asynctask.TaskView) consoleImageTaskDTO {
 	dto.RawImageRetained = false
 	dto.CallerChargeUSD = domain.MicroToUSD(view.CallerCharge)
 	dto.ErrorMessage = view.ErrorMessage
+	dto.ErrorReason = domain.BalanceFailureReason(view.ErrorCode)
 	dto.CreatedAt = view.CreatedAt.UnixMilli()
 	if view.CompletedAt != nil {
 		completedAt := view.CompletedAt.UnixMilli()
@@ -383,6 +391,15 @@ func writeConsoleImageTaskErr(w http.ResponseWriter, err error) {
 	}
 	var taskErr *asynctask.Error
 	if errors.As(err, &taskErr) {
+		if taskErr.Code == "insufficient_balance" && taskErr.Reason != "" {
+			failure := domain.RecordError{Code: taskErr.Code, Stage: "balance_gate", Reason: domain.RequestFailureReason(taskErr.Reason)}
+			failure.SetPublicMessage()
+			writeJSON(w, taskErr.Status, struct {
+				APIResponse
+				Reason domain.RequestFailureReason `json:"reason"`
+			}{APIResponse: APIResponse{Code: BizErrBadRequest, Message: failure.Message}, Reason: failure.Reason})
+			return
+		}
 		bizCode := BizErrInternal
 		switch taskErr.Status {
 		case http.StatusBadRequest, http.StatusTooManyRequests:

@@ -10,7 +10,7 @@ const completed: PortalImageJobRecord = {
   image_count: 0, inline_count: 0, url_count: 0
 };
 const cleanups: Array<() => void> = [];
-function setup() {
+function setup(customerAccount = false) {
   const api: PortalImageApi = {
     listJobs: vi.fn().mockResolvedValue([]), listModels: vi.fn().mockResolvedValue([]),
     createTask: vi.fn().mockResolvedValue({ task_id: completed.id, status: "pending" }),
@@ -22,7 +22,7 @@ function setup() {
   let state!: ReturnType<typeof usePortalImageJobs>;
   const wrapper = mount(defineComponent({
     setup() {
-      state = usePortalImageJobs({ api, usageMessage: "usage", pollIntervalMs: 1000, notifySuccess, notifyError }, vi.fn());
+      state = usePortalImageJobs({ api, customerAccount, usageMessage: "usage", pollIntervalMs: 1000, notifySuccess, notifyError }, vi.fn());
       return () => h("div");
     }
   }));
@@ -95,5 +95,20 @@ describe("image task acceptance and refresh", () => {
     expect(notifySuccess).not.toHaveBeenCalled();
     expect(state.jobs.value).toEqual([]);
     expect(state.submitting.value).toBe(false);
+  });
+
+  it.each([
+    ["tenant_balance", "租户余额不足，请联系租户管理员。", false],
+    ["user_balance", "账户余额不足，请充值后重试。", true],
+    ["user_debt", "账户有待结清费用，请充值结清后重试。", true]
+  ])("offers the appropriate action for %s", async (reason, message, recharge) => {
+    const { api, state, notifyError } = setup(true);
+    vi.mocked(api.createTask).mockRejectedValue(Object.assign(new Error("admission denied"), { status: 402, reason }));
+    const reset = vi.fn();
+    await state.submitTask({ model: "image-model", prompt: "cat" }, reset);
+    expect(state.submitFailure.value).toEqual({ message, recharge });
+    expect(reset).not.toHaveBeenCalled();
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(state.jobs.value).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { Database, Search } from 'lucide-vue-next'
 
 import { aiAdminApi } from '@/api/aiAdmin'
 import { upstreamAPIFormatLabel } from './constants'
-import type { AccountDTO, UpstreamAccountImportPreviewOutputBody, UpstreamAccountImportRequest, UpstreamAccountTransferAccountDTO, UpstreamAccountTestResult } from '@/api/types/ai'
+import type { AccountDTO, UpstreamAccountImportPreviewOutputBody, UpstreamAccountImportRequest, UpstreamAccountTransferAccountDTO } from '@/api/types/ai'
 import { PortalPagePanel } from '@/platform'
 import { DsFilterBar, DsPagination, DsTable, DsTag, type DsTableColumn } from '@/shared/ui'
 import { formatMultiplier } from '@/platform/ai/utils'
@@ -18,7 +18,7 @@ import type { StabilityWindow } from '@/features/ai/upstream-stability/api'
 import UpstreamAccountStatusControl from './components/UpstreamAccountStatusControl.vue'
 import UpstreamAccountEditorDialog from './components/UpstreamAccountEditorDialog.vue'
 import UpstreamAccountTestDialog from './components/UpstreamAccountTestDialog.vue'
-import { accountEndpointHosts, availabilityLabels, availabilityTone, stabilityWindowLabels, successRateLabel, successRateTitle } from './presentation'
+import { accountEndpointHosts, availabilityLabels, availabilityTone, probeLabel, recentAttemptLabel, stabilityWindowLabels, successRateLabel, successRateTitle } from './presentation'
 
 const route = useRoute()
 const router = useRouter()
@@ -126,7 +126,7 @@ const accountDialog = shallowRef(false)
 const testDialog = shallowRef(false)
 const testAccount = shallowRef<AccountDTO | null>(null)
 function openTest(account: AccountDTO) { testAccount.value = account; testDialog.value = true }
-async function accountTested(result: UpstreamAccountTestResult) { if (result.ok || [401, 403].includes(result.http_status)) await fetchAccounts() }
+async function accountTested() { await refreshWorkspace() }
 
 const exportDialog = shallowRef(false)
 const exportIncludeModelBindings = shallowRef(true)
@@ -226,7 +226,11 @@ onMounted(async () => {
         <DsTable :columns="columns" :rows="pageRows" row-key="id" :loading="loading" selectable :selection="selectedAccounts" :frame="false" aria-label="上游账号列表" empty-title="没有符合条件的上游账号" empty-description="调整筛选条件，或新增一个上游账号。" @update:selection="updateSelection">
           <template #cell-account="{ row }"><div class="account-cell"><div class="account-cell__title"><button type="button" @click="openDetail(row)">{{ row.name }}</button><DsTag v-if="!stability.error.value && stabilityById.get(row.id)?.success_rate != null" tone="neutral" :title="successRateTitle(stabilityById.get(row.id)!, stabilityWindow)">成功率 {{ successRateLabel(stabilityById.get(row.id)?.success_rate) }}</DsTag><span v-if="(stabilityById.get(row.id)?.samples || 0) > 0 && (stabilityById.get(row.id)?.samples || 0) < 20" class="sample-hint">样本较少</span></div><span class="account-cell__host" :title="accountEndpointHosts(row)">{{ accountEndpointHosts(row) || '尚未配置域名' }}</span></div></template>
           <template #cell-config="{ row }"><UpstreamAccountStatusControl :status="row.status" :invalid-reason="row.invalid_reason" :loading="updatingAccountStatusId === row.id" @change="changeAccountStatus(row, $event)" @verify="openTest(row)" /></template>
-          <template #cell-runtime="{ row }"><DsTag :tone="runtimeTone(row)">{{ runtimeLabel(row) }}</DsTag></template>
+          <template #cell-runtime="{ row }"><div class="account-cell">
+            <DsTag :tone="runtimeTone(row)">{{ runtimeLabel(row) }}</DsTag>
+            <span>实际调用 · {{ recentAttemptLabel(stabilityById.get(row.id)) }}</span>
+            <span>手动探测 · {{ probeLabel(row.endpoints?.[0]) }}</span>
+          </div></template>
           <template #cell-api_format="{ row }">{{ upstreamAPIFormatLabel(row.endpoints?.[0]?.api_format) }}</template>
           <template #cell-visibility="{ row }"><DsTag :tone="row.tenant_access_mode === 'restricted' ? 'warning' : 'positive'">{{ row.tenant_access_mode === 'restricted' ? '专属' : '公开' }}</DsTag></template>
           <template #cell-multiplier="{ row }"><span class="numeric-cell">{{ formatMultiplier(row.tenant_multiplier) }}</span></template>

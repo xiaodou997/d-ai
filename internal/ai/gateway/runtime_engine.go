@@ -289,6 +289,7 @@ func runtimeResultFromServing(req *serving.Request) coreruntime.Result {
 		APIKeyQuotaCostMicro: keyUsed,
 		CallerChargeMicro:    callerCharge,
 		ErrorCode:            req.ErrorCode,
+		FailureReason:        string(req.FailureReason),
 		ErrorMessage:         req.ErrorMessage,
 		InternalErrorDetail:  req.InternalErrorDetail,
 		FailedStep:           req.FailedStep,

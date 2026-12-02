@@ -5,10 +5,11 @@ import type {
 } from "./types";
 import { PORTAL_IMAGE_ACTIVE_STATUSES, usePortalImageTaskQueue } from "./usePortalImageTaskQueue";
 import { copyPromptText } from "./imageJobPresentation";
+import { balanceFailureNotice } from "../requestFailure";
 
 type ImageJobsOptions = Pick<
   PortalImageWorkspaceProps,
-  "api" | "usageMessage" | "pollIntervalMs" | "confirmDelete" | "notifySuccess" | "notifyError"
+  "api" | "customerAccount" | "usageMessage" | "pollIntervalMs" | "confirmDelete" | "notifySuccess" | "notifyError"
 >;
 
 function acceptedJob(created: PortalImageTaskCreateResponse, payload: PortalImageTaskPayload): PortalImageJobRecord {
@@ -44,6 +45,7 @@ export function usePortalImageJobs(props: ImageJobsOptions, onQueued: () => void
   const jobs = shallowRef<PortalImageJobRecord[]>([]);
   const loading = shallowRef(false);
   const submitting = shallowRef(false);
+  const submitFailure = shallowRef<ReturnType<typeof balanceFailureNotice>>();
   const cancellingJobId = shallowRef("");
   const deletingJobId = shallowRef("");
   const modelsError = shallowRef("");
@@ -84,11 +86,16 @@ export function usePortalImageJobs(props: ImageJobsOptions, onQueued: () => void
   async function submitTask(payload: PortalImageTaskPayload, onCreated: () => void = () => undefined) {
     if (submitting.value || disposed) return;
     submitting.value = true;
+    submitFailure.value = undefined;
     let created: PortalImageTaskCreateResponse;
     try {
       created = await props.api.createTask(payload);
     } catch (error) {
-      if (!disposed) props.notifyError?.((error as Error).message || "创建生图任务失败");
+      if (!disposed) {
+        const failure = error as { status?: number; reason?: unknown; message?: string };
+        if (failure?.status === 402) submitFailure.value = balanceFailureNotice(failure.reason, Boolean(props.customerAccount));
+        if (!submitFailure.value) props.notifyError?.(failure?.message || "创建生图任务失败");
+      }
       return;
     } finally {
       submitting.value = false;
@@ -164,7 +171,7 @@ export function usePortalImageJobs(props: ImageJobsOptions, onQueued: () => void
   });
 
   return {
-    models, jobs, loading, submitting, cancellingJobId, deletingJobId, errors,
+    models, jobs, loading, submitting, submitFailure, cancellingJobId, deletingJobId, errors,
     pendingDetails: queue.pendingDetails,
     refreshAll, submitTask, retryJob, copyPrompt, cancelJob, deleteJob
   };

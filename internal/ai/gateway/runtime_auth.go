@@ -161,9 +161,14 @@ type openAIError struct {
 	Message string `json:"message"`
 	Type    string `json:"type"`
 	Code    string `json:"code"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 func writeOpenAIError(w http.ResponseWriter, status int, message, errorType, code string) {
+	writeOpenAIErrorReason(w, status, message, errorType, code, "")
+}
+
+func writeOpenAIErrorReason(w http.ResponseWriter, status int, message, errorType, code, reason string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(openAIErrorResponse{
@@ -171,6 +176,7 @@ func writeOpenAIError(w http.ResponseWriter, status int, message, errorType, cod
 			Message: message,
 			Type:    errorType,
 			Code:    code,
+			Reason:  reason,
 		},
 	})
 }

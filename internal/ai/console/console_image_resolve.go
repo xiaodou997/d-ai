@@ -39,7 +39,18 @@ func (s *Console) prepareConsoleImageTask(
 	if err != nil {
 		return consoleImageResolution{}, err
 	}
-	return s.resolveConsoleImage(ctx, &subject, input, true)
+	resolved, err := s.resolveConsoleImage(ctx, &subject, input, true)
+	if err != nil {
+		return consoleImageResolution{}, err
+	}
+	if admission, ok := s.gateway.(interface {
+		AdmitAsyncImage(context.Context, coreidentity.Subject, string) error
+	}); ok {
+		if err := admission.AdmitAsyncImage(ctx, resolved.Replay.Subject, resolved.ModelCode); err != nil {
+			return consoleImageResolution{}, err
+		}
+	}
+	return resolved, nil
 }
 
 func (s *Console) resolveConsoleImageTask(

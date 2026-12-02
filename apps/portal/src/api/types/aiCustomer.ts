@@ -316,6 +316,7 @@ export interface ConsoleImageJob {
   revised_prompts?: string[];
   assets?: ConsoleImageTaskAsset[];
   error_message?: string;
+  error_reason?: string;
   created_at: number;
   completed_at?: number;
 }

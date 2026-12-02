@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -119,6 +120,11 @@ func (r *CommercialRepo) AddGroupTarget(ctx context.Context, scope commercial.Te
 	if !allowed {
 		return commercial.GroupTarget{}, domain.NewValidationError("target_id", "target is not available to tenant")
 	}
+	if in.TargetKind == commercial.TargetKindOAuthPool && commercialStatusOrDefault(in.Status) == "active" {
+		if err := r.validatePoolForGroup(ctx, tx, scope.GroupID, in.TargetID); err != nil {
+			return commercial.GroupTarget{}, err
+		}
+	}
 	priority := int32(commercial.DefaultGroupTargetPriority)
 	if in.Priority != nil {
 		priority = *in.Priority
@@ -216,6 +222,7 @@ func (r *CommercialRepo) ReplaceGroupTargets(ctx context.Context, scope commerci
 	rows.Close()
 
 	desired := make(map[string]commercial.GroupTargetWrite, len(in.Targets))
+	poolsToValidate := make([]string, 0)
 	for _, target := range in.Targets {
 		if target.TargetKind != commercial.TargetKindDirectUpstream && target.TargetKind != commercial.TargetKindOAuthPool {
 			return commercial.GroupTargetBatchResult{}, domain.NewValidationError("target_kind", "unsupported target_kind")
@@ -247,7 +254,7 @@ func (r *CommercialRepo) ReplaceGroupTargets(ctx context.Context, scope commerci
 			}
 			return commercial.GroupTargetBatchResult{}, err
 		}
-		_, existing := current[key]
+		previous, existing := current[key]
 		if !existing && targetStatus != string(commercial.StatusActive) {
 			return commercial.GroupTargetBatchResult{}, domain.NewValidationError("target_id", "target must be active")
 		}
@@ -259,6 +266,16 @@ func (r *CommercialRepo) ReplaceGroupTargets(ctx context.Context, scope commerci
 		}
 		if commercialStatusOrDefault(target.Status) == string(commercial.StatusActive) && targetStatus != string(commercial.StatusActive) {
 			return commercial.GroupTargetBatchResult{}, domain.NewValidationError("target_id", "target must be active")
+		}
+		if target.TargetKind == commercial.TargetKindOAuthPool && commercialStatusOrDefault(target.Status) == "active" && previous.Status != "active" {
+			poolsToValidate = append(poolsToValidate, target.TargetID)
+		}
+	}
+	// Different groups can activate the same pools concurrently.
+	slices.Sort(poolsToValidate)
+	for _, poolID := range poolsToValidate {
+		if err := r.validatePoolForGroup(ctx, tx, scope.GroupID, poolID); err != nil {
+			return commercial.GroupTargetBatchResult{}, err
 		}
 	}
 
@@ -401,13 +418,13 @@ func (r *CommercialRepo) UpdateGroupTarget(ctx context.Context, scope commercial
 	if err := tx.QueryRow(ctx, `SELECT id::text FROM ai_groups WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, gid, scope.TenantID).Scan(&lockedID); err != nil {
 		return commercial.GroupTarget{}, err
 	}
-	var existingKind, existingTargetID string
+	var existingKind, existingTargetID, existingStatus string
 	var existingPriority int32
 	if err := tx.QueryRow(ctx, `
-		SELECT target_kind, target_id::text, priority
+		SELECT target_kind, target_id::text, priority, status
 		FROM ai_group_targets
 		WHERE id = $1 AND group_id = $2
-	`, rid, gid).Scan(&existingKind, &existingTargetID, &existingPriority); err != nil {
+	`, rid, gid).Scan(&existingKind, &existingTargetID, &existingPriority, &existingStatus); err != nil {
 		return commercial.GroupTarget{}, err
 	}
 	if in.TargetKind != "" && string(in.TargetKind) != existingKind {
@@ -435,6 +452,11 @@ func (r *CommercialRepo) UpdateGroupTarget(ctx context.Context, scope commercial
 	}
 	if commercialStatusOrDefault(in.Status) == string(commercial.StatusActive) && !allowed {
 		return commercial.GroupTarget{}, domain.NewValidationError("target_id", "target is not available to tenant")
+	}
+	if existingKind == string(commercial.TargetKindOAuthPool) && commercialStatusOrDefault(in.Status) == "active" && existingStatus != "active" {
+		if err := r.validatePoolForGroup(ctx, tx, scope.GroupID, existingTargetID); err != nil {
+			return commercial.GroupTarget{}, err
+		}
 	}
 	// nil Priority = 保留原值（partial update）；非 nil = 覆盖。
 	nextPriority := existingPriority

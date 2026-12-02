@@ -294,7 +294,7 @@ func (s *Gateway) writeTaskHTTPError(w http.ResponseWriter, err error) {
 		if taskErr.Status >= http.StatusInternalServerError {
 			errorType = "server_error"
 		}
-		writeOpenAIError(w, taskErr.Status, taskErr.Message, errorType, taskErr.Code)
+		writeOpenAIErrorReason(w, taskErr.Status, taskErr.Message, errorType, taskErr.Code, taskErr.Reason)
 		return
 	}
 	// 兜底分支：非 asynctask.Error 的错误对客户端一律脱敏成 internal_error，

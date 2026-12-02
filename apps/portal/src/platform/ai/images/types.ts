@@ -32,6 +32,7 @@ export interface PortalImageJobRecord {
   revised_prompts?: string[];
   assets?: PortalImageTaskAssetRecord[];
   error_message?: string;
+  error_reason?: string;
   created_at: number;
   completed_at?: number;
 }
@@ -59,6 +60,7 @@ export interface PortalImageTaskCreateResponse {
 export type PortalImageTaskPayload = Parameters<PortalImageApi["createTask"]>[0];
 
 export interface PortalImageWorkspaceProps {
+  customerAccount?: boolean;
   api: PortalImageApi;
   formatUSD: (value: number | null | undefined) => string;
   usageMessage: string;

@@ -177,7 +177,9 @@ async function parseRuntimeEnvelope<T>(response: Response): Promise<T> {
       (parsed as { message?: string; error?: { message?: string } } | null)?.message ||
       (parsed as { error?: { message?: string } } | null)?.error?.message ||
       `请求失败 (${response.status})`;
-    throw new Error(message);
+    const reason = (parsed as { reason?: unknown; error?: { reason?: unknown } } | null)?.reason
+      ?? (parsed as { error?: { reason?: unknown } } | null)?.error?.reason;
+    throw Object.assign(new Error(message), { status: response.status, reason });
   }
   const envelope = parsed as { code?: number; data?: T } | null;
   if (envelope && typeof envelope === "object" && "data" in envelope) {

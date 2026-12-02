@@ -17,6 +17,7 @@ import type {
 } from '@/api/types/ai'
 
 interface ImportOption {
+  source?: string
   id: string
   label: string
   capabilityType?: string
@@ -404,6 +405,7 @@ async function openImport() {
       importItems.value = (res.models || []).map((modelCode: string) => ({
         id: modelCode,
         label: modelCode,
+        source: res.model_sources?.[modelCode] || res.source,
         exists: existing.has(modelCode)
       }))
     }
@@ -635,6 +637,9 @@ watch(
               <span class="import-meta">
                 <el-tag v-if="item.capabilityType" size="small" effect="plain">{{ capabilityLabel(item.capabilityType) }}</el-tag>
                 <el-tag v-for="format in item.apiFormats || []" :key="format" size="small" type="info" effect="plain">{{ protocolLabel(format) }}</el-tag>
+                <el-tag v-if="item.source" size="small" effect="plain" :type="item.source === 'live' || item.source === 'cache' ? 'success' : 'warning'">
+                  {{ ({ live: '账号实测', cache: '有效缓存', stale: '过期快照 · 导入为停用', fallback: '内置目录 · 导入为停用' } as Record<string, string>)[item.source] || '待确认' }}
+                </el-tag>
                 <el-tag v-if="item.exists" size="small" type="warning" effect="plain">已存在</el-tag>
               </span>
             </span>

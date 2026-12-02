@@ -187,6 +187,7 @@ type poolAvailableModelsDTO struct {
 	PoolID            string                          `json:"pool_id" doc:"凭证池 ID"`
 	FixedProviderType string                          `json:"fixed_provider_type" enum:"codex,claude_oauth,gemini_cli,antigravity" doc:"固定供应商类型"`
 	Models            []string                        `json:"models" doc:"当前可用上游模型"`
+	ModelSources      map[string]string               `json:"model_sources" doc:"逐模型来源，live、cache、stale 或 fallback"`
 	Source            string                          `json:"source" enum:"live,cache,stale,fallback" doc:"模型来源"`
 	ProfileRevision   string                          `json:"profile_revision" doc:"发现模型时使用的客户端 Profile 或 fallback 版本"`
 	ObservedAt        int64                           `json:"observed_at" doc:"模型目录观测时间，Unix 毫秒"`
@@ -547,6 +548,7 @@ func registerOAuthPools(api huma.API, d OAuthManagementHTTPDeps) {
 			PoolID:            pool.ID,
 			FixedProviderType: string(pool.FixedProviderType),
 			Models:            modelCardIDs(catalog.Models),
+			ModelSources:      poolModelSources(catalog),
 			Source:            catalog.Source,
 			ProfileRevision:   catalog.ProfileRevision,
 			ObservedAt:        catalog.ObservedAt.UnixMilli(),
@@ -560,7 +562,7 @@ func registerOAuthPools(api huma.API, d OAuthManagementHTTPDeps) {
 		Method:        http.MethodPost,
 		Path:          "/api/v1/credential-pools/{poolID}/import-available-models",
 		Summary:       "导入凭证池可用模型到显式绑定",
-		Description:   "把当前在线目录、缓存快照或版本化 fallback 中选中的模型创建为显式上游模型绑定（去重幂等）。",
+		Description:   "导入模型绑定。已验证模型默认启用，未验证模型保存为停用绑定。",
 		Tags:          []string{"credential-pools"},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *importPoolAvailableModelsInput) (*importPoolAvailableModelsOutput, error) {
@@ -579,6 +581,7 @@ func registerOAuthPools(api huma.API, d OAuthManagementHTTPDeps) {
 		}
 
 		catalog := resolvePoolModelCatalog(ctx, d, *pool)
+		modelSources := poolModelSources(catalog)
 		allowedModels := make(map[string]struct{})
 		for _, modelCode := range modelCardIDs(catalog.Models) {
 			allowedModels[modelCode] = struct{}{}
@@ -594,11 +597,15 @@ func registerOAuthPools(api huma.API, d OAuthManagementHTTPDeps) {
 				return nil, httpx.ErrBadRequest.WithDetail("model is not present in the current pool catalog: " + modelCode)
 			}
 			capType := domain.InferModelCapability(modelCode)
+			status := "disabled"
+			if source := modelSources[modelCode]; source == "live" || source == "cache" {
+				status = "active"
+			}
 			writes = append(writes, domain.UpstreamModelBindingWrite{
 				ModelCode:         modelCode,
 				CapabilityType:    string(capType),
 				UpstreamModelName: modelCode,
-				Status:            "active",
+				Status:            status,
 			})
 		}
 		policy := modelBindingPolicyForPool(pool)
@@ -964,4 +971,25 @@ func modelCardIDs(models []clientruntime.ModelCard) []string {
 		}
 	}
 	return ids
+}
+
+func poolModelSources(catalog clientcatalog.Result) map[string]string {
+	sources := make(map[string]string, len(catalog.Models))
+	for _, model := range catalog.Models {
+		sources[model.ID] = "fallback"
+	}
+	rank := map[string]int{"fallback": 0, "stale": 1, "cache": 2, "live": 3}
+	now := time.Now().UnixMilli()
+	for _, account := range catalog.Accounts {
+		source := account.Source
+		if (source == "live" || source == "cache") && account.ValidUntil <= now {
+			source = "stale"
+		}
+		for _, model := range account.Models {
+			if current, listed := sources[model]; listed && rank[source] > rank[current] {
+				sources[model] = source
+			}
+		}
+	}
+	return sources
 }

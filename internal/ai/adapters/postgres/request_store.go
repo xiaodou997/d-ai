@@ -179,6 +179,19 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 	for _, k := range []string{"request_status", "error_message", "error_code", "billing_breakdown", "billing_status", "settlement_error"} {
 		delete(meta, k)
 	}
+	meta["upstream_attempted"] = req.UpstreamAttempted
+	reason := req.FailureReason
+	if reason == "" && decision.Error != nil && decision.Error.Stage == "execute" && len(req.Attempts) > 0 {
+		switch req.Attempts[len(req.Attempts)-1].Outcome {
+		case serving.ResultRateLimited:
+			reason = domain.FailureUpstreamRateLimited
+		case serving.ResultServerError, serving.ResultTimeout, serving.ResultNetwork, serving.ResultModelError:
+			reason = domain.FailureUpstreamUnavailable
+		}
+	}
+	if reason != "" {
+		meta["failure_reason"] = reason
+	}
 	facts, err := json.Marshal(meta)
 	if err != nil {
 		return err

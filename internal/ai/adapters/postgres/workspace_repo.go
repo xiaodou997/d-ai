@@ -147,6 +147,7 @@ func (r *WorkspaceRepo) ListImageJobs(ctx context.Context, owner workspace.Owner
 		       result_payload,
 		       caller_charge,
 		       COALESCE(error_message, ''),
+		       COALESCE(error_code, ''),
 		       created_at,
 		       completed_at
 		FROM ai_async_tasks
@@ -443,6 +444,7 @@ func scanWorkspaceChatMessage(scan func(dest ...any) error) (workspace.ChatMessa
 func scanWorkspaceImageJob(scan func(dest ...any) error) (workspace.ImageJob, error) {
 	var (
 		item          workspace.ImageJob
+		errorCode     string
 		taskType      string
 		inputPayload  []byte
 		resultPayload []byte
@@ -457,12 +459,14 @@ func scanWorkspaceImageJob(scan func(dest ...any) error) (workspace.ImageJob, er
 		&resultPayload,
 		&item.CallerChargeMicro,
 		&item.ErrorMessage,
+		&errorCode,
 		&item.CreatedAt,
 		&completedAt,
 	); err != nil {
 		return workspace.ImageJob{}, err
 	}
 	item.Operation = workspaceImageOperation(taskType)
+	item.ErrorReason = domain.BalanceFailureReason(errorCode)
 	item.StoragePolicy = "summary_only"
 	item.RawImageRetained = false
 	if completedAt.Valid {

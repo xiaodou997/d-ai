@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"xiaodou/dai/internal/ai/asynctask"
+	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	coreruntime "xiaodou/dai/internal/ai/core/runtime"
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/formats"
@@ -218,7 +219,21 @@ func imageTaskClientPath(operation string) (string, error) {
 func imageTaskPrepareError(err error) error {
 	var apiErr *serving.APIError
 	if errors.As(err, &apiErr) {
-		return asynctask.Errorf(apiErr.Status, apiErr.Code, "%s", apiErr.Message)
+		return &asynctask.Error{Status: apiErr.Status, Code: apiErr.Code, Message: apiErr.Message, Reason: string(apiErr.Reason)}
 	}
 	return asynctask.Errorf(http.StatusBadRequest, "invalid_request_error", "%s", err.Error())
+}
+
+func (s *Gateway) AdmitAsyncImage(ctx context.Context, subject coreidentity.Subject, model string) error {
+	if s.taskAdmission == nil {
+		return nil
+	}
+	err := s.taskAdmission.Admit(ctx, serving.AdmissionInput{
+		Subject: subject, ModelCode: model, RequestedModel: model,
+		CapabilityType: domain.CapabilityImage, ClientProtocol: domain.ProtocolOpenAIImages,
+	})
+	if err != nil {
+		return imageTaskPrepareError(err)
+	}
+	return nil
 }

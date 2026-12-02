@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
+	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/subscription"
 )
 
@@ -15,6 +16,28 @@ type fakeAccountBalanceResolver struct {
 	err      error
 	calls    int
 	lastUser string
+}
+
+func TestBalanceGateClassifiesPublicPaymentReason(t *testing.T) {
+	for _, tc := range []struct {
+		tenant, user int64
+		reason       domain.RequestFailureReason
+	}{
+		{0, 1, domain.FailureTenantBalance},
+		{1, 0, domain.FailureUserBalance},
+		{1, -1, domain.FailureUserDebt},
+	} {
+		step := &BalanceGateStep{Resolver: &fakeAccountBalanceResolver{
+			balances: AccountBalances{TenantMicroUSD: tc.tenant, UserMicroUSD: tc.user, UserPresent: true},
+		}}
+		req := balanceGateRequest(coreidentity.ScopeUser, subscription.BillingSourcePayg)
+		err := step.Execute(t.Context(), req)
+		requireBalanceGateError(t, err, http.StatusPaymentRequired, "insufficient_balance")
+		normalizePipelineError(req, &PipelineError{Step: step.Name(), Cause: err})
+		if req.FailureReason != tc.reason || req.UpstreamAttempted {
+			t.Fatalf("wrong classification or upstream state for %+v: %q", tc, req.FailureReason)
+		}
+	}
 }
 
 func (r *fakeAccountBalanceResolver) ResolveBalances(_ context.Context, _, userID string) (AccountBalances, error) {

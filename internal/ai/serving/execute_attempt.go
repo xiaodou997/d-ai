@@ -251,6 +251,7 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 		callErr = invokeErr
 		if exchange != nil {
 			trace := exchange.Trace
+			req.UpstreamAttempted = req.UpstreamAttempted || trace.ProviderCalls > 0
 			runtimeTrace = &trace
 			if trace.RequestURL != "" {
 				upstreamURL = trace.RequestURL
@@ -264,13 +265,18 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 			}
 		}
 	} else {
+		req.UpstreamAttempted = true
 		upResp, callErr = s.Transport.Do(dc.ctx, upReq)
 	}
 	var localRuntime *clientruntime.Error
-	if errors.As(callErr, &localRuntime) && localRuntime.Code != clientruntime.ErrorTransport && (runtimeTrace == nil || runtimeTrace.ProviderCalls == 0) {
-		req.recordSkippedCandidate(cand, "local_request_error")
-		s.releaseAvailability(req)
-		return attemptResult{decision: DecisionRetry, finalErr: apiError(502, "upstream_request_build_failed", "upstream request could not be prepared")}
+	if errors.As(callErr, &localRuntime) {
+		if localRuntime.Code == clientruntime.ErrorTransport {
+			req.UpstreamAttempted = true
+		} else if runtimeTrace == nil || runtimeTrace.ProviderCalls == 0 {
+			req.recordSkippedCandidate(cand, "local_request_error")
+			s.releaseAvailability(req)
+			return attemptResult{decision: DecisionRetry, finalErr: apiError(502, "upstream_request_build_failed", "upstream request could not be prepared")}
+		}
 	}
 	defer drainAndClose(upResp)
 	latencyMs := int(time.Since(transportStartedAt).Milliseconds())

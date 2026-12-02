@@ -673,6 +673,7 @@ function toWorkspaceImageJob(value: WorkspaceImageJobTransport): ConsoleImageJob
     revised_prompts: value.revised_prompts ?? undefined,
     assets: value.assets?.map(toWorkspaceImageAsset) ?? undefined,
     error_message: value.error_message,
+    error_reason: value.error_reason,
     created_at: value.created_at,
     completed_at: value.completed_at
   };

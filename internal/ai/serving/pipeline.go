@@ -204,6 +204,8 @@ type Request struct {
 	UpstreamStatus    int
 	ErrorCode         string
 	ErrorMessage      string
+	FailureReason     domain.RequestFailureReason
+	UpstreamAttempted bool
 	LatencyMs         int
 	FirstTokenMs      int
 	Timing            RequestTiming
@@ -441,6 +443,7 @@ func normalizePipelineError(req *Request, err error) {
 
 	var apiErr *APIError
 	if errors.As(cause, &apiErr) {
+		req.FailureReason = apiErr.Reason
 		if req.HTTPStatus == 0 {
 			req.HTTPStatus = apiErr.Status
 		}

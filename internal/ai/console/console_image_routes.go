@@ -24,29 +24,30 @@ type consoleImageModelDTO struct {
 }
 
 type consoleImageJobDTO struct {
-	ID                   string                     `json:"id"`
-	Operation            string                     `json:"operation"`
-	GroupID              string                     `json:"group_id,omitempty"`
-	ModelCode            string                     `json:"model_code"`
-	Prompt               string                     `json:"prompt"`
-	RetryPrompt          string                     `json:"retry_prompt,omitempty"`
-	Status               string                     `json:"status"`
-	StoragePolicy        string                     `json:"storage_policy"`
-	RawImageRetained     bool                       `json:"raw_image_retained"`
-	Size                 string                     `json:"size,omitempty"`
-	Quality              string                     `json:"quality,omitempty"`
-	Style                string                     `json:"style,omitempty"`
-	ResponseFormat       string                     `json:"response_format,omitempty"`
-	RequestedOutputCount int                        `json:"requested_output_count"`
-	CallerChargeUSD      float64                    `json:"caller_charge_usd"`
-	ImageCount           int                        `json:"image_count"`
-	InlineCount          int                        `json:"inline_count"`
-	URLCount             int                        `json:"url_count"`
-	RevisedPrompts       []string                   `json:"revised_prompts,omitempty"`
-	Assets               []consoleImageTaskAssetDTO `json:"assets,omitempty"`
-	ErrorMessage         string                     `json:"error_message,omitempty"`
-	CreatedAt            int64                      `json:"created_at"`
-	CompletedAt          *int64                     `json:"completed_at,omitempty"`
+	ID                   string                      `json:"id"`
+	Operation            string                      `json:"operation"`
+	GroupID              string                      `json:"group_id,omitempty"`
+	ModelCode            string                      `json:"model_code"`
+	Prompt               string                      `json:"prompt"`
+	RetryPrompt          string                      `json:"retry_prompt,omitempty"`
+	Status               string                      `json:"status"`
+	StoragePolicy        string                      `json:"storage_policy"`
+	RawImageRetained     bool                        `json:"raw_image_retained"`
+	Size                 string                      `json:"size,omitempty"`
+	Quality              string                      `json:"quality,omitempty"`
+	Style                string                      `json:"style,omitempty"`
+	ResponseFormat       string                      `json:"response_format,omitempty"`
+	RequestedOutputCount int                         `json:"requested_output_count"`
+	CallerChargeUSD      float64                     `json:"caller_charge_usd"`
+	ImageCount           int                         `json:"image_count"`
+	InlineCount          int                         `json:"inline_count"`
+	URLCount             int                         `json:"url_count"`
+	RevisedPrompts       []string                    `json:"revised_prompts,omitempty"`
+	Assets               []consoleImageTaskAssetDTO  `json:"assets,omitempty"`
+	ErrorMessage         string                      `json:"error_message,omitempty"`
+	ErrorReason          domain.RequestFailureReason `json:"error_reason,omitempty"`
+	CreatedAt            int64                       `json:"created_at"`
+	CompletedAt          *int64                      `json:"completed_at,omitempty"`
 }
 
 type consoleImageModelRow struct {

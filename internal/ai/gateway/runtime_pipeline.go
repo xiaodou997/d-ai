@@ -319,6 +319,10 @@ func parseImageBillingMeta(body []byte, contentType string) (count int, size str
 func writePipelineErrorByProtocol(w http.ResponseWriter, clientProto domain.UpstreamProtocol, err error) {
 	var apiErr *serving.APIError
 	if errors.As(err, &apiErr) {
+		if apiErr.Reason != "" && clientProto != domain.ProtocolAnthropicMessages {
+			writeOpenAIErrorReason(w, apiErr.Status, apiErr.Message, "invalid_request_error", apiErr.Code, string(apiErr.Reason))
+			return
+		}
 		WriteRuntimeErrorByProtocol(w, clientProto, apiErr.Status, apiErr.Message, apiErr.Code)
 		return
 	}

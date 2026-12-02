@@ -27,6 +27,20 @@ export function accountEndpointHosts(account: AccountDTO) {
   return [...new Set((account.endpoints || []).map((endpoint) => accountHost(endpoint.base_url)).filter(Boolean))].join(' · ')
 }
 
+export function probeLabel(endpoint?: NonNullable<AccountDTO["endpoints"]>[number]) {
+  if (!endpoint?.last_checked_at) return "未手动探测";
+  const result = endpoint.health_status === "healthy" ? "成功" : endpoint.health_status === "unhealthy" ? "失败" : "未确认";
+  return `${result} · ${new Date(endpoint.last_checked_at).toLocaleString("zh-CN", { hour12: false })}`;
+}
+
+export function recentAttemptLabel(stability?: Stability | null) {
+  if (!stability) return "调用记录暂不可用";
+  if (!stability.last_attempt_at) return "近 7 天无调用";
+  const outcome = stability.last_attempt_outcome;
+  const result = outcome === "success" ? "成功" : outcome === "canceled" ? "已取消" : "未成功";
+  return `${result} · ${new Date(stability.last_attempt_at).toLocaleString("zh-CN", { hour12: false })}`;
+}
+
 export function successRateLabel(rate?: number | null) {
   return rate == null ? '—' : `${rate.toFixed(1)}%`
 }

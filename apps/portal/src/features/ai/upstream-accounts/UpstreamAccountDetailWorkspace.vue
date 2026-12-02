@@ -6,7 +6,7 @@ import { ArrowLeft, Delete, Edit, MoreFilled, VideoPlay } from '@element-plus/ic
 import { Database } from 'lucide-vue-next'
 
 import { aiAdminApi } from '@/api/aiAdmin'
-import type { AccountDTO, UpstreamAccountTestResult } from '@/api/types/ai'
+import type { AccountDTO } from '@/api/types/ai'
 import { PortalContentCard, PortalPagePanel } from '@/platform'
 import { DsEmpty, DsTabs, DsTag } from '@/shared/ui'
 import { formatMultiplier } from '@/platform/ai/utils'
@@ -19,7 +19,7 @@ import UpstreamAccountTestDialog from './components/UpstreamAccountTestDialog.vu
 import UpstreamAccountStatusControl from './components/UpstreamAccountStatusControl.vue'
 import { upstreamAccountStatusLabel, upstreamAccountStatusTagType } from './components/status'
 import { endpointAuthSchemeOptions, upstreamAPIFormatLabel } from './constants'
-import { availabilityLabels, availabilityTone, endpointSuccessRates, successRateLabel, successRateTitle } from './presentation'
+import { availabilityLabels, availabilityTone, endpointSuccessRates, probeLabel, recentAttemptLabel, successRateLabel, successRateTitle } from './presentation'
 
 const route = useRoute()
 const router = useRouter()
@@ -107,7 +107,7 @@ const editorDialog = shallowRef(false)
 function openEditor() { editorDialog.value = true }
 const testDialog = shallowRef(false)
 async function editorSaved() { await fetchData() }
-async function accountTested(result: UpstreamAccountTestResult) { if (result.ok || [401, 403].includes(result.http_status)) await fetchData() }
+async function accountTested() { await fetchData() }
 async function removeAccount() {
   if (!account.value) return
   try { await ElMessageBox.confirm(`删除上游账号「${account.value.name}」？分组对它的关联会一并解除。`, '确认删除', { type: 'warning' }) } catch { return }
@@ -169,7 +169,13 @@ onMounted(fetchData)
               <el-descriptions-item label="Base URL" :span="2"><span class="connection-address">{{ endpoint?.base_url || '—' }}</span></el-descriptions-item>
               <el-descriptions-item label="路径覆盖">{{ endpoint?.path_override || '使用格式默认路径' }}</el-descriptions-item>
               <el-descriptions-item label="认证方式">{{ authSchemeLabel }}{{ endpoint?.auth_header ? ` · ${endpoint.auth_header}` : '' }}</el-descriptions-item>
-              <el-descriptions-item label="端点状态"><DsTag :tone="endpoint?.status === 'active' ? (endpoint.health_status === 'unhealthy' ? 'danger' : 'positive') : 'info'">{{ endpoint?.status === 'active' ? (endpoint.health_status === 'unhealthy' ? '异常' : '启用') : '停用' }}</DsTag></el-descriptions-item>
+              <el-descriptions-item label="端点配置">{{ endpoint?.status === 'active' ? '启用' : '停用' }}</el-descriptions-item>
+              <el-descriptions-item label="最近手动探测">{{ probeLabel(endpoint) }}</el-descriptions-item>
+              <el-descriptions-item label="最近真实调用">
+                {{ recentAttemptLabel(runtimeSnapshot) }}
+                <RouterLink :to="{ path: '/admin/ai/usage', query: { upstream_account_id: account.id } }">查看请求</RouterLink>
+              </el-descriptions-item>
+              <el-descriptions-item v-if="runtimeSnapshot?.last_success_at" label="最近成功调用">{{ new Date(runtimeSnapshot.last_success_at).toLocaleString('zh-CN', { hour12: false }) }}</el-descriptions-item>
               <el-descriptions-item label="端点成功率"><span class="numeric">{{ successRateLabel(endpointRates.get(endpoint?.id || '')) }}</span></el-descriptions-item>
               <el-descriptions-item v-if="account.status === 'invalid'" label="失效原因" :span="2">{{ account.invalid_reason || '上游拒绝了账号凭据' }}</el-descriptions-item>
             </el-descriptions>

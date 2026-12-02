@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/serving"
 	"xiaodou/dai/internal/ai/testsupport"
 )
 
@@ -27,6 +29,8 @@ func TestRequestRecordsSeparateErrorsAndScopeFinancialEvidence(t *testing.T) {
 			req.ProviderTerminalState = domain.ProviderTerminalFailed
 			req.ErrorCode = "upstream_error"
 			req.ErrorMessage = "上游报错"
+			req.UpstreamAttempted = true
+			req.Attempts[0].Outcome = serving.ResultRateLimited
 		}
 		if id == "foreign" {
 			req.Subject.TenantID = "other"
@@ -70,6 +74,18 @@ func TestRequestRecordsSeparateErrorsAndScopeFinancialEvidence(t *testing.T) {
 	}
 	if len(failures.Records) != 1 || failures.Records[0].RequestID != "error" || failures.Records[0].Charge.State != "waived" {
 		t.Fatalf("error classification: %+v", failures)
+	}
+	if failure := failures.Records[0].Error; failure == nil || failure.Reason != domain.FailureUpstreamRateLimited {
+		t.Fatalf("missing public upstream rate limit reason: %+v", failure)
+	}
+	filtered := domain.RecordQuery{RecordScope: domain.RecordScope{Admin: true}, Kind: "errors", ErrorCode: "upstream_error", UpstreamAttempt: "attempted"}
+	result, err := store.Records(ctx, filtered)
+	if err != nil || len(result.Records) != 1 || result.Records[0].UpstreamAttempted == nil || !*result.Records[0].UpstreamAttempted {
+		t.Fatalf("attempted error filter: %+v, %v", result, err)
+	}
+	totals, err := store.RecordSummary(ctx, filtered)
+	if err != nil || totals.Requests != 1 || totals.Errors != 1 {
+		t.Fatalf("filtered totals: %+v, %v", totals, err)
 	}
 	if _, err = store.Record(ctx, scope, "foreign"); err != domain.ErrNotFound {
 		t.Fatalf("foreign detail allowed: %v", err)

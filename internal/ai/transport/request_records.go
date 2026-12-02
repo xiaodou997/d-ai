@@ -11,19 +11,23 @@ import (
 )
 
 type recordListInput struct {
-	RequestID  string `query:"request_id"`
-	TenantName string `query:"tenant_name"`
-	UserName   string `query:"user_name"`
-	Group      string `query:"group"`
-	APIKeyName string `query:"api_key_name"`
-	TenantID   string `query:"tenant_id"`
-	UserID     string `query:"user_id"`
-	Model      string `query:"model"`
-	Source     string `query:"source"`
-	From       string `query:"from"`
-	To         string `query:"to"`
-	Cursor     string `query:"cursor"`
-	Limit      int    `query:"limit" default:"20" minimum:"1" maximum:"100"`
+	RequestID         string `query:"request_id"`
+	TenantName        string `query:"tenant_name"`
+	UserName          string `query:"user_name"`
+	Group             string `query:"group"`
+	APIKeyName        string `query:"api_key_name"`
+	ErrorCode         string `query:"error_code" maxLength:"100"`
+	ErrorStage        string `query:"error_stage" maxLength:"100"`
+	UpstreamAttempt   string `query:"upstream_attempt" enum:"attempted,not_attempted,unknown"`
+	UpstreamAccountID string `query:"upstream_account_id" maxLength:"36"`
+	TenantID          string `query:"tenant_id"`
+	UserID            string `query:"user_id"`
+	Model             string `query:"model"`
+	Source            string `query:"source"`
+	From              string `query:"from"`
+	To                string `query:"to"`
+	Cursor            string `query:"cursor"`
+	Limit             int    `query:"limit" default:"20" minimum:"1" maximum:"100"`
 }
 type recordListOutput struct{ Body domain.RecordPage }
 type recordDetailInput struct {
@@ -74,7 +78,15 @@ func recordQuery(ctx context.Context, in *recordListInput, kind string) (domain.
 	if err != nil {
 		return domain.RecordQuery{}, err
 	}
-	return domain.RecordQuery{RecordScope: scope, Kind: kind, RequestID: strings.TrimSpace(in.RequestID), TenantName: strings.TrimSpace(in.TenantName), UserName: strings.TrimSpace(in.UserName), Group: strings.TrimSpace(in.Group), APIKeyName: strings.TrimSpace(in.APIKeyName), Model: strings.TrimSpace(in.Model), Source: in.Source, From: from, To: to, Cursor: in.Cursor, Limit: in.Limit}, nil
+	q := domain.RecordQuery{RecordScope: scope, Kind: kind, RequestID: strings.TrimSpace(in.RequestID), TenantName: strings.TrimSpace(in.TenantName), UserName: strings.TrimSpace(in.UserName), Group: strings.TrimSpace(in.Group), APIKeyName: strings.TrimSpace(in.APIKeyName), Model: strings.TrimSpace(in.Model), Source: in.Source, From: from, To: to, Cursor: in.Cursor, Limit: in.Limit}
+	if in.ErrorCode != "" || in.ErrorStage != "" || in.UpstreamAttempt != "" || in.UpstreamAccountID != "" {
+		if !scope.Admin {
+			return domain.RecordQuery{}, huma.Error403Forbidden("platform access required for diagnostic filters")
+		}
+		q.ErrorCode, q.ErrorStage = strings.TrimSpace(in.ErrorCode), strings.TrimSpace(in.ErrorStage)
+		q.UpstreamAttempt, q.UpstreamAccountID = in.UpstreamAttempt, strings.TrimSpace(in.UpstreamAccountID)
+	}
+	return q, nil
 }
 func registerRequestRecords(api huma.API, d UsageHTTPDeps) {
 	registerRecordDebug(api, d)

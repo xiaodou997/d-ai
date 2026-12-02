@@ -35,15 +35,19 @@ func (s *Service) ReadCredentialModels(ctx context.Context, poolID string) (map[
 		return nil, err
 	}
 	for _, ref := range refs {
-		result, until := s.accountSnapshot(ref)
-		account := accountCatalog(ref.ID, result, until)
-		account.TokenVersion = ref.TokenVersion
-		out[ref.ID] = account
+		out[ref.ID] = s.CachedCredentialModels(ref)
 		if s.supports(ref.ProviderType) {
 			s.loadAccount(ctx, ref, false, false)
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) CachedCredentialModels(ref domain.CredentialModelIdentity) domain.CredentialModelCatalog {
+	result, until := s.accountSnapshot(ref)
+	account := accountCatalog(ref.ID, result, until)
+	account.TokenVersion = ref.TokenVersion
+	return account
 }
 
 // Resolve reports the union of current accounts' observed models. Built-in

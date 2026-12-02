@@ -5,7 +5,12 @@ import (
 	commercial "xiaodou/dai/internal/ai/commercial"
 	coreruntime "xiaodou/dai/internal/ai/core/runtime"
 	dbgen "xiaodou/dai/internal/ai/db/gen"
+	"xiaodou/dai/internal/ai/domain"
 )
+
+type cachedPoolModels interface {
+	CachedCredentialModels(domain.CredentialModelIdentity) domain.CredentialModelCatalog
+}
 
 // CommercialRepo adapts the current group/limit/group-route-policy storage to the
 // rebuilt commercial repository port. This bridge is intentionally honest:
@@ -18,6 +23,11 @@ type CommercialRepo struct {
 	group           *GroupRepo
 	limit           *LimitRepo
 	runtimeResolver *coreruntime.Resolver
+	poolModels      cachedPoolModels
+}
+
+func (r *CommercialRepo) WithPoolModelObservations(models cachedPoolModels) {
+	r.poolModels = models
 }
 
 // WithRuntimeResolver makes dispatch preview use the same planner and binder

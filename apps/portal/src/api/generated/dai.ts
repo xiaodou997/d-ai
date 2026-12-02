@@ -1157,7 +1157,7 @@ export interface paths {
         put?: never;
         /**
          * 导入凭证池可用模型到显式绑定
-         * @description 把当前在线目录、缓存快照或版本化 fallback 中选中的模型创建为显式上游模型绑定（去重幂等）。
+         * @description 导入模型绑定。已验证模型默认启用，未验证模型保存为停用绑定。
          */
         post: operations["ai-import-pool-available-models"];
         delete?: never;
@@ -8190,6 +8190,10 @@ export interface components {
              * @enum {string}
              */
             fixed_provider_type: "codex" | "claude_oauth" | "gemini_cli" | "antigravity";
+            /** @description 逐模型来源，live、cache、stale 或 fallback */
+            model_sources: {
+                [key: string]: string;
+            };
             /** @description 当前可用上游模型 */
             models: string[] | null;
             /**
@@ -8895,6 +8899,7 @@ export interface components {
             code: string;
             message: string;
             origin: string;
+            reason?: string;
             stage: string;
         };
         RecordPage: {
@@ -9075,6 +9080,7 @@ export interface components {
             tokens: components["schemas"]["RecordTokens"];
             /** Format: int64 */
             total_ms: number | null;
+            upstream_attempted: boolean | null;
             user_id?: string;
         };
         ResolutionUSDDTO: {
@@ -9443,6 +9449,7 @@ export interface components {
         RuntimeAPIError: {
             code: string;
             message: string;
+            reason?: string;
             type: string;
         };
         RuntimeAPIErrorResponse: {
@@ -11213,6 +11220,11 @@ export interface components {
             /** Format: int64 */
             failures: number;
             /** Format: int64 */
+            last_attempt_at?: number;
+            last_attempt_outcome?: string;
+            /** Format: int64 */
+            last_success_at?: number;
+            /** Format: int64 */
             model_count: number;
             models: components["schemas"]["UpstreamModelStability"][] | null;
             paths: components["schemas"]["UpstreamRuntimePath"][] | null;
@@ -12019,6 +12031,7 @@ export interface components {
             /** Format: int64 */
             created_at: number;
             error_message?: string;
+            error_reason?: string;
             id: string;
             /** Format: int64 */
             image_count: number;
@@ -22949,6 +22962,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -23091,6 +23108,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -23134,6 +23155,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -23177,6 +23202,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;

@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { CircleClose, Coin, CopyDocument, Delete, Download, RefreshRight } from "@element-plus/icons-vue";
 import type { PortalImageJobCard, PortalImagePreviewAsset } from "./imageJobPresentation";
 import type { PortalImageJobRecord } from "./types";
 
-defineProps<{ card: PortalImageJobCard; cancelling: boolean; deleting: boolean; formatUSD: (value: number | null | undefined) => string }>();
+import { balanceFailureNotice, customerRechargePath } from "../requestFailure";
+const props = defineProps<{ customerAccount?: boolean; card: PortalImageJobCard; cancelling: boolean; deleting: boolean; formatUSD: (value: number | null | undefined) => string }>();
+const balanceNotice = computed(() => balanceFailureNotice(props.card.job.error_reason, Boolean(props.customerAccount)));
 const emit = defineEmits<{
   preview: [src: string];
   download: [src: string];
@@ -154,7 +157,11 @@ const emit = defineEmits<{
           <span v-if="!card.awaitingDetails">已用 {{ card.elapsedText }}</span>
         </div>
       </template>
-      <div v-else-if="card.isFailed" class="fail-box">{{ card.job.error_message || "任务未完成" }}</div>
+      <div v-else-if="card.isFailed" class="fail-box">
+        {{ balanceNotice?.message || card.job.error_message || "任务未完成" }}
+        <template v-if="balanceNotice"> 本次请求未发往上游，未扣费。</template>
+        <RouterLink v-if="balanceNotice?.recharge" :to="customerRechargePath">去充值</RouterLink>
+      </div>
     </div>
   </article>
 </template>

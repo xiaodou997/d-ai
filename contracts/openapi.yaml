@@ -6287,6 +6287,11 @@ components:
             - gemini_cli
             - antigravity
           type: string
+        model_sources:
+          additionalProperties:
+            type: string
+          description: 逐模型来源，live、cache、stale 或 fallback
+          type: object
         models:
           description: 当前可用上游模型
           items:
@@ -6316,6 +6321,7 @@ components:
         - pool_id
         - fixed_provider_type
         - models
+        - model_sources
         - source
         - profile_revision
         - observed_at
@@ -7582,6 +7588,8 @@ components:
           type: string
         origin:
           type: string
+        reason:
+          type: string
         stage:
           type: string
       required:
@@ -7949,6 +7957,10 @@ components:
           type:
             - integer
             - "null"
+        upstream_attempted:
+          type:
+            - boolean
+            - "null"
         user_id:
           type: string
       required:
@@ -7960,6 +7972,7 @@ components:
         - end_reason
         - delivery
         - http_status
+        - upstream_attempted
         - stream
         - first_token_ms
         - total_ms
@@ -8717,6 +8730,8 @@ components:
         code:
           type: string
         message:
+          type: string
+        reason:
           type: string
         type:
           type: string
@@ -11981,6 +11996,14 @@ components:
         failures:
           format: int64
           type: integer
+        last_attempt_at:
+          format: int64
+          type: integer
+        last_attempt_outcome:
+          type: string
+        last_success_at:
+          format: int64
+          type: integer
         model_count:
           format: int64
           type: integer
@@ -13311,6 +13334,8 @@ components:
           format: int64
           type: integer
         error_message:
+          type: string
+        error_reason:
           type: string
         id:
           type: string
@@ -15836,7 +15861,7 @@ paths:
         - credential-pools
   /api/v1/credential-pools/{poolID}/import-available-models:
     post:
-      description: 把当前在线目录、缓存快照或版本化 fallback 中选中的模型创建为显式上游模型绑定（去重幂等）。
+      description: 导入模型绑定。已验证模型默认启用，未验证模型保存为停用绑定。
       operationId: ai-import-pool-available-models
       parameters:
         - description: 凭证池 ID
@@ -23603,6 +23628,33 @@ paths:
             type: string
         - explode: false
           in: query
+          name: error_code
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: error_stage
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: upstream_attempt
+          schema:
+            enum:
+              - attempted
+              - not_attempted
+              - unknown
+            type: string
+        - explode: false
+          in: query
+          name: upstream_account_id
+          schema:
+            maxLength: 36
+            type: string
+        - explode: false
+          in: query
           name: tenant_id
           schema:
             type: string
@@ -23773,6 +23825,33 @@ paths:
             type: string
         - explode: false
           in: query
+          name: error_code
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: error_stage
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: upstream_attempt
+          schema:
+            enum:
+              - attempted
+              - not_attempted
+              - unknown
+            type: string
+        - explode: false
+          in: query
+          name: upstream_account_id
+          schema:
+            maxLength: 36
+            type: string
+        - explode: false
+          in: query
           name: tenant_id
           schema:
             type: string
@@ -23862,6 +23941,33 @@ paths:
             type: string
         - explode: false
           in: query
+          name: error_code
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: error_stage
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: upstream_attempt
+          schema:
+            enum:
+              - attempted
+              - not_attempted
+              - unknown
+            type: string
+        - explode: false
+          in: query
+          name: upstream_account_id
+          schema:
+            maxLength: 36
+            type: string
+        - explode: false
+          in: query
           name: tenant_id
           schema:
             type: string
@@ -23948,6 +24054,33 @@ paths:
           in: query
           name: api_key_name
           schema:
+            type: string
+        - explode: false
+          in: query
+          name: error_code
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: error_stage
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: upstream_attempt
+          schema:
+            enum:
+              - attempted
+              - not_attempted
+              - unknown
+            type: string
+        - explode: false
+          in: query
+          name: upstream_account_id
+          schema:
+            maxLength: 36
             type: string
         - explode: false
           in: query

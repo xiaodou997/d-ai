@@ -5,6 +5,7 @@ import PortalImageTaskCard from "./PortalImageTaskCard.vue";
 import { usePortalImageJobs } from "./usePortalImageJobs";
 import { PORTAL_IMAGE_ACTIVE_STATUSES } from "./usePortalImageTaskQueue";
 import { buildImageJobCard, type PortalImagePreviewAsset } from "./imageJobPresentation";
+import { customerRechargePath } from "../requestFailure";
 import type { PortalImageWorkspaceProps, PortalImageJobRecord } from "./types";
 
 const props = withDefaults(defineProps<PortalImageWorkspaceProps>(), {
@@ -17,6 +18,7 @@ const {
   jobs,
   loading,
   submitting,
+  submitFailure,
   cancellingJobId,
   deletingJobId,
   errors,
@@ -166,6 +168,7 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
           :formatUSD="formatUSD"
           :cancelling="cancellingJobId === card.job.id"
           :deleting="deletingJobId === card.job.id"
+          :customer-account="customerAccount"
           @preview="openPreview"
           @download="downloadImage"
           @download-all="downloadAll"
@@ -184,6 +187,10 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
       </div>
     </div>
 
+    <div v-if="submitFailure" class="studio-errors" role="alert">
+      <p>{{ submitFailure.message }} 本次请求未发往上游，未扣费。</p>
+      <RouterLink v-if="submitFailure.recharge" :to="customerRechargePath">去充值</RouterLink>
+    </div>
     <PortalImageComposer
       :models="models"
       :submitting="submitting"

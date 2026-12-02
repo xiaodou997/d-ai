@@ -493,6 +493,7 @@ function toPoolAvailableModels(value: PoolAvailableModelsTransport): PoolAvailab
     pool_id: value.pool_id,
     fixed_provider_type: value.fixed_provider_type,
     models: value.models ?? [],
+    model_sources: value.model_sources ?? {},
     source: value.source,
     profile_revision: value.profile_revision,
     observed_at: value.observed_at,
