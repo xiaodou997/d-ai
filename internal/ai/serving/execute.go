@@ -93,6 +93,7 @@ type ImageResponseNormalizer interface {
 // via the protocol-appropriate Relay.
 type ExecuteStep struct {
 	CompletionRecorder UsageLogger
+	ResponseAnchors    routing.ResponseAnchorStore
 	Transport          Transporter
 	ClientRuntime      clientruntime.Invoker      // fixed OAuth providers; nil keeps the legacy path
 	CredentialModels   CredentialModelReader      // optional; fresh account manifests constrain selection
@@ -172,6 +173,9 @@ func (s *ExecuteStep) Execute(ctx context.Context, req *Request) error {
 	budget := s.Budget.Normalize(req)
 	executionCtx, cancelExecution := context.WithTimeoutCause(ctx, budget.MaxElapsed, ErrRetryDeadlineExceeded)
 	defer cancelExecution()
+	if err := s.applyResponsesContinuation(executionCtx, req); err != nil {
+		return err
+	}
 	if err := s.expandCredentialCandidates(executionCtx, req); err != nil {
 		return apiErrorWithCause(503, "credential_state_unavailable", "upstream credentials cannot be verified", err)
 	}
@@ -371,6 +375,10 @@ func (s *ExecuteStep) Execute(ctx context.Context, req *Request) error {
 	status := http.StatusBadGateway
 	var lastAPIError *APIError
 	if errors.As(lastErr, &lastAPIError) {
+		if lastAPIError.Code == "upstream_empty_response" {
+			req.ErrorCode, req.ErrorMessage = lastAPIError.Code, lastAPIError.Message
+			return lastAPIError
+		}
 		status = lastAPIError.Status
 	}
 	return apiError(status, req.ErrorCode, req.ErrorMessage)
@@ -398,9 +406,9 @@ func (s *ExecuteStep) relay(dc *deadlineController, req *Request, upResp *Upstre
 		return s.executeImageRelay(dc, req, upResp, req.Envelope.W, startTime)
 	}
 	convert := req.Candidate != nil && req.ClientProtocol != req.Candidate.Protocol
-	if !req.IsStream && req.Candidate != nil && req.Candidate.FixedProviderType == domain.FixedProviderCodex &&
-		req.Candidate.Protocol == domain.ProtocolOpenAIResponses && strings.Contains(strings.ToLower(upResp.Headers.Get("Content-Type")), "text/event-stream") {
-		return s.executeCodexSyncStream(dc, req, upResp, convert)
+	if !req.IsStream && req.Candidate != nil && req.Candidate.Protocol == domain.ProtocolOpenAIResponses &&
+		strings.Contains(strings.ToLower(upResp.Headers.Get("Content-Type")), "text/event-stream") {
+		return s.executeResponsesSyncStream(dc, req, upResp, convert)
 	}
 	if req.IsStream {
 		if convert {

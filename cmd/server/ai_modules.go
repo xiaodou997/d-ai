@@ -221,7 +221,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	upstreamConcurrencyLimiter := redisadapter.NewUpstreamConcurrencyLimiter(redisClient)
 
 	routeStats := redisadapter.NewRedisRouteStats(redisClient)
-	stickyStore := routing.StickyStore(redisadapter.NewRedisSticky(redisClient))
+	stickyStore := redisadapter.NewRedisSticky(redisClient)
 	scorer := &serving.MultiDimScorer{
 		Stats: routeStats,
 	}
@@ -264,6 +264,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 
 	executeStep := &serving.ExecuteStep{
 		CompletionRecorder: usageLogger,
+		ResponseAnchors:    stickyStore,
 		Transport:          upstreamHTTPTransport,
 		ClientRuntime:      fixedClientRuntime,
 		CredentialModels:   poolModelCatalog,

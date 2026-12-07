@@ -32,3 +32,16 @@ type StickyStore interface {
 	// unhealthy or the credential is invalidated).
 	DeleteBinding(ctx context.Context, tenantID, identity, model, convID string) error
 }
+
+// ResponseAnchor binds a provider response ID to the target that produced it.
+type ResponseAnchor struct {
+	RouteID       string `json:"route_id"`
+	EndpointID    string `json:"endpoint_id,omitempty"`
+	CredentialID  string `json:"credential_id,omitempty"`
+	UpstreamModel string `json:"upstream_model"`
+}
+
+type ResponseAnchorStore interface {
+	GetResponseAnchor(ctx context.Context, tenantID, identity, responseID string) (*ResponseAnchor, error)
+	SetResponseAnchor(ctx context.Context, tenantID, identity, responseID string, anchor ResponseAnchor) error
+}

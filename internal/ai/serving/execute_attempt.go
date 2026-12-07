@@ -390,6 +390,10 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 			req.Attempts[attemptIndex].ErrorMsg = RedactInternalErrorDetail(errBody)
 		}
 		req.Attempts[attemptIndex].Outcome = outcome.Status
+		if req.responsesContinuation && outcome.ErrorCode == "previous_response_not_found" {
+			s.recordOutcome(parentCtx, req, cand, Outcome{Status: ResultClientError})
+			return attemptResult{finished: true, finalErr: missingResponseAnchorError()}
+		}
 		s.recordOutcome(parentCtx, req, cand, outcome)
 	}
 	if req.CapabilityType == domain.CapabilityImage && ambiguousImageTransport(outcome) {
@@ -475,6 +479,10 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 			// non-image requests can fail over because nothing was committed.
 			drainAndClose(upResp)
 			markAttemptFailed(req, pre.message)
+			if req.responsesContinuation && req.UpstreamErrorCode == "previous_response_not_found" {
+				s.recordOutcome(parentCtx, req, cand, Outcome{Status: ResultClientError})
+				return attemptResult{finished: true, finalErr: missingResponseAnchorError()}
+			}
 			v := Outcome{Status: ResultServerError, HTTPStatus: pre.httpStatus}
 			if pre.local {
 				v.Status = ResultRejected
@@ -497,6 +505,9 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 				return finishAmbiguousImageTimeout(req, "image generation timed out while the upstream may still be processing it")
 			}
 			exhaustPhysicalTarget(req, cand)
+			if req.ErrorCode == "upstream_empty_response" {
+				return attemptResult{decision: DecisionRetry, finalErr: apiError(http.StatusBadGateway, req.ErrorCode, req.ErrorMessage)}
+			}
 			return attemptResult{
 				decision: DecisionRetry,
 				finalErr: apiError(http.StatusBadGateway, "upstream_error", pre.message),

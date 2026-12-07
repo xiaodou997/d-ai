@@ -224,7 +224,7 @@ func applyCodexResponsesContract(body []byte, model string, stream bool, operati
 		allowed := map[string]bool{
 			"model": true, "input": true, "instructions": true, "tools": true,
 			"parallel_tool_calls": true, "reasoning": true, "service_tier": true,
-			"prompt_cache_key": true, "text": true,
+			"prompt_cache_key": true, "text": true, "previous_response_id": true,
 		}
 		for field := range doc {
 			if !allowed[field] {
@@ -346,6 +346,10 @@ func ensureCodexReasoningEncryptedContent(doc map[string]any) {
 func stripCodexCacheControl(value any) {
 	switch current := value.(type) {
 	case map[string]any:
+		// Compaction items must survive a round trip through the client.
+		if domain.IsResponsesCompactionItem(anyString(current["type"])) {
+			return
+		}
 		delete(current, "cache_control")
 		for _, child := range current {
 			stripCodexCacheControl(child)

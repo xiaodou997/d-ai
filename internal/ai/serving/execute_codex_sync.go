@@ -12,12 +12,30 @@ import (
 	"xiaodou/dai/internal/ai/formats"
 )
 
-// executeCodexSyncStream waits for the authoritative completed response. It
+// executeResponsesSyncStream waits for the authoritative completed response. It
 // preserves function calls and encrypted reasoning items verbatim, meters every
 // native event, and never turns a truncated or failed stream into JSON success.
-func (s *ExecuteStep) executeCodexSyncStream(dc *deadlineController, req *Request, resp *UpstreamResponse, convert bool) error {
+func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Request, resp *UpstreamResponse, convert bool) error {
 	defer ApplyReportedUsage(req)
 	reader := bufio.NewReaderSize(resp.Body, 64*1024)
+	// A few compatible endpoints label a regular JSON response as SSE. Peek
+	// only at the first non-whitespace byte and retain the buffered data.
+	for size := 1; size <= reader.Size(); size++ {
+		prefix, err := reader.Peek(size)
+		if err != nil {
+			break
+		}
+		switch prefix[size-1] {
+		case ' ', '\t', '\r', '\n':
+			continue
+		case '{':
+			return s.relayResponsesSyncJSON(dc, req, resp, reader, convert)
+		}
+		break
+	}
+	if domain.IsResponsesCompactPath(req.ClientPath) {
+		return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "compaction requires a JSON response"}
+	}
 	var size int64
 	for {
 		event, readErr := readUpstreamEvent(reader)
@@ -52,13 +70,7 @@ func (s *ExecuteStep) executeCodexSyncStream(dc *deadlineController, req *Reques
 				if err := json.Unmarshal(event.data, &completed); err != nil || len(completed.Response) == 0 || bytes.Equal(completed.Response, []byte("null")) {
 					return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "upstream completed without a response snapshot"}
 				}
-				jsonResponse := &UpstreamResponse{StatusCode: resp.StatusCode, Headers: resp.Headers.Clone(), Body: io.NopCloser(bytes.NewReader(completed.Response))}
-				jsonResponse.Headers.Set("Content-Type", "application/json")
-				dc.syncBodyPhase()
-				if convert {
-					return s.executeSyncConvert(dc, req, jsonResponse, req.Envelope.W)
-				}
-				return s.executeSync(dc, req, jsonResponse, req.Envelope.W)
+				return s.relayResponsesSyncJSON(dc, req, resp, bytes.NewReader(completed.Response), convert)
 			}
 		}
 		if readErr != nil {
@@ -73,4 +85,14 @@ func (s *ExecuteStep) executeCodexSyncStream(dc *deadlineController, req *Reques
 			return &precommitError{cause: readErr, httpStatus: resp.StatusCode, message: message}
 		}
 	}
+}
+
+func (s *ExecuteStep) relayResponsesSyncJSON(dc *deadlineController, req *Request, resp *UpstreamResponse, body io.Reader, convert bool) error {
+	jsonResponse := &UpstreamResponse{StatusCode: resp.StatusCode, Headers: resp.Headers.Clone(), Body: io.NopCloser(body)}
+	jsonResponse.Headers.Set("Content-Type", "application/json")
+	dc.syncBodyPhase()
+	if convert {
+		return s.executeSyncConvert(dc, req, jsonResponse, req.Envelope.W)
+	}
+	return s.executeSync(dc, req, jsonResponse, req.Envelope.W)
 }
