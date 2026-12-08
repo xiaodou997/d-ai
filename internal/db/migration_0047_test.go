@@ -21,7 +21,7 @@ func TestMigration0047PreservesSingleConnectionsAndRejectsLegacyCardinality(t *t
 	for _, count := range []int{0, 1, 2} {
 		t.Run([]string{"missing", "single", "multiple"}[count], func(t *testing.T) {
 			ctx := t.Context()
-			pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(ctx, dbtest.PoolOptions{MaxConns: 2})
+			pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(ctx, dbtest.PoolOptions{MaxConns: 2, SchemaSQL: schema47Baseline(t)})
 			if err != nil {
 				t.Skipf("database unavailable: %v", err)
 			}
