@@ -32,12 +32,8 @@ type AccountBalanceResolver interface {
 
 // BalanceGateStep refuses an unfunded caller before any upstream work starts.
 //
-// The rule is the whole rule: a request is admitted while the balance is
-// strictly positive. Settlement is free to take that balance negative — a
-// request already served must be recorded — and the next request is what stops.
-// Bounding the overshoot is not this step's job and needs no credit limit: the
-// gap is one round of in-flight requests, which is small because each request
-// is small.
+// Admission reads posted balances. Charges for in-flight requests and sealed
+// settlements awaiting posting are not yet reflected in those balances.
 //
 // The tenant always pays the platform, so tenant balance is always required. A
 // subscription-covered end user draws on plan quota rather than PAYG balance,

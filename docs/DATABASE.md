@@ -117,24 +117,20 @@ schema 50 在既有线程上保存助手绑定、固定版本和校验后的输�
   自动建 `bill_accounts` 行。准入读不到账户会 fail-closed，所以这个不变量做成结构性
   约束，而不是依赖 6 处创建代码各自记得。
 
-AI 运行时的扣费不直接改余额：请求结束时把扣费意图和 `ai_usage_logs` 写在**同一个
-事务**里（`bill_charge_outbox`），由 `internal/billing/outbox` 的后台消费者用
-`FOR UPDATE SKIP LOCKED` 落账。用量记录存在就意味着这笔钱一定会被扣到，同时同一租户
-的并发请求不再因为账户行锁而串行结算。积压和 parked row 的处理边界见
-`docs/BILLING_OUTBOX_RUNBOOK.md`，禁止删除队列行或绕过原始 `request_id` 重放。
+AI 请求封账时，在同一事务内记录请求结果与 `bill_settlements`。后台消费者对
+`pending` 工作使用 `FOR UPDATE SKIP LOCKED`，在一次事务内写余额、流水和
+`posted` 状态。投递更新、故障恢复和退款仍使用原始请求标识。
 
-### 透支的边界
+### 后付费与结算积压
 
-结算是后付费的，所以准入拦得住「下一个请求」，拦不住「已经在跑的请求」。最坏透支是：
+准入读取已过账余额。在途并发上限（默认 32，显式 scope 策略优先，0 关闭默认值）
+约束正在执行的请求。完成投递后并发名额释放，已封账的费用可能仍在等待过账，
+所以不能仅由并发数推算账户的最大透支金额。
 
-```text
-最大透支 ≈ 单账户在途并发上限 × 单请求最高成本
-```
-
-因此 `runtime.default_in_flight_per_account`（默认 32，可用
-`DAI_RUNTIME_DEFAULT_IN_FLIGHT_PER_ACCOUNT` 覆盖）不是流量整形，而是**让这个乘积有限**。
-在 `ai_runtime_limit_policies` 里为某个 scope 显式配置了 `concurrency_limit` 时，
-该 scope 使用配置值而不再叠加默认值。设为 `0` 会关掉默认上限，透支随之重新变得无界。
+使用 `scripts/performance_baseline.sql` 分别检查租户和用户的未过账金额及余额可覆盖的部分。
+查询按账户先归集 `pending` 与 `review`，再汇总，避免账户间余额互抵。缺失账户单列，
+不猜测其余额。数据不含尚在运行的请求、API Key 额度或订阅用量，两种账户口径不可相加。
+保持现有积压保护和对账流程，不用该报表代替准入或入账。
 
 ### 失败请求的计费口径
 

@@ -38,11 +38,9 @@ type Config struct {
 // policy is configured.
 type RuntimeConfig struct {
 	UpstreamMaxAttempts int `mapstructure:"upstream_max_attempts"`
-	// DefaultInFlightPerAccount caps concurrent billed requests for one tenant
-	// or one end user. It is what makes billing overshoot a finite number:
-	// settlement is post-paid, so an account can overdraw by at most this many
-	// requests' worth before admission refuses the next one. 0 removes the cap
-	// and with it the bound.
+	// DefaultInFlightPerAccount caps concurrently executing requests per tenant
+	// or end user. Completed requests awaiting posting no longer hold a slot.
+	// Zero disables this default.
 	DefaultInFlightPerAccount int `mapstructure:"default_in_flight_per_account"`
 }
 

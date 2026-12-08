@@ -38,4 +38,23 @@ SELECT count(*) FILTER (WHERE state='pending') AS pending,
        count(*) FILTER (WHERE state='review') AS review,
        max(now()-sealed_at) FILTER (WHERE state='pending') AS oldest_pending_age
 FROM bill_settlements WHERE state IN ('pending','review');
+
+-- Open cash obligations by payer, before posting. Never net across accounts
+-- or add tenant and retail obligations. Missing balance rows are unknown.
+WITH payer AS (
+    SELECT s.tenant_id, x.kind, x.account_id, sum(x.due) AS due
+    FROM bill_settlements s
+    CROSS JOIN LATERAL (VALUES (1,s.tenant_id,s.tenant_due),(2,s.user_id,s.user_due)) x(kind,account_id,due)
+    WHERE s.state IN ('pending','review') AND x.due > 0
+    GROUP BY s.tenant_id, x.kind, x.account_id
+)
+SELECT CASE p.kind WHEN 1 THEN 'tenant' ELSE 'user' END AS payer_kind,
+       count(*) AS accounts_with_open_due, sum(p.due) AS open_due_micro,
+       count(*) FILTER (WHERE a.account_id IS NULL) AS missing_accounts,
+       COALESCE(sum(p.due) FILTER (WHERE a.account_id IS NULL),0) AS due_without_balance_row_micro,
+       COALESCE(sum(GREATEST(p.due-GREATEST(a.balance_micro,0),0))
+                FILTER (WHERE a.account_id IS NOT NULL),0) AS known_uncovered_micro
+FROM payer p LEFT JOIN bill_accounts a ON a.account_id=p.account_id
+    AND a.tenant_id=p.tenant_id AND a.account_kind=p.kind
+GROUP BY p.kind ORDER BY p.kind;
 COMMIT;

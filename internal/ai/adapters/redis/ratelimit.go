@@ -18,16 +18,8 @@ import (
 // RateLimiter enforces caller-side concurrency policies for tenant, user, and
 // API-key scopes.
 //
-// It also carries the default in-flight cap, which is what bounds billing
-// overshoot. Settlement is post-paid: admission stops the next request once the
-// balance goes negative, but it cannot stop the requests already in flight, so
-// the worst overdraft an account can reach is
-//
-//	in-flight cap × cost of the most expensive single request
-//
-// Without a cap that product is unbounded — a caller with one cent left can
-// open five hundred connections at once. The default exists so the number is
-// finite by construction; an explicit policy row overrides it per scope.
+// A slot is released at request completion. It limits concurrent execution;
+// settlement lag is tracked separately on the durable financial ledger.
 type RateLimiter struct {
 	redis           *redis.Client
 	q               *dbgen.Queries
@@ -39,12 +31,10 @@ func NewRateLimiter(rdb *redis.Client, q *dbgen.Queries) *RateLimiter {
 }
 
 // DefaultInFlightPerAccount bounds concurrent billed requests for one tenant or
-// one end user when no explicit policy is configured. It is deliberately
-// generous: the job is to make the overdraft computable, not to shape traffic.
+// one end user when no explicit policy is configured.
 const DefaultInFlightPerAccount = 32
 
-// WithDefaultInFlight overrides the default cap. Zero disables it, which
-// restores the previous unbounded behaviour and with it an unbounded overdraft.
+// WithDefaultInFlight overrides the default cap. Zero disables the default cap.
 func (r *RateLimiter) WithDefaultInFlight(limit int) *RateLimiter {
 	if limit < 0 {
 		limit = 0
