@@ -142,11 +142,11 @@ SELECT $1,$2,gen_random_uuid(),gen_random_uuid(),'fixture',30,1000000 FROM gener
 				b.ReportMetric(float64(durations[(99*b.N+99)/100-1].Microseconds())/1000, "p99-ms")
 				b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "posted/s")
 				n := int64(b.N)
-				var posted, quota, journal int64
-				if err := f.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM bill_settlements WHERE state='posted'),quota_used,
-(SELECT sum(delta) FROM bill_journal WHERE account_id=$1::text AND meter='api_key' AND reason='usage_charge') FROM ai_api_keys WHERE id=$1::text::uuid`, f.key).Scan(&posted, &quota, &journal); err != nil || posted != n || quota != 5*n || journal != quota {
-					b.Fatalf("posted=%d quota=%d journal=%d err=%v", posted, quota, journal, err)
+				var posted, quota int64
+				if err := f.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM bill_settlements WHERE state='posted'),quota_used FROM ai_api_keys WHERE id=$1`, f.key).Scan(&posted, &quota); err != nil || posted != n || quota != 5*n {
+					b.Fatalf("posted=%d quota=%d err=%v", posted, quota, err)
 				}
+				f.checkChargeJournal(b, ctx, b.N)
 				userSpent := 20 * n
 				if sub {
 					userSpent = 0
@@ -162,6 +162,52 @@ SELECT $1,$2,gen_random_uuid(),gen_random_uuid(),'fixture',30,1000000 FROM gener
 					b.Fatal("final quota eviction missing")
 				}
 			})
+		}
+	}
+}
+
+// Verify each operation separately so a missing debit and a doubled debit
+// on another request cannot cancel each other out in the benchmark results.
+func (f meterFixture) checkChargeJournal(t testing.TB, ctx context.Context, n int) {
+	t.Helper()
+	type meter struct{ account, name string }
+	expected := map[meter]int64{{meterTenant, "balance"}: -10, {f.key, "api_key"}: 5}
+	if f.sub == "" {
+		expected[meter{meterUser, "balance"}] = -20
+	} else {
+		for _, w := range []string{"subscription_total", "subscription_5h", "subscription_7d"} {
+			expected[meter{f.sub, w}] = 20
+		}
+	}
+	pending := make(map[string]map[meter]bool, n)
+	for i := 0; i < n; i++ {
+		pending[fmt.Sprintf("meter-%d", i)] = map[meter]bool{}
+	}
+	rows, err := f.pool.Query(ctx, "SELECT operation_id,account_id,meter,delta FROM bill_journal WHERE reason='usage_charge'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var op string
+		var m meter
+		var delta int64
+		if err := rows.Scan(&op, &m.account, &m.name, &delta); err != nil {
+			t.Fatal(err)
+		}
+		seen, ok := pending[op]
+		want, known := expected[m]
+		if !ok || !known || seen[m] || delta != want {
+			t.Fatalf("unexpected ledger entry op=%s meter=%v delta=%d", op, m, delta)
+		}
+		seen[m] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for op, seen := range pending {
+		if len(seen) != len(expected) {
+			t.Fatalf("missing postings for %s: got %d want %d", op, len(seen), len(expected))
 		}
 	}
 }
