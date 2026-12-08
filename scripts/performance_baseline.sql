@@ -63,6 +63,22 @@ SELECT COALESCE(last_kind,'unknown') AS last_retained_upstream_kind, streamed,
            FILTER (WHERE prior_ms IS NOT NULL) AS prior_attempts_ms_p50_p95_p99
 FROM per_request GROUP BY last_kind,streamed ORDER BY requests_with_sends DESC;
 
+-- Instantaneous sample of registered, unsealed work, oldest live leases
+-- first. Registration prices precede credential expansion. This measures
+-- priced candidate keys, not the final number of credential/health checks.
+WITH live AS MATERIALIZED (
+    SELECT request_id, registered_at FROM ai_request_keys
+    WHERE sealed_at IS NULL AND lease_until>now() ORDER BY lease_until LIMIT 256
+), sizes AS (
+    SELECT CASE WHEN jsonb_typeof(r.facts->'pricing')='object' THEN
+        (SELECT count(*) FROM jsonb_object_keys(r.facts->'pricing')) END AS candidates
+    FROM live LEFT JOIN ai_requests r ON r.request_id=live.request_id AND r.created_at=live.registered_at
+)
+SELECT count(*) AS sampled_live_registrations, count(candidates) AS registrations_with_price_map,
+       percentile_disc(ARRAY[0.5,0.95,0.99]) WITHIN GROUP (ORDER BY candidates)
+           FILTER (WHERE candidates IS NOT NULL) AS priced_candidates_p50_p95_p99
+FROM sizes;
+
 -- The gate is global, including older partitions outside the sample window.
 SELECT count(*) FILTER (WHERE state='pending') AS pending,
        count(*) FILTER (WHERE state='review') AS review,

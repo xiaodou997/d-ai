@@ -97,3 +97,10 @@ The final cash-obligation totals cover pending and review across all partitions
 at the report snapshot. Known uncovered amounts sum each payer's open due in
 excess of its own positive posted balance. Unknown balances are separate, and
 tenant and user rows must be interpreted independently.
+
+The live candidate sample covers up to 256 unsealed keys with an unexpired
+lease, oldest expiry first, at the time the script runs. It counts stored
+price-map entries without exposing keys or prices. Report the coverage count;
+a missing detail or null map is unknown. Long requests can be overrepresented.
+Do not interpret these numbers as send-time concurrency settings or as a
+traffic-weighted historical distribution.
