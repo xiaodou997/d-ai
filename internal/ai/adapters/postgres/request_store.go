@@ -109,7 +109,9 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 	if origin.IsZero() {
 		origin = req.StartedAt
 	}
-	probe := !fresh && (req.RecordLeaseContext != nil || req.RecordedBillingRequestID == req.RequestID || len(req.BillingSnapshots) > 1)
+	// The one-candidate benchmark did not show a consistent latency gain.
+	// Keep its original path and only probe for multi-candidate maps.
+	probe := !fresh && len(req.BillingSnapshots) > 1
 	var pricing []byte
 	var err error
 	// For a known insert, encode before acquiring a connection or row lock.

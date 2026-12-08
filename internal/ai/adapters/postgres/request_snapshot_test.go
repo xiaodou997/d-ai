@@ -132,3 +132,23 @@ func TestConcurrentFirstReportsPreserveOneSettlement(t *testing.T) {
 		t.Fatalf("rows=%d due=%d err=%v", rows, due, err)
 	}
 }
+
+func TestSinglePriceUsesOriginalRegistrationPath(t *testing.T) {
+	ctx := t.Context()
+	p, meter := snapshotPool(t, ctx)
+	s := NewRequestStore(p, nil, nil)
+	req := usageCompletionRequest("single", "tenant", "user")
+	req.BillingSnapshots = registrationPrices(1, req.Candidate.Key())
+	if err := s.Execute(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	defer req.RecordLeaseStop()
+	for range 2 {
+		if err := s.Log(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := meter.sends.Load(); got != 3 {
+		t.Fatalf("single-candidate setup/seal/delivery should retain the baseline insert path, got %d", got)
+	}
+}
