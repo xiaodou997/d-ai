@@ -222,19 +222,19 @@ func (s *RequestStore) postSettlement(ctx context.Context, tx pgx.Tx, w settleme
 		}
 	}
 	if w.subDue > 0 {
-		var before [3]int64
-		if err := tx.QueryRow(ctx, `SELECT total_used_micro,win5h_used_micro,win7d_used_micro FROM ai_sub_subscriptions WHERE id::text=$1 FOR UPDATE`, w.sub).Scan(&before[0], &before[1], &before[2]); err != nil {
+		id, err := settlementUUID(w.sub)
+		if err != nil {
 			return err
 		}
-		if _, err := dbgen.New(tx).DebitSubscription(ctx, dbgen.DebitSubscriptionParams{ID: mustParseUUID(w.sub), Win5hUsedMicro: w.subDue}); err != nil {
+		// UPDATE takes the row lock and returns the windows actually debited,
+		// including any rollover. Freeze them in the same posting transaction.
+		d, err := dbgen.New(tx).DebitSubscription(ctx, dbgen.DebitSubscriptionParams{ID: id, Win5hUsedMicro: w.subDue})
+		if err != nil {
 			return err
 		}
-		var after [3]int64
-		var windows []byte
-		if err := tx.QueryRow(ctx, `SELECT total_used_micro,win5h_used_micro,win7d_used_micro,jsonb_build_object('win5h_start',win5h_start,'win7d_start',win7d_start,'win5h_debit',CASE WHEN window_5h_limit_micro IS NULL THEN 0 ELSE $2::bigint END,'win7d_debit',CASE WHEN window_7d_limit_micro IS NULL THEN 0 ELSE $2::bigint END) FROM ai_sub_subscriptions WHERE id::text=$1`, w.sub, w.subDue).Scan(&after[0], &after[1], &after[2], &windows); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE bill_settlements SET subscription_windows=$3 WHERE created_at=$1 AND request_id=$2`, w.at, w.id, windows); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE bill_settlements SET subscription_windows=jsonb_build_object(
+ 'win5h_start',$3::timestamptz,'win7d_start',$4::timestamptz,'win5h_debit',$5::bigint,'win7d_debit',$6::bigint)
+ WHERE created_at=$1 AND request_id=$2`, w.at, w.id, d.Win5hStart, d.Win7dStart, d.Win5hDebit, d.Win7dDebit); err != nil {
 			return err
 		}
 	}
@@ -299,20 +299,23 @@ func (s *RequestStore) Refund(ctx context.Context, id, reason, operator string) 
 		}
 	}
 	if w.subDue > 0 {
-		var before, after [3]int64
-		if err = tx.QueryRow(ctx, `SELECT total_used_micro,win5h_used_micro,win7d_used_micro FROM ai_sub_subscriptions WHERE id::text=$1 FOR UPDATE`, w.sub).Scan(&before[0], &before[1], &before[2]); err != nil {
+		subID, err := settlementUUID(w.sub)
+		if err != nil {
 			return err
 		}
 		var windows map[string]json.RawMessage
 		if err = json.Unmarshal(w.windows, &windows); err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `UPDATE ai_sub_subscriptions SET total_used_micro=total_used_micro-$2,
+		tag, err := tx.Exec(ctx, `UPDATE ai_sub_subscriptions SET total_used_micro=total_used_micro-$2,
    win5h_used_micro=CASE WHEN win5h_start=($3::jsonb->>'win5h_start')::timestamptz AND now()<win5h_start+interval '5 hours' THEN GREATEST(0,win5h_used_micro-COALESCE(($3::jsonb->>'win5h_debit')::bigint,0)) ELSE win5h_used_micro END,
    win7d_used_micro=CASE WHEN win7d_start=($3::jsonb->>'win7d_start')::timestamptz AND now()<win7d_start+interval '7 days' THEN GREATEST(0,win7d_used_micro-COALESCE(($3::jsonb->>'win7d_debit')::bigint,0)) ELSE win7d_used_micro END,updated_at=now()
-   WHERE id::text=$1 AND total_used_micro>=$2 RETURNING total_used_micro,win5h_used_micro,win7d_used_micro`, w.sub, w.subDue, w.windows).Scan(&after[0], &after[1], &after[2])
+   WHERE id=$1 AND total_used_micro>=$2`, subID, w.subDue, w.windows)
 		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return pgx.ErrNoRows
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE bill_settlements SET state='refunded',refunded_at=now(),refund_reason=$3,refund_operator=$4 WHERE created_at=$1 AND request_id=$2`, w.at, id, reason, operator); err != nil {

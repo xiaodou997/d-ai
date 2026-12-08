@@ -1070,14 +1070,14 @@ func (r *SubscriptionRepo) Activate(ctx context.Context, id string) (bool, error
 }
 
 func (r *SubscriptionRepo) Debit(ctx context.Context, id string, micro int64) (int64, error) {
-	total, err := r.q.DebitSubscription(ctx, dbgen.DebitSubscriptionParams{ID: mustParseUUID(id), Win5hUsedMicro: micro})
+	debit, err := r.q.DebitSubscription(ctx, dbgen.DebitSubscriptionParams{ID: mustParseUUID(id), Win5hUsedMicro: micro})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, subscription.ErrSubNotFound
 	}
 	if err != nil {
 		return 0, err
 	}
-	return total, nil
+	return debit.TotalUsedMicro, nil
 }
 
 func (r *SubscriptionRepo) ExpireDue(ctx context.Context) (int64, error) {
