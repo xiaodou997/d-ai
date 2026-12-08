@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/zap"
 	dbgen "xiaodou/dai/internal/ai/db/gen"
 	"xiaodou/dai/internal/billing/ledger"
@@ -171,6 +172,32 @@ func lockSettlementAccounts(ctx context.Context, tx pgx.Tx, w settlementWork) er
 	return nil
 }
 
+// Settlement IDs were stored as text. Only the exact lowercase, hyphenated
+// UUID previously matched id::text, even when PostgreSQL accepts other inputs.
+func settlementUUID(raw string) (pgtype.UUID, error) {
+	var id pgtype.UUID
+	if err := id.Scan(raw); err != nil || id.String() != raw {
+		return pgtype.UUID{}, pgx.ErrNoRows
+	}
+	return id, nil
+}
+
+// delta is a nonnegative sealed charge or its negation on refund. The guard
+// prevents reversing usage which is no longer present. The journal trigger
+// records OLD and NEW in the same transaction.
+func adjustKeyUsage(ctx context.Context, tx pgx.Tx, key string, delta int64) error {
+	id, err := settlementUUID(key)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE ai_api_keys SET quota_used=quota_used+$2,updated_at=now()
+ WHERE id=$1 AND quota_used>= -($2::bigint)`, id, delta)
+	if err == nil && tag.RowsAffected() != 1 {
+		return pgx.ErrNoRows
+	}
+	return err
+}
+
 func (s *RequestStore) postSettlement(ctx context.Context, tx pgx.Tx, w settlementWork) error {
 	if err := lockSettlementAccounts(ctx, tx, w); err != nil {
 		return err
@@ -190,9 +217,7 @@ func (s *RequestStore) postSettlement(ctx context.Context, tx pgx.Tx, w settleme
 		}
 	}
 	if w.keyDue > 0 {
-		var before, after int64
-		err := tx.QueryRow(ctx, `UPDATE ai_api_keys SET quota_used=quota_used+$2,updated_at=now() WHERE id::text=$1 RETURNING quota_used-$2,quota_used`, w.key, w.keyDue).Scan(&before, &after)
-		if err != nil {
+		if err := adjustKeyUsage(ctx, tx, w.key, w.keyDue); err != nil {
 			return err
 		}
 	}
@@ -269,9 +294,7 @@ func (s *RequestStore) Refund(ctx context.Context, id, reason, operator string) 
 		}
 	}
 	if w.keyDue > 0 {
-		var before, after int64
-		err = tx.QueryRow(ctx, `UPDATE ai_api_keys SET quota_used=quota_used-$2,updated_at=now() WHERE id::text=$1 AND quota_used>=$2 RETURNING quota_used,quota_used`, w.key, w.keyDue).Scan(&before, &after)
-		if err != nil {
+		if err := adjustKeyUsage(ctx, tx, w.key, -w.keyDue); err != nil {
 			return err
 		}
 	}
