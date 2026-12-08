@@ -141,3 +141,56 @@ each gave selection P99 of 0.77–0.95 ms at one candidate, 2.18–2.26 ms at
 three, and 23.00–31.76 ms at 32. Routing and atomic acquisition are unchanged.
 Check current peak traffic before changing the high-fanout path. This data
 does not establish an end-to-end throughput or availability multiplier.
+
+## API Key and subscription posting
+
+Compare `ed279cb1` with `a55727c4` for the metered paths. Key and subscription
+IDs on the settlement are text. A lookup accepts only the exact canonical
+text that previously matched the UUID column. Charge and refund now bind a
+native UUID. The subscription debit returns both post-update window starts
+and the actual per-window debits in the same UPDATE. Refunds still require
+sufficient total usage and reverse a window only if its saved start matches
+and it has not expired. The journal, cache invalidation and transaction
+boundaries are unchanged. No schema migration or additional index is needed.
+
+```sh
+go test ./internal/ai/adapters/postgres -run '^$' -bench '^BenchmarkMeteredSettlement$' -benchtime=120x -count=2
+```
+
+This benchmark needs `DAI_TEST_DATABASE_URL`, `DAI_TEST_DATABASE_STRICT=1`
+and `DAI_TEST_REDIS_ADDR` for disposable local services. It exercises a cache
+miss, key lookup and cache fill, registration, seal, late delivery, posting and
+eviction. Fixed pricing isolates the metered storage path. It checks both cash
+balances, Key quota, subscription counters and the journals by request ID.
+
+**Final short-block comparison.** PostgreSQL 16.15 (one CPU, 512 MiB, data
+volume, durability enabled) and Redis 7.4 on the same host. Each cardinality
+uses the same database for both binaries, initialized once with 10,000
+finished settlement records. Each 24-request block excludes four warm-up
+requests from timing and includes them in the accounting checks. Order within
+pairs is balanced and shuffled. Throughput is completed postings divided by
+combined elapsed time. P99 uses the pooled timed request durations for each
+revision. These are serial synthetic requests with no live model or payment
+provider and do not establish production capacity.
+
+| Records per meter table | Mode | Timed requests per revision | Posted/s, baseline → final | P99 ms, baseline → final |
+|---:|---|---:|---:|---:|
+| 40 | Key | 480 | 58.28 → 65.20 | 37.53 → 33.48 |
+| 40 | Key + subscription | 240 | 56.54 → 55.67 | 37.82 → 34.83 |
+| 30,000 | Key | 480 | 33.22 → 44.26 | 62.02 → 57.03 |
+| 30,000 | Key + subscription | 240 | 17.65 → 31.95 | 139.55 → 103.60 |
+
+At 30,000 rows both generic and custom plans used the primary keys for the
+new charges and refunds. The old Key update and subscription locking lookup
+each filtered out 29,999 rows. Small-table timings varied across runs.
+An earlier Key variant lost throughput at 40 rows. A separate experiment
+combining daily totals with the posting update did not show a consistent tail
+benefit and was excluded. Keep representative peak traffic, per-meter P99,
+journals and settlement backlog as release checks.
+
+The final code passed the full Go suite and focused race checks in a separate
+checkout. Tests cover noncanonical and missing IDs, rollback on insufficient
+usage, exact window receipts, disabled and independently expired windows,
+refund after rollover or expiry, duplicate delivery/refund, and concurrent
+debit. An initial parallel run timed out during setup of an unrelated auth
+test schema. It passed on the strict serial rerun with the original timeout.
