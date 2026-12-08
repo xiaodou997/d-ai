@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,40 +94,27 @@ func TestRequestCutoverPreservesAssetsAndReleasesHistory(t *testing.T) {
 	if err != nil || got != hash {
 		t.Fatalf("asset equality failed: %s / %s, %v", hash, got, err)
 	}
-	migration43, err := os.ReadFile(filepath.Join(string(bytesTrimSpace(root)), "internal/db/changes/0043_20260914_upstream_availability.sql"))
+	// Continue from the released v42 history to the current contract. Keeping
+	// this list dynamic prevents a new schema version from skipping rehearsal.
+	migrations, err := filepath.Glob(filepath.Join(string(bytesTrimSpace(root)), "internal/db/changes/*.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = pool.Exec(ctx, string(migration43)); err != nil {
-		t.Fatal(err)
-	}
-	migration44, err := os.ReadFile(filepath.Join(string(bytesTrimSpace(root)), "internal/db/changes/0044_20260918_jwt_active_key_invariant.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, string(migration44)); err != nil {
-		t.Fatal(err)
-	}
-	migration45, err := os.ReadFile(filepath.Join(string(bytesTrimSpace(root)), "internal/db/changes/0045_20260919_async_task_auth_reference.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, string(migration45)); err != nil {
-		t.Fatal(err)
-	}
-	migration46, err := os.ReadFile(filepath.Join(string(bytesTrimSpace(root)), "internal/db/changes/0046_20260919_auth_session_context_invariant.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, string(migration46)); err != nil {
-		t.Fatal(err)
-	}
-	migration47, err := os.ReadFile(filepath.Join(string(bytesTrimSpace(root)), "internal/db/changes/0047_20261017_single_upstream_account_endpoint.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, string(migration47)); err != nil {
-		t.Fatal(err)
+	for _, path := range migrations {
+		version, err := strconv.Atoi(strings.SplitN(filepath.Base(path), "_", 2)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if version < 43 || version > db.ExpectedSchemaVersion {
+			continue
+		}
+		sql, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("apply %s: %v", filepath.Base(path), err)
+		}
 	}
 	if err = db.VerifySchema(ctx, pool); err != nil {
 		t.Fatal(err)
