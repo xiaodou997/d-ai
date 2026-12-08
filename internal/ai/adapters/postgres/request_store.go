@@ -19,21 +19,22 @@ import (
 // RequestStore is the execution/financial boundary. It never changes balances
 // on the relay path and optional debugging cannot prevent financial sealing.
 type RequestStore struct {
-	financialPool *pgxpool.Pool
-	mu            sync.Mutex
-	cancel        context.CancelFunc
-	done          chan struct{}
-	pool          *pgxpool.Pool
-	biller        usageBiller
-	logger        *zap.Logger
-	invalidator   apiKeyCacheInvalidator
+	financialPool  *pgxpool.Pool
+	settlementWake chan struct{}
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	done           chan struct{}
+	pool           *pgxpool.Pool
+	biller         usageBiller
+	logger         *zap.Logger
+	invalidator    apiKeyCacheInvalidator
 }
 
 func NewRequestStore(pool *pgxpool.Pool, biller usageBiller, logger *zap.Logger) *RequestStore {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
-	return &RequestStore{pool: pool, financialPool: pool, biller: biller, logger: logger}
+	return &RequestStore{pool: pool, financialPool: pool, settlementWake: make(chan struct{}, 1), biller: biller, logger: logger}
 }
 func (s *RequestStore) WithAPIKeyCacheInvalidator(i apiKeyCacheInvalidator) *RequestStore {
 	s.invalidator = i
@@ -326,6 +327,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		req.BillingStatus = domain.BillingVoid
 	} else {
 		req.BillingStatus = domain.BillingPending
+		s.wakeSettlements()
 	}
 	req.BillingReason = decision.ChargeReason
 	return nil

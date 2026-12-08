@@ -29,29 +29,56 @@ func (s *RequestStore) Start(ctx context.Context) {
 		defer close(s.done)
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
-		recovery := time.NewTicker(time.Minute)
-		defer recovery.Stop()
-		maintenance := time.NewTicker(time.Hour)
-		defer maintenance.Stop()
-		for {
-			select {
-			case <-run.Done():
-				return
-			case <-tick.C:
-				if _, err := s.DrainSettlements(run, 100); err != nil && run.Err() == nil {
-					s.logger.Error("settlement worker", zap.Error(err))
-				}
-			case <-recovery.C:
-				if err := s.RecoverRequests(run); err != nil {
-					s.logger.Error("recover request leases", zap.Error(err))
-				}
-			case <-maintenance.C:
-				if err := s.MaintainRecords(run); err != nil {
-					s.logger.Error("record maintenance", zap.Error(err))
-				}
-			}
-		}
+		s.consumeSettlements(run, tick.C)
 	}()
+}
+
+// Wakes coalesce. The poll also discovers commits from other processes and
+// recovers work if a process stopped between committing and sending the wake.
+func (s *RequestStore) wakeSettlements() {
+	select {
+	case s.settlementWake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *RequestStore) consumeSettlements(ctx context.Context, poll <-chan time.Time) {
+	recovery := time.NewTicker(time.Minute)
+	defer recovery.Stop()
+	maintenance := time.NewTicker(time.Hour)
+	defer maintenance.Stop()
+	const batchSize = 100
+	wake := s.settlementWake
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-poll:
+			wake = s.settlementWake
+		case <-wake:
+		case <-recovery.C:
+			if err := s.RecoverRequests(ctx); err != nil && ctx.Err() == nil {
+				s.logger.Error("recover request leases", zap.Error(err))
+			}
+			continue
+		case <-maintenance.C:
+			if err := s.MaintainRecords(ctx); err != nil && ctx.Err() == nil {
+				s.logger.Error("record maintenance", zap.Error(err))
+			}
+			continue
+		}
+		n, err := s.DrainSettlements(ctx, batchSize)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			s.logger.Error("settlement worker", zap.Error(err))
+			// A broken financial pool must not get one retry per incoming request.
+			wake = nil
+		} else if n == batchSize {
+			s.wakeSettlements()
+		}
+	}
 }
 func (s *RequestStore) Stop(ctx context.Context) error {
 	s.mu.Lock()
