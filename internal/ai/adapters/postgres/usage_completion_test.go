@@ -116,7 +116,7 @@ func usageCompletionRequest(requestID, tenantID, userID string) *serving.Request
 // seedDirectBillingAccounts creates the identity rows only. The bill_accounts
 // rows appear on their own: provisioning is a schema trigger, so forgetting it
 // here is not possible.
-func seedDirectBillingAccounts(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tenantID, userID, label string) {
+func seedDirectBillingAccounts(t testing.TB, ctx context.Context, pool *pgxpool.Pool, tenantID, userID, label string) {
 	t.Helper()
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO iam_tenants (tenant_id, tenant_name, status)
@@ -141,7 +141,7 @@ func seedDirectBillingAccounts(t *testing.T, ctx context.Context, pool *pgxpool.
 	}
 }
 
-func grantTestBalance(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ref ledger.Ref, micro int64) {
+func grantTestBalance(t testing.TB, ctx context.Context, pool *pgxpool.Pool, ref ledger.Ref, micro int64) {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -156,7 +156,7 @@ func grantTestBalance(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ref
 	}
 }
 
-func accountBalance(t *testing.T, ctx context.Context, pool *pgxpool.Pool, accountID string) int64 {
+func accountBalance(t testing.TB, ctx context.Context, pool *pgxpool.Pool, accountID string) int64 {
 	t.Helper()
 	var balance int64
 	if err := pool.QueryRow(ctx, `SELECT balance_micro FROM bill_accounts WHERE account_id = $1`, accountID).Scan(&balance); err != nil {
