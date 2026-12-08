@@ -24,7 +24,11 @@ SELECT source, streamed, outcome, count(*) AS requests,
        percentile_disc(ARRAY[0.5,0.95,0.99]) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE total_ms > 0) AS total_ms_p50_p95_p99,
        percentile_disc(0.95) WITHIN GROUP (ORDER BY setup_ms) FILTER (WHERE setup_ms IS NOT NULL) AS setup_ms_p95,
        percentile_disc(0.95) WITHIN GROUP (ORDER BY final_attempt_first_ms) FILTER (WHERE final_attempt_first_ms > 0) AS final_attempt_first_ms_p95,
-       percentile_disc(0.95) WITHIN GROUP (ORDER BY first_byte_ms) FILTER (WHERE first_byte_ms > 0) AS gateway_first_byte_ms_p95
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY first_byte_ms) FILTER (WHERE first_byte_ms > 0) AS gateway_first_byte_ms_p95,
+       count(*) FILTER (WHERE final_attempt_first_ms > 0) AS final_attempt_first_samples,
+       percentile_disc(0.99) WITHIN GROUP (ORDER BY final_attempt_first_ms) FILTER (WHERE final_attempt_first_ms > 0) AS final_attempt_first_ms_p99,
+       count(*) FILTER (WHERE first_byte_ms > 0) AS gateway_first_byte_samples,
+       percentile_disc(0.99) WITHIN GROUP (ORDER BY first_byte_ms) FILTER (WHERE first_byte_ms > 0) AS gateway_first_byte_ms_p99
 FROM sample GROUP BY source, streamed, outcome ORDER BY requests DESC;
 
 -- This counts only retained typed errors. A routing refusal can be correct.
@@ -32,6 +36,32 @@ SELECT e.stage, e.code, count(*) AS requests, count(DISTINCT s.tenant_id) AS aff
 FROM ai_request_errors e JOIN bill_settlements s USING (created_at, request_id)
 WHERE e.created_at >= :'window_start'::timestamptz AND e.created_at < :'window_end'::timestamptz
 GROUP BY e.stage, e.code ORDER BY requests DESC;
+
+-- Measure the duration of earlier actual attempts, separately from the final
+-- attempt. An absent attempt partition, gap or missing timing is not zero.
+-- Classify by the last retained send; this does not reveal how many routes
+-- were considered or whether an account had a capacity limit at that time.
+WITH sends AS (
+    SELECT created_at, request_id, ordinal, upstream_kind, stream,
+           (facts->>'TotalMs')::bigint AS duration_ms,
+           max(ordinal) OVER (PARTITION BY created_at, request_id) AS last_ordinal
+    FROM ai_request_attempts
+    WHERE created_at >= :'window_start'::timestamptz AND created_at < :'window_end'::timestamptz AND ordinal > 0
+), per_request AS (
+    SELECT max(upstream_kind) FILTER (WHERE ordinal=last_ordinal) AS last_kind,
+           bool_or(stream) FILTER (WHERE ordinal=last_ordinal) AS streamed,
+           max(last_ordinal) AS last_send,
+           CASE WHEN max(last_ordinal)>1
+                  AND count(*) FILTER (WHERE ordinal<last_ordinal AND duration_ms>0)=max(last_ordinal)-1
+                THEN sum(duration_ms) FILTER (WHERE ordinal<last_ordinal) END AS prior_ms
+    FROM sends GROUP BY created_at,request_id
+)
+SELECT COALESCE(last_kind,'unknown') AS last_retained_upstream_kind, streamed,
+       count(*) AS requests_with_sends, count(*) FILTER (WHERE last_send>1) AS requests_with_retry_evidence,
+       count(prior_ms) AS complete_prior_timing_samples,
+       percentile_disc(ARRAY[0.5,0.95,0.99]) WITHIN GROUP (ORDER BY prior_ms)
+           FILTER (WHERE prior_ms IS NOT NULL) AS prior_attempts_ms_p50_p95_p99
+FROM per_request GROUP BY last_kind,streamed ORDER BY requests_with_sends DESC;
 
 -- The gate is global, including older partitions outside the sample window.
 SELECT count(*) FILTER (WHERE state='pending') AS pending,

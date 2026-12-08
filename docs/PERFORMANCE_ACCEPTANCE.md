@@ -82,3 +82,18 @@ Production mixed-load capacity, P99, quota ceilings, 24-hour soak, migration
 lock/disk peaks and relative failure rate remain release gates. The SQL rollout
 must use the normal backup and migration procedure; its transaction can need
 space for both old and new index storage until commit.
+
+The baseline reports sample counts and P99 from stored positive timings.
+`gateway_first_byte` measures gateway ingress to first response-byte marking;
+`final_attempt_first` measures effective output relative to the last upstream
+send. Neither measures rendering at the client. For retries the script sums
+the recorded durations of earlier sends only when all their positive ordinals
+and timings are present. Negative ordinals are skips. Requests without retained
+attempt detail do not enter this breakdown, and traffic is classified by the
+last retained send's upstream kind. This does not reconstruct capacity limits
+or the full eligible candidate list at request time.
+
+The final cash-obligation totals cover pending and review across all partitions
+at the report snapshot. Known uncovered amounts sum each payer's open due in
+excess of its own positive posted balance. Unknown balances are separate, and
+tenant and user rows must be interpreted independently.
