@@ -104,3 +104,40 @@ price-map entries without exposing keys or prices. Report the coverage count;
 a missing detail or null map is unknown. Long requests can be overrepresented.
 Do not interpret these numbers as send-time concurrency settings or as a
 traffic-weighted historical distribution.
+
+## Candidate price-map registration follow-up
+
+On PostgreSQL 16.15 (one CPU, 512 MiB), compared `81dc42ba` and `d0214963`
+in ABBA order. Each round used 36 serial register/seal/delivery lifecycles per
+candidate count in a fresh test schema. The fixture uses real PostgreSQL and a
+waived settlement. It checks that each winning price reaches the financial
+row. pgx tracing counts the full recovery-price map bound to the detail insert
+only. The bound bytes exclude wire framing, the winning price and other SQL.
+
+| Priced candidates | Baseline → final map binds and bytes per lifecycle | Baseline mean ms/op in two runs | Final mean ms/op in two runs |
+| --- | --- | --- | --- |
+| 1 | 3 × 1,205 → 3 × 1,205 | 55.89, 14.90 | 13.72, 18.77 |
+| 32 | 113,541 → 37,847 (3 binds → 1) | 24.16, 24.93 | 18.98, 22.81 |
+| 128 | 453,957 → 151,319 (3 binds → 1) | 33.42, 33.76 | 24.90, 24.66 |
+
+For 128 candidates, Go allocations fell from 2.45–2.56 MB to 1.04–1.10 MB per
+lifecycle. The single-candidate numbers were noisy, including a slower trial
+with an earlier lookup design. Zero/one candidate keeps the original insert
+path. The full-map optimization requires a matching database key, owner,
+cutoff and execution detail. Missing detail still goes through durable
+registration. A 100k-row synthetic history used primary-key index scans for
+both generic and custom lookup plans. No schema migration is required.
+
+```sh
+go test ./internal/ai/adapters/postgres -run '^$' -bench '^BenchmarkRequestSnapshotDelivery$' -benchtime=36x -count=2 -benchmem
+```
+
+**Route screening decision.** In the local September sample, 85 retained sends
+used direct accounts. Joining the sends to backup-time active direct targets
+and model bindings in the same group gave one capped target for 80 sends and
+three for five sends. This is not a historical configuration snapshot at send
+time. Two local real-Redis runs of 100 healthy capacity-limited selections
+each gave selection P99 of 0.77–0.95 ms at one candidate, 2.18–2.26 ms at
+three, and 23.00–31.76 ms at 32. Routing and atomic acquisition are unchanged.
+Check current peak traffic before changing the high-fanout path. This data
+does not establish an end-to-end throughput or availability multiplier.
