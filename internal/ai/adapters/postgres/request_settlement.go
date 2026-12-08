@@ -190,12 +190,15 @@ func adjustKeyUsage(ctx context.Context, tx pgx.Tx, key string, delta int64) err
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE ai_api_keys SET quota_used=quota_used+$2,updated_at=now()
- WHERE id=$1 AND quota_used>= -($2::bigint)`, id, delta)
-	if err == nil && tag.RowsAffected() != 1 {
-		return pgx.ErrNoRows
+	// Keep the debit and reversal predicates independent: only a refund
+	// requires enough previously used quota to reverse.
+	query := `UPDATE ai_api_keys SET quota_used=quota_used+$2,updated_at=now() WHERE id=$1 RETURNING quota_used`
+	if delta < 0 {
+		query = `UPDATE ai_api_keys SET quota_used=quota_used-$2,updated_at=now() WHERE id=$1 AND quota_used>=$2 RETURNING quota_used`
+		delta = -delta
 	}
-	return err
+	var used int64
+	return tx.QueryRow(ctx, query, id, delta).Scan(&used)
 }
 
 func (s *RequestStore) postSettlement(ctx context.Context, tx pgx.Tx, w settlementWork) error {
