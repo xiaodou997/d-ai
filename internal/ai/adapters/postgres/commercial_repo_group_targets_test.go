@@ -362,7 +362,6 @@ func TestCommercialRepoUpdateGroupRoutePolicyIsVersioned(t *testing.T) {
 		ALTER TABLE ai_groups
 			ADD COLUMN name TEXT NOT NULL DEFAULT 'group',
 			ADD COLUMN description TEXT NOT NULL DEFAULT '',
-			ADD COLUMN retail_price_book_id UUID,
 			ADD COLUMN default_user_multiplier NUMERIC NOT NULL DEFAULT 1,
 			ADD COLUMN user_default_visible BOOLEAN NOT NULL DEFAULT false,
 			ADD COLUMN allow_protocol_conversion BOOLEAN NOT NULL DEFAULT false,
