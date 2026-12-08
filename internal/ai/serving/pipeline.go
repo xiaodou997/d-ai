@@ -223,13 +223,15 @@ type Request struct {
 
 	// Internal timestamps
 	RecordRegistrationRejected bool
-	RecordLeaseContext         context.Context
-	RecordDebugSessionID       string
-	CaptureBody                bool
-	RecordLeaseStop            context.CancelFunc
-	StartedAt                  time.Time
-	RequestID                  string
-	TraceID                    string
+	// Set after this request has committed its own frozen BillingResult.
+	RecordedBillingRequestID string
+	RecordLeaseContext       context.Context
+	RecordDebugSessionID     string
+	CaptureBody              bool
+	RecordLeaseStop          context.CancelFunc
+	StartedAt                time.Time
+	RequestID                string
+	TraceID                  string
 }
 
 func (r *Request) RuntimeSubject() *coreidentity.Subject {

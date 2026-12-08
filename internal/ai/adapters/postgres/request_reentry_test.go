@@ -43,4 +43,16 @@ JOIN bill_daily_totals d ON d.day=(s.created_at AT TIME ZONE 'UTC')::date AND d.
 	if err != nil || due != 10 || n != 1 || delivery != string(domain.ClientDeliveryWriteFailed) || biller.calls != 1 {
 		t.Fatalf("calls=%d due=%d delivery=%s interruptions=%d err=%v", biller.calls, due, delivery, n, err)
 	}
+	// An independent caller with the same id has no in-memory price receipt.
+	// It must still populate BillingResult without changing the sealed charge.
+	replay := usageCompletionRequest("late", "late-tenant", "late-user")
+	replay.ClientDeliveryState = domain.ClientDeliveryWriteFailed
+	replay.CancellationOrigin = domain.CancellationClient
+	if err := s.Log(ctx, replay); err != nil {
+		t.Fatal(err)
+	}
+	if biller.calls != 2 || replay.BillingResult.UserChargedMicro != 10 {
+		t.Fatalf("independent replay calls=%d result=%+v", biller.calls, replay.BillingResult)
+	}
+
 }

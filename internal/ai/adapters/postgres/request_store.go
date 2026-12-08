@@ -133,7 +133,7 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 	if err != nil {
 		return false, err
 	}
-	if sealed {
+	if sealed && req.RecordedBillingRequestID == req.RequestID {
 		// The ownership-checked upsert above holds the key lock until commit.
 		// Finish late delivery in this transaction without preparing a second seal.
 		if err := writeRequestAttempts(ctx, tx, at, req); err != nil {
@@ -142,8 +142,9 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 		if err := updateSealedDelivery(ctx, tx, at, req); err != nil {
 			return false, err
 		}
+		return true, tx.Commit(ctx)
 	}
-	return sealed, tx.Commit(ctx)
+	return false, tx.Commit(ctx)
 }
 
 // Log seals a request and its charge decision in one transaction. Re-entry may
@@ -323,6 +324,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		req.BillingStatus = domain.BillingPending
 		s.wakeSettlements()
 	}
+	req.RecordedBillingRequestID = req.RequestID
 	req.BillingReason = decision.ChargeReason
 	return nil
 }
