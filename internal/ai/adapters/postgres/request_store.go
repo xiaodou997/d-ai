@@ -109,32 +109,48 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 	if origin.IsZero() {
 		origin = req.StartedAt
 	}
-	pricing, err := json.Marshal(req.BillingSnapshots)
-	if err != nil {
-		return false, err
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback(ctx)
 	var at time.Time
-	var sealed bool
-	err = tx.QueryRow(ctx, `INSERT INTO ai_request_keys(request_id,epoch,lease_until,tenant_id,user_id)
+	var sealed, registered bool
+	// These are hints to avoid a probe on a pre-routing failure. Even on
+	// the same Request object the database must prove ownership, cutoff
+	// and detail existence before we omit the initial recovery snapshot.
+	if !fresh && (req.RecordLeaseContext != nil || req.RecordedBillingRequestID == req.RequestID || len(req.BillingSnapshots) > 1) {
+		err = tx.QueryRow(ctx, `SELECT k.registered_at,k.sealed_at IS NOT NULL
+ FROM ai_request_keys k JOIN ai_requests r ON r.created_at=k.registered_at AND r.request_id=k.request_id
+ JOIN bill_record_control c ON c.singleton
+ WHERE k.request_id=$1 AND k.tenant_id=$2 AND k.user_id=$3 AND $4::timestamptz>=c.closed_before
+ FOR UPDATE OF k`, req.RequestID, tenant, user, origin).Scan(&at, &sealed)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return false, err
+		}
+		registered = err == nil
+	}
+	if !registered {
+		err = tx.QueryRow(ctx, `INSERT INTO ai_request_keys(request_id,epoch,lease_until,tenant_id,user_id)
  SELECT $1,epoch,now()+interval '3 minutes',$2,$3 FROM bill_record_control WHERE singleton AND $4::timestamptz>=closed_before
  ON CONFLICT(request_id) DO UPDATE SET request_id=EXCLUDED.request_id
  WHERE NOT $5 AND ai_request_keys.tenant_id=EXCLUDED.tenant_id AND ai_request_keys.user_id=EXCLUDED.user_id
  RETURNING registered_at,sealed_at IS NOT NULL`, req.RequestID, tenant, user, origin, fresh).Scan(&at, &sealed)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO ai_requests(created_at,request_id,tenant_id,user_id,api_key_id,model_code,request_source,facts)
+		if err != nil {
+			return false, err
+		}
+		pricing, err := json.Marshal(req.BillingSnapshots)
+		if err != nil {
+			return false, err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO ai_requests(created_at,request_id,tenant_id,user_id,api_key_id,model_code,request_source,facts)
  VALUES($1,$2,$3,$4,$5,$6,$7,jsonb_build_object('pricing', $8::jsonb)) ON CONFLICT DO NOTHING`, at, req.RequestID, tenant, user, key, req.ModelCode, source, pricing)
-	if err != nil {
-		return false, err
+		if err != nil {
+			return false, err
+		}
 	}
 	if sealed && req.RecordedBillingRequestID == req.RequestID {
-		// The ownership-checked upsert above holds the key lock until commit.
+		// The ownership-checked lookup or upsert holds the key lock until commit.
 		// Finish late delivery in this transaction without preparing a second seal.
 		if err := writeRequestAttempts(ctx, tx, at, req); err != nil {
 			return false, err
