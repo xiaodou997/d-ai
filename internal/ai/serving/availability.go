@@ -93,17 +93,13 @@ func scopeOfKind(scopes []routing.FaultScope, kind string) string {
 	return ""
 }
 
-func (s *ExecuteStep) candidateAvailability(ctx context.Context, req *Request, c *domain.RouteCandidate, cred *domain.OAuthCredential) (bool, bool, error) {
-	if s.Availability == nil {
-		return true, false, nil
-	}
-	states, err := s.Availability.Read(ctx, candidateScopes(c, cred))
-	if err != nil {
-		return false, false, err
-	}
+// Each candidate only observes its own scopes, even when the read also
+// contains state for other accounts. Acquire remains authoritative at send.
+func candidateAvailability(req *Request, scopes []routing.FaultScope, states map[string]routing.AvailabilitySnapshot) (bool, bool) {
 	recovering := false
 	var blockedUntil int64
-	for _, state := range states {
+	for _, scope := range scopes {
+		state := states[scope.Key]
 		if state.Phase == routing.Cooling || state.Busy {
 			at := state.RetryAt
 			if state.Busy {
@@ -119,10 +115,10 @@ func (s *ExecuteStep) candidateAvailability(ctx context.Context, req *Request, c
 		if req.AvailabilityRetryAt == 0 || blockedUntil < req.AvailabilityRetryAt {
 			req.AvailabilityRetryAt = blockedUntil
 		}
-		return false, false, nil
+		return false, false
 	}
 
-	return true, recovering, nil
+	return true, recovering
 }
 
 // prepareEligible separates physical availability from tenant preference. It
@@ -171,7 +167,8 @@ func (s *ExecuteStep) prepareEligible(ctx context.Context, req *Request) ([]*dom
 	if req.UsedCredentials == nil {
 		req.UsedCredentials = map[string]bool{}
 	}
-	for _, c := range req.Candidates {
+	for i := 0; i < len(req.Candidates); i++ {
+		c := req.Candidates[i]
 		if c == nil || req.UsedCandidates[c.Key()] {
 			continue
 		}
@@ -248,19 +245,71 @@ func (s *ExecuteStep) prepareEligible(ctx context.Context, req *Request) ([]*dom
 			}
 		}
 
-		ok, trial, err := s.candidateAvailability(ctx, req, c, cred)
+		if s.Availability == nil {
+			eligible = append(eligible, c)
+			recovery[c.Key()] = false
+			continue
+		}
+
+		byCandidate, states, err := s.readAvailabilityBatch(ctx, req, i, cred)
 		if err != nil {
 			return nil, nil, err
 		}
-		if !ok {
-			req.recordSkippedCandidate(c, "cooling")
-			req.UsedCandidates[c.Key()] = true
-			continue
+		batch := req.Candidates[i : i+len(byCandidate)]
+		for j, route := range batch {
+			if req.UsedCandidates[route.Key()] {
+				continue
+			}
+			ok, trial := candidateAvailability(req, byCandidate[j], states)
+			if !ok {
+				req.recordSkippedCandidate(route, "cooling")
+				req.UsedCandidates[route.Key()] = true
+				continue
+			}
+			eligible = append(eligible, route)
+			recovery[route.Key()] = trial
 		}
-		eligible = append(eligible, c)
-		recovery[c.Key()] = trial
+		i += len(batch) - 1
 	}
 	return eligible, recovery, nil
+}
+
+func (s *ExecuteStep) readAvailabilityBatch(ctx context.Context, req *Request, i int, cred *domain.OAuthCredential) ([][]routing.FaultScope, map[string]routing.AvailabilitySnapshot, error) {
+	// Only look ahead past candidates with no capacity, credential or
+	// quota selection work. Preserve the order and side effects of those
+	// checks and bound the time spent by a single Redis Lua invocation.
+	end := i + 1
+	for end < len(req.Candidates) && end-i < 16 {
+		next := req.Candidates[end]
+		if next == nil || next.IsPoolRoute() || next.CredentialID != "" || next.UpstreamConcurrencyLimit != nil || req.UsedCandidates[next.Key()] {
+			break
+		}
+		end++
+	}
+	batch := req.Candidates[i:end]
+	byCandidate := make([][]routing.FaultScope, len(batch))
+	byCandidate[0] = candidateScopes(batch[0], cred)
+	scopes := byCandidate[0]
+	if len(batch) > 1 {
+		scopes = make([]routing.FaultScope, 0, 4*len(batch))
+		seen := make(map[string]bool, 4*len(batch))
+		for j, route := range batch {
+			if j > 0 {
+				byCandidate[j] = candidateScopes(route, nil)
+			}
+			for _, scope := range byCandidate[j] {
+				if !seen[scope.Key] {
+					scopes = append(scopes, scope)
+					seen[scope.Key] = true
+				}
+			}
+		}
+	}
+	states, err := s.Availability.Read(ctx, scopes)
+	if err != nil {
+		return nil, nil, err
+	}
+	return byCandidate, states, nil
 }
 
 func (s *ExecuteStep) acquireAvailability(ctx context.Context, req *Request, c *domain.RouteCandidate) error {
