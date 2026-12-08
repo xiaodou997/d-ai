@@ -109,6 +109,16 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 	if origin.IsZero() {
 		origin = req.StartedAt
 	}
+	probe := !fresh && (req.RecordLeaseContext != nil || req.RecordedBillingRequestID == req.RequestID || len(req.BillingSnapshots) > 1)
+	var pricing []byte
+	var err error
+	// For a known insert, encode before acquiring a connection or row lock.
+	if !probe {
+		pricing, err = json.Marshal(req.BillingSnapshots)
+		if err != nil {
+			return false, err
+		}
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -119,7 +129,7 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 	// These are hints to avoid a probe on a pre-routing failure. Even on
 	// the same Request object the database must prove ownership, cutoff
 	// and detail existence before we omit the initial recovery snapshot.
-	if !fresh && (req.RecordLeaseContext != nil || req.RecordedBillingRequestID == req.RequestID || len(req.BillingSnapshots) > 1) {
+	if probe {
 		err = tx.QueryRow(ctx, `SELECT k.registered_at,k.sealed_at IS NOT NULL
  FROM ai_request_keys k JOIN ai_requests r ON r.created_at=k.registered_at AND r.request_id=k.request_id
  JOIN bill_record_control c ON c.singleton
@@ -131,15 +141,17 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 		registered = err == nil
 	}
 	if !registered {
+		if probe {
+			pricing, err = json.Marshal(req.BillingSnapshots)
+			if err != nil {
+				return false, err
+			}
+		}
 		err = tx.QueryRow(ctx, `INSERT INTO ai_request_keys(request_id,epoch,lease_until,tenant_id,user_id)
  SELECT $1,epoch,now()+interval '3 minutes',$2,$3 FROM bill_record_control WHERE singleton AND $4::timestamptz>=closed_before
  ON CONFLICT(request_id) DO UPDATE SET request_id=EXCLUDED.request_id
  WHERE NOT $5 AND ai_request_keys.tenant_id=EXCLUDED.tenant_id AND ai_request_keys.user_id=EXCLUDED.user_id
  RETURNING registered_at,sealed_at IS NOT NULL`, req.RequestID, tenant, user, origin, fresh).Scan(&at, &sealed)
-		if err != nil {
-			return false, err
-		}
-		pricing, err := json.Marshal(req.BillingSnapshots)
 		if err != nil {
 			return false, err
 		}
