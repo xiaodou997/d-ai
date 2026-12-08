@@ -2920,7 +2920,7 @@ CREATE TABLE bill_settlements (
  CHECK(state NOT IN ('posted','refunded') OR (tenant_charged=tenant_due AND user_charged=user_due)),
  CHECK(state <> 'refunded' OR refunded_at IS NOT NULL)
 ) PARTITION BY RANGE(created_at);
-CREATE INDEX bill_settlements_work ON bill_settlements(available_at,created_at) WHERE state='pending';
+CREATE INDEX bill_settlements_work ON bill_settlements(available_at,created_at) WHERE state IN ('pending','review');
 CREATE INDEX bill_settlements_tenant_page ON bill_settlements(tenant_id,created_at DESC,request_id DESC);
 CREATE INDEX bill_settlements_user_page ON bill_settlements(user_id,created_at DESC,request_id DESC);
 
@@ -3788,7 +3788,7 @@ CREATE TABLE dai_schema_metadata (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO dai_schema_metadata (singleton, version) VALUES (TRUE, 55);
+INSERT INTO dai_schema_metadata (singleton, version) VALUES (TRUE, 56);
 
 COMMIT;
 
@@ -3813,4 +3813,4 @@ CREATE INDEX ai_request_attempts_endpoint_model_window ON ai_request_attempts(en
 CREATE TABLE ai_upstream_runtime_metadata(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), started_at timestamptz NOT NULL DEFAULT now());
 INSERT INTO ai_upstream_runtime_metadata(singleton) VALUES(true);
 
-UPDATE dai_schema_metadata SET version=55,updated_at=now() WHERE singleton;
+UPDATE dai_schema_metadata SET version=56,updated_at=now() WHERE singleton;
