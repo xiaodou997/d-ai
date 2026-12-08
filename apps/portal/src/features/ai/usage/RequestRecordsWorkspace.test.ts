@@ -4,9 +4,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import RequestRecordsWorkspace from "./RequestRecordsWorkspace.vue";
 import RecordRangeSelector from "./components/RecordRangeSelector.vue";
 
-const state = vi.hoisted(() => ({ role: 1, list: vi.fn(), summary: vi.fn() }));
+const state = vi.hoisted(() => ({ role: 1, token: "token1", list: vi.fn(), summary: vi.fn() }));
 vi.mock("./recordsApi", async original => ({ ...await original<typeof import("./recordsApi")>(), recordsApi: state }));
-vi.mock("@/stores/auth", () => ({ useAuthStore: () => ({ userInfo: { userType: state.role } }) }));
+vi.mock("@/stores/auth", () => ({ useAuthStore: () => ({ get accessToken() { return state.token; }, userInfo: { userType: state.role } }) }));
 const control = { props: ["modelValue"], emits: ["update:modelValue"], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' };
 async function render() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/", component: RequestRecordsWorkspace }] });
@@ -22,10 +22,49 @@ describe("record search", () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 8, 15, 14));
-    state.role = 1; state.list.mockReset().mockResolvedValue({ records: [], next_cursor: "next" });
+    state.role = 1; state.token = "token1"; state.list.mockReset().mockResolvedValue({ records: [], next_cursor: "next" });
     state.summary.mockReset().mockResolvedValue({ requests: 0 });
   });
   afterEach(() => vi.useRealTimers());
+  it("shares only a pending summary across tab changes and fetches again after completion", async () => {
+    let resolve!: (summary: { requests: number }) => void;
+    state.summary.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const wrapper = await render(); await flushPromises();
+    const changeTab = async (tab: string) => {
+      wrapper.getComponent({ name: "DsTabs" }).vm.$emit("update:modelValue", tab);
+      await flushPromises();
+    };
+    await changeTab("errors");
+    expect(state.list).toHaveBeenCalledTimes(2);
+    expect(state.summary).toHaveBeenCalledTimes(1);
+    expect(state.summary.mock.calls[0][1].aborted).toBe(false);
+    resolve({ requests: 3 }); await flushPromises();
+    await changeTab("requests");
+    expect(state.summary).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+  it("revalidates on explicit refresh and after an auth token change", async () => {
+    state.summary.mockImplementation(() => new Promise(() => {}));
+    const wrapper = await render(); await flushPromises();
+    await wrapper.findAll("button").find(button => button.text() === "刷新")!.trigger("click"); await flushPromises();
+    expect(state.summary).toHaveBeenCalledTimes(2);
+    expect(state.summary.mock.calls[0][1].aborted).toBe(true);
+    state.token = "token2";
+    wrapper.getComponent({ name: "DsTabs" }).vm.$emit("update:modelValue", "errors"); await flushPromises();
+    expect(state.summary).toHaveBeenCalledTimes(3);
+    expect(state.summary.mock.calls[1][1].aborted).toBe(true);
+    wrapper.unmount();
+  });
+  it("aborts a pending summary when its filters change or the component unmounts", async () => {
+    state.summary.mockImplementation(() => new Promise(() => {}));
+    const wrapper = await render(); await flushPromises();
+    await wrapper.findAll("button").find(button => button.text() === "昨天")!.trigger("click"); await flushPromises();
+    expect(state.summary).toHaveBeenCalledTimes(2);
+    expect(state.summary.mock.calls[0][1].aborted).toBe(true);
+    expect(state.summary.mock.calls[1][1].aborted).toBe(false);
+    wrapper.unmount();
+    expect(state.summary.mock.calls[1][1].aborted).toBe(true);
+  });
   it.each([
     ["昨天", new Date(2026, 8, 14), new Date(2026, 8, 15)],
     ["本月", new Date(2026, 8, 1), new Date(2026, 8, 15, 14)],

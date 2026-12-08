@@ -1,5 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Ref } from "vue";
 import { ElMessage } from "element-plus";
+import { useAuthStore } from "@/stores/auth";
 import { buildWorkbenchRangeWindow, getWorkbenchRangeOption, type WorkbenchRangeId } from "@/components/workbench/workbenchRanges";
 import type { RecordFilterValues } from "../components/RecordFilters.vue";
 import { recordsApi, type RecordQuery, type RequestRecord, type RecordSummary } from "../recordsApi";
@@ -20,7 +21,28 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
   const summary = ref<RecordSummary | null>(null);
   const busy = ref(false);
   const failure = ref("");
+  const auth = useAuthStore();
   let controller: AbortController | undefined;
+  let pendingSummary: {
+    key: string;
+    token: typeof auth.accessToken;
+    controller: AbortController;
+    result: Promise<RecordSummary>;
+  } | undefined;
+
+  // Tab and page changes can overlap a summary for the same applied filters.
+  // Share only the in-flight read. Every later navigation revalidates totals.
+  function loadSummary(query: RecordQuery, force: boolean) {
+    const key = JSON.stringify([role.value, auth.userInfo?.sub, auth.userInfo?.tenantId, query]);
+    if (!force && pendingSummary?.key === key && pendingSummary.token === auth.accessToken) return pendingSummary.result;
+    pendingSummary?.controller.abort();
+    const active = new AbortController();
+    const result = recordsApi.summary(query, active.signal);
+    pendingSummary = { key, token: auth.accessToken, controller: active, result };
+    const clear = () => { if (pendingSummary?.controller === active) pendingSummary = undefined; };
+    void result.then(clear, clear);
+    return result;
+  }
   let savedScroll: number[] = [];
   let savedTableScroll = 0;
   const rangeLabel = computed(() => getWorkbenchRangeOption(appliedRange.value).label);
@@ -65,10 +87,10 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
     return true;
   }
   function firstPage() { cursor.value = undefined; nextCursor.value = undefined; history.value = []; }
-  async function load() {
+  async function load(forceSummary = false) {
     controller?.abort(); const active = new AbortController(); controller = active; busy.value = true; failure.value = "";
     try {
-      const [page, totals] = await Promise.all([recordsApi.list(tab.value, { ...applied.value, cursor: cursor.value, limit: pageSize.value }, active.signal), recordsApi.summary(applied.value, active.signal)]);
+      const [page, totals] = await Promise.all([recordsApi.list(tab.value, { ...applied.value, cursor: cursor.value, limit: pageSize.value }, active.signal), loadSummary(applied.value, forceSummary)]);
       if (active.signal.aborted) return;
       rows.value = page.records || []; nextCursor.value = page.next_cursor; summary.value = totals;
     } catch (error) {
@@ -95,7 +117,7 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
   }
   async function refresh() {
     if (appliedRange.value !== "custom") { const window = buildWorkbenchRangeWindow(getWorkbenchRangeOption(appliedRange.value)); applied.value = { ...applied.value, from: window.date_from, to: window.date_to }; }
-    firstPage(); await load();
+    firstPage(); await load(true);
   }
   async function reset() { filters.value = emptyFilters(); range.value = "today"; customRange.value = null; await search(); }
   async function changeTab(key: string) {
@@ -125,6 +147,6 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
     const table = container.value?.querySelector(".record-table"); if (table) table.scrollLeft = savedTableScroll;
     ancestors().forEach((el, index) => { el.scrollTop = savedScroll[index] || 0; });
   });
-  onBeforeUnmount(() => { save(); controller?.abort(); });
+  onBeforeUnmount(() => { save(); controller?.abort(); pendingSummary?.controller.abort(); });
   return { filters, range, customRange, tab, pageSize, rows, summary, busy, failure, metrics, rangeLabel, applied, history, nextCursor, search, changeRange, changeCustomRange, refresh, reset, changeTab, changePageSize, next, previous, save };
 }
