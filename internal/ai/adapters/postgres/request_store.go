@@ -48,7 +48,7 @@ func (s *RequestStore) Execute(ctx context.Context, req *serving.Request) error 
 	if err != nil || !healthy {
 		return &serving.APIError{Status: 503, Code: "settlement_unavailable", Message: "billing is temporarily unavailable"}
 	}
-	if err = s.register(ctx, req, true); err != nil {
+	if _, err = s.register(ctx, req, true); err != nil {
 		req.RecordRegistrationRejected = true
 		return &serving.APIError{Status: 503, Code: "request_registration_failed", Message: "request storage is temporarily unavailable"}
 	}
@@ -95,9 +95,11 @@ func requestOwners(req *serving.Request) (tenant, user, key, source string) {
 	}
 	return
 }
-func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh bool) error {
+
+// register returns true when it committed a late delivery update for an already sealed request.
+func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh bool) (bool, error) {
 	if req.RequestID == "" {
-		return errors.New("request identity is missing")
+		return false, errors.New("request identity is missing")
 	}
 	tenant, user, key, source := requestOwners(req)
 	if req.StartedAt.IsZero() {
@@ -109,28 +111,39 @@ func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh
 	}
 	pricing, err := json.Marshal(req.BillingSnapshots)
 	if err != nil {
-		return err
+		return false, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback(ctx)
 	var at time.Time
+	var sealed bool
 	err = tx.QueryRow(ctx, `INSERT INTO ai_request_keys(request_id,epoch,lease_until,tenant_id,user_id)
  SELECT $1,epoch,now()+interval '3 minutes',$2,$3 FROM bill_record_control WHERE singleton AND $4::timestamptz>=closed_before
  ON CONFLICT(request_id) DO UPDATE SET request_id=EXCLUDED.request_id
  WHERE NOT $5 AND ai_request_keys.tenant_id=EXCLUDED.tenant_id AND ai_request_keys.user_id=EXCLUDED.user_id
- RETURNING registered_at`, req.RequestID, tenant, user, origin, fresh).Scan(&at)
+ RETURNING registered_at,sealed_at IS NOT NULL`, req.RequestID, tenant, user, origin, fresh).Scan(&at, &sealed)
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO ai_requests(created_at,request_id,tenant_id,user_id,api_key_id,model_code,request_source,facts)
  VALUES($1,$2,$3,$4,$5,$6,$7,jsonb_build_object('pricing', $8::jsonb)) ON CONFLICT DO NOTHING`, at, req.RequestID, tenant, user, key, req.ModelCode, source, pricing)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit(ctx)
+	if sealed {
+		// The ownership-checked upsert above holds the key lock until commit.
+		// Finish late delivery in this transaction without preparing a second seal.
+		if err := writeRequestAttempts(ctx, tx, at, req); err != nil {
+			return false, err
+		}
+		if err := updateSealedDelivery(ctx, tx, at, req); err != nil {
+			return false, err
+		}
+	}
+	return sealed, tx.Commit(ctx)
 }
 
 // Log seals a request and its charge decision in one transaction. Re-entry may
@@ -149,7 +162,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		req.MediaUsageConfirmed = false
 	}
 	serving.ApplyReportedUsage(req)
-	if err := s.register(ctx, req, false); err != nil {
+	if done, err := s.register(ctx, req, false); done || err != nil {
 		return err
 	}
 	decision := serving.DecideCompletion(req)
@@ -253,36 +266,17 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 	if err != nil {
 		return err
 	}
-	for i, attempt := range req.Attempts {
-		if err := insertUpstreamAttempt(ctx, tx, at, req.RequestID, i+1, attempt); err != nil {
-			return err
-		}
+	if err := writeRequestAttempts(ctx, tx, at, req); err != nil {
+		return err
 	}
-	for i, attempt := range req.SkippedAttempts {
-		if err := insertUpstreamAttempt(ctx, tx, at, req.RequestID, -i-1, attempt); err != nil {
-			return err
-		}
-	}
-
-	interrupted := req.CancellationOrigin == domain.CancellationClient || req.ClientDeliveryState == domain.ClientDeliveryDisconnected || req.ClientDeliveryState == domain.ClientDeliveryWriteFailed
 	if sealed != nil {
-		_, err = tx.Exec(ctx, `UPDATE ai_requests SET delivery_state=$3,end_reason=CASE WHEN NOT is_error AND $3 IN ('disconnected','write_failed') THEN 'client_interrupted' ELSE end_reason END WHERE created_at=$1 AND request_id=$2`, at, req.RequestID, string(req.ClientDeliveryState))
-		if err != nil {
+		// Another recorder may have sealed between registration and this lock.
+		if err := updateSealedDelivery(ctx, tx, at, req); err != nil {
 			return err
-		}
-		if interrupted {
-			tag, e := tx.Exec(ctx, `UPDATE bill_settlements SET delivery_interrupted=true WHERE created_at=$1 AND request_id=$2 AND NOT delivery_interrupted`, at, req.RequestID)
-			if e != nil {
-				return e
-			}
-			if tag.RowsAffected() > 0 {
-				if _, e = tx.Exec(ctx, `UPDATE bill_daily_totals SET interruptions=interruptions+1 WHERE day=($1::timestamptz AT TIME ZONE 'UTC')::date AND tenant_id=$2 AND user_id=$3`, at, tenant, user); e != nil {
-					return e
-				}
-			}
 		}
 		return tx.Commit(ctx)
 	}
+	interrupted := deliveryInterrupted(req)
 	_, err = tx.Exec(ctx, `UPDATE ai_requests SET end_reason=$3,delivery_state=$4,is_error=$5,completed_at=now(),facts=$6 WHERE created_at=$1 AND request_id=$2`, at, req.RequestID, decision.EndReason, string(req.ClientDeliveryState), decision.Error != nil, facts)
 	if err != nil {
 		return err
@@ -330,6 +324,42 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		s.wakeSettlements()
 	}
 	req.BillingReason = decision.ChargeReason
+	return nil
+}
+
+func deliveryInterrupted(req *serving.Request) bool {
+	return req.CancellationOrigin == domain.CancellationClient || req.ClientDeliveryState == domain.ClientDeliveryDisconnected || req.ClientDeliveryState == domain.ClientDeliveryWriteFailed
+}
+func writeRequestAttempts(ctx context.Context, tx pgx.Tx, at time.Time, req *serving.Request) error {
+	for i, attempt := range req.Attempts {
+		if err := insertUpstreamAttempt(ctx, tx, at, req.RequestID, i+1, attempt); err != nil {
+			return err
+		}
+	}
+	for i, attempt := range req.SkippedAttempts {
+		if err := insertUpstreamAttempt(ctx, tx, at, req.RequestID, -i-1, attempt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func updateSealedDelivery(ctx context.Context, tx pgx.Tx, at time.Time, req *serving.Request) error {
+	_, err := tx.Exec(ctx, `UPDATE ai_requests SET delivery_state=$3,end_reason=CASE WHEN NOT is_error AND $3 IN ('disconnected','write_failed') THEN 'client_interrupted' ELSE end_reason END WHERE created_at=$1 AND request_id=$2`, at, req.RequestID, string(req.ClientDeliveryState))
+	if err != nil {
+		return err
+	}
+	if deliveryInterrupted(req) {
+		tag, e := tx.Exec(ctx, `UPDATE bill_settlements SET delivery_interrupted=true WHERE created_at=$1 AND request_id=$2 AND NOT delivery_interrupted`, at, req.RequestID)
+		if e != nil {
+			return e
+		}
+		if tag.RowsAffected() > 0 {
+			tenant, user, _, _ := requestOwners(req)
+			if _, e = tx.Exec(ctx, `UPDATE bill_daily_totals SET interruptions=interruptions+1 WHERE day=($1::timestamptz AT TIME ZONE 'UTC')::date AND tenant_id=$2 AND user_id=$3`, at, tenant, user); e != nil {
+				return e
+			}
+		}
+	}
 	return nil
 }
 
