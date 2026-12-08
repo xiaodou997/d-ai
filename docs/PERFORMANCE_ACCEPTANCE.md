@@ -23,3 +23,16 @@ state, burst recovery, dependency interruption and a 24-hour soak separately.
 Rollback on ownership leaks, false stream success, any ledger mismatch, or
 increasing queues at unchanged load. Perform schema changes in the existing
 release maintenance window, including the rehearsal and backup checks.
+
+For the first production observation use a read-only reporting connection
+and a short peak window, then repeat for trough and incident windows. The
+script emits only grouped counts and timings. It includes retained errors,
+and distinguishes the final attempt's first output from ingress-to-first-byte.
+A settlement-based sample excludes requests rejected before any financial
+record exists. Cross-check it against the ingress HTTP counters, upstream
+attempts and client observations before attributing a failure.
+
+```sh
+psql -X "$REPORTING_DATABASE_URL" -v window_start='2026-12-07T00:00:00Z' \
+  -v window_end='2026-12-07T01:00:00Z' -f scripts/performance_baseline.sql
+```
