@@ -194,3 +194,47 @@ usage, exact window receipts, disabled and independently expired windows,
 refund after rollover or expiry, duplicate delivery/refund, and concurrent
 debit. An initial parallel run timed out during setup of an unrelated auth
 test schema. It passed on the strict serial rerun with the original timeout.
+
+## Point lookups on request-record partitions
+
+Compare `47233aa8` with `546af608` on PostgreSQL 16.15 with one CPU and
+512 MiB of RAM. The synthetic history contains 91,200 settlements across
+three populated months and 30,000 attempts across three populated days.
+The administrator's attempt query binds the exact settlement timestamp
+and uses the existing `(created_at, request_id, ordinal)` primary key.
+The refund transaction uses the registration timestamp to find and lock
+the settlement. If there is no match, it retries the original lookup by ID
+inside the same transaction. Both paths use `FOR UPDATE`. No migration or
+additional index is required.
+
+Prepared generic SQL plans were measured in ABBA order with 16 warm
+executions per round. Refund row locks were rolled back after measurement.
+
+| Statement | Median execution time across rounds, ms | Shared buffers hit | Rows removed by filters |
+| --- | ---: | ---: | ---: |
+| Administrator attempt detail | 1.374–1.430 → 0.030–0.050 | 309 → 3 | 29,999 → 0 |
+| Refund row lock with a matching registration | 5.724–6.720 → 0.038–0.040 | 2,288 → 9 | 91,199 → 0 |
+
+The full Go storage calls used PostgreSQL's default plan selection and the
+same database. Each revision ran eight interleaved blocks of 30 calls per
+operation. The first six calls in each block warmed the statements and
+were excluded from timings. Each refund used a fresh settlement and its
+two balance journal entries were verified. The detail check included the
+existing settlement lookup and response projection. These are serial storage
+timings without HTTP, authentication, or live traffic.
+
+| Storage call | Timed calls per revision | Median ms | P95 ms |
+| --- | ---: | ---: | ---: |
+| Administrator detail | 192 | 11.92 → 10.29 | 14.91 → 12.92 |
+| Refund with a matching registration | 192 | 12.94 → 5.60 | 16.77 → 10.54 |
+| Refund with no settlement | 192 | 7.61 → 8.04 | 9.26 → 9.92 |
+
+The missing-settlement case pays for one extra lookup. Separate regression
+tests verify that missing and stale registrations still resolve older
+settlements, concurrent retries produce only one refund, and tenant views
+omit attempt detail. The existing separated database role test covers the
+refund under the billing role. A diagnostic run forcing generic plans for
+every storage statement hit the 45-second block timeout during baseline
+administrator detail reads. The table uses the default plan selection and
+the statement-level comparison forces generic plans only for the measured
+statement.
