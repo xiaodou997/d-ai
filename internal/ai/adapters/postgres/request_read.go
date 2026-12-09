@@ -29,7 +29,7 @@ func (s *RequestStore) Record(ctx context.Context, scope domain.RecordScope, id 
 	}
 	r := page.Records[0]
 	if scope.Admin {
-		rows, e := s.pool.Query(ctx, `SELECT a.facts || jsonb_build_object('ordinal',a.ordinal,'outcome',a.outcome,'account_name',COALESCE(u.name,'')) FROM ai_request_attempts a LEFT JOIN ai_upstream_accounts u ON u.id::text=a.facts->>'AccountID' WHERE a.request_id=$1 ORDER BY a.ordinal`, id)
+		rows, e := s.pool.Query(ctx, `SELECT a.facts || jsonb_build_object('ordinal',a.ordinal,'outcome',a.outcome,'account_name',COALESCE(u.name,'')) FROM ai_request_attempts a LEFT JOIN ai_upstream_accounts u ON u.id::text=a.facts->>'AccountID' WHERE a.request_id=$1 AND a.created_at=$2 ORDER BY a.ordinal`, id, r.CreatedAt)
 		if e != nil {
 			return r, e
 		}

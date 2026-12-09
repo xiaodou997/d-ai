@@ -237,3 +237,40 @@ func TestRecordDisplayEvidenceAndRoleProjection(t *testing.T) {
 		t.Fatalf("protocol totals: %+v", summary)
 	}
 }
+
+func TestRecordLoadsAttemptsFromSettlementPartition(t *testing.T) {
+	ctx := context.Background()
+	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(ctx)
+	store := NewRequestStore(pool, fixedUsageBiller{}, nil)
+	req := usageCompletionRequest("partition-detail", "tenant-detail", "user-detail")
+	req.Attempts = append(req.Attempts, req.Attempts[0])
+	if err := store.Log(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	// A row with the same ID on a different day is not part of this settlement.
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_request_attempts(created_at,request_id,ordinal,facts,outcome)
+ SELECT created_at+interval '24 hours',request_id,3,'{}','success' FROM bill_settlements WHERE request_id=$1`, req.RequestID)
+	row, err := store.Record(ctx, domain.RecordScope{Admin: true}, req.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(row.Attempts) != 2 {
+		t.Fatalf("attempts = %s", row.Attempts)
+	}
+	for i, raw := range row.Attempts {
+		var attempt struct {
+			Ordinal int `json:"ordinal"`
+		}
+		if err := json.Unmarshal(raw, &attempt); err != nil || attempt.Ordinal != i+1 {
+			t.Fatalf("attempt %d = %s, error = %v", i+1, raw, err)
+		}
+	}
+	tenant, err := store.Record(ctx, domain.RecordScope{TenantID: "tenant-detail"}, req.RequestID)
+	if err != nil || len(tenant.Attempts) != 0 {
+		t.Fatalf("tenant attempts = %s, error = %v", tenant.Attempts, err)
+	}
+}
