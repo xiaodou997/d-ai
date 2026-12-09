@@ -139,7 +139,10 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	modelCatalog := aiadapters.NewModelCatalogReader(pool)
 	upstreamAccessSvc := upstreamaccess.New(aiadapters.NewUpstreamAccessRepo(pool))
 
-	apiKeyCache := apikey.NewCache(redisClient)
+	var apiKeyCache *apikey.Cache
+	if !cfg.Runtime.DisableAPIKeySnapshot {
+		apiKeyCache = apikey.NewCache(redisClient)
+	}
 	apiKeySvc := identitycontrol.New(
 		aiadapters.NewAPIKeyRepo(q),
 		apiKeyCacheForSvc(apiKeyCache),
@@ -238,7 +241,10 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	runtimeRouteSelector := gateway.NewRuntimeRouteSelector(runtimePlanner, appLogger)
 
 	priceBookBiller := aiadapters.NewPriceBookBiller(priceBookSvc, q, pool)
-	usageLogger := aiadapters.NewRequestStore(pool, priceBookBiller, appLogger).WithFinancialPool(billingPool).WithAPIKeyCacheInvalidator(apiKeyCache)
+	usageLogger := aiadapters.NewRequestStore(pool, priceBookBiller, appLogger).WithFinancialPool(billingPool)
+	if apiKeyCache != nil {
+		usageLogger.WithAPIKeyCacheInvalidator(apiKeyCache)
+	}
 
 	contentModerationStep := &serving.ContentModerationStep{Checker: riskControlChecker, Worker: riskControlWorker}
 	promptAuditStep := &serving.PromptAuditStep{Checker: promptAuditEngine}

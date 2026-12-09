@@ -64,21 +64,29 @@ func TestResolveAPIKeyDoesNotTrustStaleRedisAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	g := New(Deps{Logger: zap.NewNop(), Postgres: pool, Queries: queries, APIKeyCache: cache})
-	row, err := g.resolveAPIKey(ctx, keyHash)
-	if err != nil {
-		t.Fatalf("resolve disabled key: %v", err)
+	gateways := []*Gateway{
+		New(Deps{Logger: zap.NewNop(), Postgres: pool, Queries: queries, APIKeyCache: cache}),
+		New(Deps{Logger: zap.NewNop(), Postgres: pool, Queries: queries}),
 	}
-	if row.Status != "disabled" {
-		t.Fatalf("resolved stale cached status = %q, want disabled from PostgreSQL", row.Status)
+	for _, g := range gateways {
+		row, err := g.resolveAPIKey(ctx, keyHash)
+		if err != nil || row.Status != "disabled" {
+			t.Fatalf("resolved status = %q, error = %v; want disabled from PostgreSQL", row.Status, err)
+		}
 	}
 
 	newHash := apikey.Hash("sk-ai-rotated")
 	if _, err := pool.Exec(ctx, `UPDATE ai_api_keys SET status = 'active', key_hash = $1 WHERE id = $2::uuid`, newHash, keyID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.resolveAPIKey(ctx, keyHash); err == nil {
-		t.Fatal("old key hash still resolved after database rotation")
+	for _, g := range gateways {
+		if _, err := g.resolveAPIKey(ctx, keyHash); err == nil {
+			t.Fatal("old key hash still resolved after database rotation")
+		}
+		row, err := g.resolveAPIKey(ctx, newHash)
+		if err != nil || row.Status != "active" {
+			t.Fatalf("rotated key status = %q, error = %v", row.Status, err)
+		}
 	}
 }
 

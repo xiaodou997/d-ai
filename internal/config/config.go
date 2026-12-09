@@ -41,7 +41,8 @@ type RuntimeConfig struct {
 	// DefaultInFlightPerAccount caps concurrently executing requests per tenant
 	// or end user. Completed requests awaiting posting no longer hold a slot.
 	// Zero disables this default.
-	DefaultInFlightPerAccount int `mapstructure:"default_in_flight_per_account"`
+	DefaultInFlightPerAccount int  `mapstructure:"default_in_flight_per_account"`
+	DisableAPIKeySnapshot     bool `mapstructure:"disable_api_key_snapshot"`
 }
 
 // ─── 通用配置 ──────────────────────────────────────────
@@ -199,6 +200,7 @@ func Load() (*Config, error) {
 	v.SetDefault("image_assets.retention", "24h")
 	v.SetDefault("runtime.default_in_flight_per_account", 32)
 	v.SetDefault("runtime.upstream_max_attempts", 3)
+	v.SetDefault("runtime.disable_api_key_snapshot", false)
 
 	v.SetDefault("async_tasks.workers", 2)
 	v.SetDefault("async_tasks.poll_interval", "2s")
@@ -264,6 +266,7 @@ func bindEnvs(v *viper.Viper) {
 		"DAI_DB_MIN_CONNS":                          "database.min_conns",
 		"DAI_DB_MAX_CONN_LIFETIME":                  "database.max_conn_lifetime",
 		"DAI_RUNTIME_DEFAULT_IN_FLIGHT_PER_ACCOUNT": "runtime.default_in_flight_per_account",
+		"DAI_RUNTIME_DISABLE_API_KEY_SNAPSHOT":      "runtime.disable_api_key_snapshot",
 		"DAI_REDIS_ADDR":                            "redis.addr",
 		"DAI_REDIS_PASSWORD":                        "redis.password",
 		"DAI_REDIS_DB":                              "redis.db",

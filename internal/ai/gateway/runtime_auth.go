@@ -113,7 +113,7 @@ func extractRuntimeAPIKey(headers http.Header) (string, error) {
 	return anthropicKey, nil
 }
 
-// resolveAPIKey checks cache first, falls back to DB, and writes back on miss.
+// resolveAPIKey reads and validates the database record before writing an optional snapshot.
 func (s *Gateway) resolveAPIKey(ctx context.Context, keyHash string) (dbgen.GetAPIKeyByHashRow, error) {
 	if s.queries == nil || s.postgres == nil {
 		return dbgen.GetAPIKeyByHashRow{}, errors.New("runtime API key database service is not configured")
