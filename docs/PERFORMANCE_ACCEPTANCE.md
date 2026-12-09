@@ -157,9 +157,10 @@ boundaries are unchanged. No schema migration or additional index is needed.
 go test ./internal/ai/adapters/postgres -run '^$' -bench '^BenchmarkMeteredSettlement$' -benchtime=120x -count=2
 ```
 
-This benchmark needs `DAI_TEST_DATABASE_URL`, `DAI_TEST_DATABASE_STRICT=1`
-and `DAI_TEST_REDIS_ADDR` for disposable local services. It exercises a cache
-miss, key lookup and cache fill, registration, seal, late delivery, posting and
+Run this historical comparison on the revisions above. That version of the
+benchmark needs `DAI_TEST_DATABASE_URL`, `DAI_TEST_DATABASE_STRICT=1` and
+`DAI_TEST_REDIS_ADDR` for disposable local services. It exercises a cache miss,
+key lookup and cache fill, registration, seal, late delivery, posting and
 eviction. Fixed pricing isolates the metered storage path. It checks both cash
 balances, Key quota, subscription counters and the journals by request ID.
 
@@ -238,3 +239,64 @@ every storage statement hit the 45-second block timeout during baseline
 administrator detail reads. The table uses the default plan selection and
 the statement-level comparison forces generic plans only for the measured
 statement.
+
+## Settlement detail entry lookup
+
+Compare `7e328fd7` with `f0d8aed3` on PostgreSQL 16.15 with one CPU and
+512 MiB of RAM. The synthetic history contains 90,002 settlements across
+three populated months and 30,000 retained attempts. An exact request ID uses
+a detail query that selects a scoped settlement before joining its display
+details. A matching registration locates the partition and row in one query.
+If the registered row is unavailable to the caller, the same statement loads
+the latest visible settlement by ID. The selection and display use a single
+statement snapshot. List, totals, and attempts keep their existing filters.
+
+Six interleaved rounds per revision measured 180 serial calls per case with
+default PostgreSQL plan selection. The calls include the store's projection
+and admin attempts where applicable. They exclude HTTP and authentication.
+
+| Storage call | Median ms | P95 ms |
+| --- | ---: | ---: |
+| Administrator detail | 10.22 → 0.95 | 13.39 → 1.42 |
+| Tenant-scoped detail with end-user projection | 6.51 → 0.58 | 8.09 → 0.98 |
+| Detail with a missing or stale registration | 9.62 → 1.00 | 11.96 → 2.53 |
+| Missing detail | 8.77 → 2.26 | 9.72 → 3.27 |
+
+In the matching fixture, the baseline custom plan touched six settlement
+partitions and hit 703 shared buffers. The new custom and generic plans each
+executed one settlement partition scan, skipped the fallback, and hit 13
+shared buffers. A missing settlement still searches the retained partitions.
+Regression coverage includes tenant and user scope, expired detail, missing
+and stale registrations, and the separated runtime role.
+
+## Optional API Key snapshots
+
+The current metered benchmarks exercise the real Gateway API key middleware
+via an in-process HTTP route and an empty catalog. They measure registration,
+seal, delivery re-entry and posting with fixed pricing and verify balances,
+quota and every journal. Ban checks, async last-used writes and real upstream
+calls are outside these fixtures. Snapshot eviction is checked outside timing.
+
+```sh
+go test ./internal/ai/adapters/postgres -run '^$' -bench '^BenchmarkMeteredSettlement(NoSnapshot)?$/^key$/^30000$' -benchtime=90x
+```
+
+With PostgreSQL limited to one CPU and 512 MiB on the same host as Redis, four
+interleaved blocks of 90 postings per mode recorded 180 `SET`, 90 `GET`, and
+90 `DEL` snapshot commands per enabled block. The benchmark's untimed final
+eviction check accounts for one additional `GET`. All three counts were zero
+with snapshots disabled. Enabled blocks posted 46.22–60.53/s, and disabled
+blocks posted 26.14–60.62/s. The Redis savings were consistent and settlement
+throughput varied between rounds.
+
+Snapshots stay enabled by default. Deployments that do not consume the Redis
+snapshot can set `DAI_RUNTIME_DISABLE_API_KEY_SNAPSHOT=true` (or set
+`runtime.disable_api_key_snapshot` in YAML) and restart. This disables
+the snapshot writes and their invalidation for Gateway, Key management, and
+settlement. PostgreSQL still authorizes API keys and owns all quota state.
+The repository had no production snapshot reader, but the production Compose
+file uses an external shared network, so independent consumers are outside
+the repository audit. Check those consumers for the deployment before opting
+out. Replicas still using snapshots can keep writing them during a rolling
+restart. Existing entries expire under their 60-second TTL. To roll back,
+remove the setting or set it to false and restart the affected instances.
