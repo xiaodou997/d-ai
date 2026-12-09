@@ -266,7 +266,12 @@ func (s *RequestStore) Refund(ctx context.Context, id, reason, operator string) 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	w, err := scanSettlement(tx.QueryRow(ctx, `SELECT `+settlementWorkColumns+` FROM bill_settlements WHERE request_id=$1 FOR UPDATE`, id))
+	const lookup = `SELECT ` + settlementWorkColumns + ` FROM bill_settlements WHERE request_id=$1`
+	w, err := scanSettlement(tx.QueryRow(ctx, lookup+` AND created_at=(SELECT registered_at FROM ai_request_keys WHERE request_id=$1) FOR UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Historical settlements can outlive or lack a matching registration.
+		w, err = scanSettlement(tx.QueryRow(ctx, lookup+` FOR UPDATE`, id))
+	}
 	if err != nil {
 		return err
 	}
