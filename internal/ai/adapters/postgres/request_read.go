@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/serving"
 )
@@ -77,6 +80,41 @@ func recordDiagnosticsSQL(first int) string {
  `, first, first+1, first+2, first+3)
 }
 
+const recordColumnsSQL = `SELECT s.request_id,s.created_at,s.tenant_id,s.user_id,s.dimensions,s.evidence,s.pricing,
+ s.state,s.reason,s.billing_source,s.tenant_due,s.user_due,s.tenant_charged,s.user_charged,s.subscription_due,s.key_due,s.posted_at,s.refunded_at,
+ COALESCE(r.end_reason,'details_expired'),COALESCE(r.delivery_state,'unknown'),COALESCE(r.is_error,s.reason IN ('request_error_waived','unconfirmed_execution')),
+ r.request_id IS NOT NULL,e.request_id IS NOT NULL,execution.attempted,
+ CASE WHEN e.request_id IS NULL THEN NULL ELSE jsonb_build_object('origin',e.origin,'stage',e.stage,'code',e.code,'reason',s.dimensions->>'failure_reason') END,COALESCE(e.internal_detail,''),s.last_error,
+ COALESCE(t.tenant_name,''),COALESCE(u.username,''),s.api_key_id,COALESCE(k.name,''),COALESCE(k.last_four,''),COALESCE(g.name,''),COALESCE(a.name,''),s.refund_reason,s.refund_operator
+`
+
+const recordJoinsSQL = ` LEFT JOIN ai_requests r ON r.created_at=s.created_at AND r.request_id=s.request_id
+ LEFT JOIN ai_request_errors e ON e.created_at=s.created_at AND e.request_id=s.request_id
+ LEFT JOIN iam_tenants t ON t.tenant_id=s.tenant_id
+ LEFT JOIN iam_accounts u ON u.tenant_id=s.tenant_id AND u.user_id=s.user_id
+ LEFT JOIN ai_api_keys k ON k.tenant_id=s.tenant_id AND k.id::text=s.api_key_id
+ LEFT JOIN ai_groups g ON g.tenant_id=s.tenant_id AND g.id::text=s.dimensions->>'group_id'
+ LEFT JOIN ai_upstream_accounts a ON a.id::text=s.dimensions->>'upstream_account_id'` + recordAttemptProjectionSQL
+
+const recordScopeSQL = ` WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2)`
+
+const recordDetailScopeSQL = recordScopeSQL + ` AND s.request_id=$3`
+
+// The registration timestamp identifies the settlement's partition. The
+// fallback covers older settlements with a missing or mismatched registration.
+const recordDetailSQL = `WITH registered AS MATERIALIZED (
+ SELECT s.* FROM bill_settlements s` + recordDetailScopeSQL + `
+ AND s.created_at=(SELECT registered_at FROM ai_request_keys WHERE request_id=$3)
+)
+` + recordColumnsSQL + `
+ FROM (
+   SELECT * FROM registered
+   UNION ALL
+   (SELECT s.* FROM bill_settlements s` + recordDetailScopeSQL + `
+    AND NOT EXISTS(SELECT 1 FROM registered)
+    ORDER BY s.created_at DESC LIMIT 1)
+ ) s` + recordJoinsSQL
+
 func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id string) (domain.RecordPage, error) {
 	out := domain.RecordPage{Records: []domain.RequestRecord{}}
 	if q.Limit <= 0 {
@@ -101,26 +139,18 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 	}
 	// The final financial evidence is the durable anchor, including waived
 	// decisions. Request and error partitions may already have expired.
-	rows, err := s.pool.Query(ctx, `SELECT s.request_id,s.created_at,s.tenant_id,s.user_id,s.dimensions,s.evidence,s.pricing,
- s.state,s.reason,s.billing_source,s.tenant_due,s.user_due,s.tenant_charged,s.user_charged,s.subscription_due,s.key_due,s.posted_at,s.refunded_at,
- COALESCE(r.end_reason,'details_expired'),COALESCE(r.delivery_state,'unknown'),COALESCE(r.is_error,s.reason IN ('request_error_waived','unconfirmed_execution')),
- r.request_id IS NOT NULL,e.request_id IS NOT NULL,execution.attempted,
- CASE WHEN e.request_id IS NULL THEN NULL ELSE jsonb_build_object('origin',e.origin,'stage',e.stage,'code',e.code,'reason',s.dimensions->>'failure_reason') END,COALESCE(e.internal_detail,''),s.last_error,
- COALESCE(t.tenant_name,''),COALESCE(u.username,''),s.api_key_id,COALESCE(k.name,''),COALESCE(k.last_four,''),COALESCE(g.name,''),COALESCE(a.name,''),s.refund_reason,s.refund_operator
- FROM bill_settlements s LEFT JOIN ai_requests r ON r.created_at=s.created_at AND r.request_id=s.request_id
- LEFT JOIN ai_request_errors e ON e.created_at=s.created_at AND e.request_id=s.request_id
- LEFT JOIN iam_tenants t ON t.tenant_id=s.tenant_id
- LEFT JOIN iam_accounts u ON u.tenant_id=s.tenant_id AND u.user_id=s.user_id
- LEFT JOIN ai_api_keys k ON k.tenant_id=s.tenant_id AND k.id::text=s.api_key_id
- LEFT JOIN ai_groups g ON g.tenant_id=s.tenant_id AND g.id::text=s.dimensions->>'group_id'
- LEFT JOIN ai_upstream_accounts a ON a.id::text=s.dimensions->>'upstream_account_id'`+recordAttemptProjectionSQL+`
- WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2)
+	var rows pgx.Rows
+	var err error
+	if id != "" {
+		rows, err = s.pool.Query(ctx, recordDetailSQL, q.TenantID, q.UserID, id)
+	} else {
+		rows, err = s.pool.Query(ctx, recordColumnsSQL+` FROM bill_settlements s`+recordJoinsSQL+recordScopeSQL+`
  AND ($3='' OR s.dimensions->>'model_code'=$3) AND ($4='' OR s.dimensions->>'request_source'=$4)
  AND ($5::timestamptz IS NULL OR s.created_at>=$5) AND ($6::timestamptz IS NULL OR s.created_at<$6)
  AND ($7::timestamptz IS NULL OR (s.created_at,s.request_id)<($7,$8))
  AND ($9='settlements' OR ($9='errors' AND e.request_id IS NOT NULL) OR ($9='requests' AND r.request_id IS NOT NULL AND NOT r.is_error))
- AND ($10='' OR s.request_id=$10)
- `+recordSearchSQL(12)+recordDiagnosticsSQL(17)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $11`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, id, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID)
+ `+recordSearchSQL(11)+recordDiagnosticsSQL(16)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $10`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID)
+	}
 	if err != nil {
 		return out, err
 	}

@@ -104,6 +104,9 @@ func TestRequestStoreSeparatedDatabaseRoles(t *testing.T) {
 	if _, err = store.DrainSettlements(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
+	if record, err := store.Record(ctx, domain.RecordScope{TenantID: "role-tenant", UserID: "role-user"}, req.RequestID); err != nil || record.Charge.State != "posted" {
+		t.Fatalf("runtime role detail state = %q, error = %v", record.Charge.State, err)
+	}
 	if got := accountBalance(t, ctx, pool, "role-user"); got != 800 {
 		t.Fatalf("role settlement balance=%d", got)
 	}
