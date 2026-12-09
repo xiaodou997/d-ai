@@ -3,27 +3,33 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"sort"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
+
 	"xiaodou/dai/internal/ai/apikey"
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	dbgen "xiaodou/dai/internal/ai/db/gen"
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/gateway"
 	"xiaodou/dai/internal/ai/serving"
 	"xiaodou/dai/internal/ai/testsupport"
 	"xiaodou/dai/internal/billing/ledger"
 )
 
 type meterFixture struct {
-	pool                  *pgxpool.Pool
-	store                 *RequestStore
-	group, key, hash, sub string
+	pool                    *pgxpool.Pool
+	store                   *RequestStore
+	group, key, rawKey, sub string
 }
 
 const meterTenant, meterUser = "meter-tenant", "meter-user"
@@ -44,12 +50,12 @@ func newMeterFixture(t testing.TB, ctx context.Context, subscription bool) meter
 	for _, r := range []ledger.Ref{{ID: meterTenant, TenantID: meterTenant, Kind: ledger.KindTenant}, {ID: meterUser, TenantID: meterTenant, Kind: ledger.KindUser}} {
 		grantTestBalance(t, ctx, p, r, meterOpening)
 	}
-	f := meterFixture{pool: p, group: uuid.NewString(), key: uuid.NewString(), hash: apikey.Hash(uuid.NewString())}
+	f := meterFixture{pool: p, group: uuid.NewString(), key: uuid.NewString(), rawKey: apikey.Prefix + uuid.NewString()}
 	if _, err = p.Exec(ctx, "INSERT INTO ai_groups(id,tenant_id,name,retail_price_book_id) VALUES($1,$2,'meter',gen_random_uuid())", f.group, meterTenant); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = p.Exec(ctx, `INSERT INTO ai_api_keys(id,tenant_id,user_id,group_id,owner_type,key_hash,key_ciphertext,name)
-VALUES($1,$2,$3,$4,'user',$5,'test','meter')`, f.key, meterTenant, meterUser, f.group, f.hash); err != nil {
+VALUES($1,$2,$3,$4,'user',$5,'test','meter')`, f.key, meterTenant, meterUser, f.group, apikey.Hash(f.rawKey)); err != nil {
 		t.Fatal(err)
 	}
 	if subscription {
@@ -76,11 +82,28 @@ func (f meterFixture) request(id string) *serving.Request {
 	return req
 }
 
-// Each request exercises a real cache miss/refill, registration, seal, delivery
-// re-entry, transactional posting and cache eviction. No upstream is contacted.
+type meterCatalog struct{ key string }
+
+func (c meterCatalog) ListCodexModels(_ context.Context, subject coreidentity.Subject) ([]domain.CodexCatalogEntry, error) {
+	if subject.APIKeyID != c.key || subject.TenantID != meterTenant || subject.UserID != meterUser {
+		return nil, fmt.Errorf("unexpected metered identity")
+	}
+	return nil, nil
+}
+
+// Exercise the gateway's API key middleware before registration, seal,
+// delivery re-entry and posting. The in-process model catalog is empty.
 func BenchmarkMeteredSettlement(b *testing.B) {
+	benchmarkMeteredSettlement(b, true)
+}
+
+func BenchmarkMeteredSettlementNoSnapshot(b *testing.B) {
+	benchmarkMeteredSettlement(b, false)
+}
+
+func benchmarkMeteredSettlement(b *testing.B, snapshots bool) {
 	addr := os.Getenv("DAI_TEST_REDIS_ADDR")
-	if addr == "" {
+	if snapshots && addr == "" {
 		b.Skip("set DAI_TEST_REDIS_ADDR to a test Redis instance")
 	}
 	for _, sub := range []bool{false, true} {
@@ -105,32 +128,37 @@ SELECT $1,$2,gen_random_uuid(),gen_random_uuid(),'fixture',30,1000000 FROM gener
 				if _, err := f.pool.Exec(ctx, "ANALYZE ai_api_keys; ANALYZE ai_sub_subscriptions"); err != nil {
 					b.Fatal(err)
 				}
-				client := redis.NewClient(&redis.Options{Addr: addr})
-				b.Cleanup(func() { _ = client.Close() })
-				cache := apikey.NewCache(client)
-				f.store.WithAPIKeyCacheInvalidator(cache)
-				q := dbgen.New(f.pool)
+				var cache *apikey.Cache
+				if snapshots {
+					client := redis.NewClient(&redis.Options{Addr: addr})
+					b.Cleanup(func() { _ = client.Close() })
+					cache = apikey.NewCache(client)
+					f.store.WithAPIKeyCacheInvalidator(cache)
+				}
+				gw := gateway.New(gateway.Deps{
+					Logger: zap.NewNop(), Postgres: f.pool, Queries: dbgen.New(f.pool),
+					APIKeyCache: cache, CodexCatalog: meterCatalog{key: f.key},
+				})
+				router := chi.NewRouter()
+				gw.Routes(router)
+				authReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/codex/models", nil)
+				authReq.Header.Set("Authorization", "Bearer "+f.rawKey)
 				var durations []time.Duration
 				for b.Loop() {
 					start := time.Now()
-					if _, hit := cache.Get(ctx, f.hash); hit {
-						b.Fatal("settled key still cached")
-					}
-					row, err := q.GetAPIKeyByHash(ctx, f.hash)
-					if err != nil {
-						b.Fatal(err)
-					}
-					if err = cache.Set(ctx, f.hash, row); err != nil {
-						b.Fatal(err)
+					res := httptest.NewRecorder()
+					router.ServeHTTP(res, authReq)
+					if res.Code != http.StatusOK {
+						b.Fatalf("gateway authentication status %d: %s", res.Code, res.Body.String())
 					}
 					req := f.request(fmt.Sprintf("meter-%d", len(durations)))
-					if err = f.store.Execute(ctx, req); err != nil {
+					if err := f.store.Execute(ctx, req); err != nil {
 						b.Fatal(err)
 					}
-					if err = f.store.Log(ctx, req); err != nil {
+					if err := f.store.Log(ctx, req); err != nil {
 						b.Fatal(err)
 					}
-					if err = f.store.Log(ctx, req); err != nil {
+					if err := f.store.Log(ctx, req); err != nil {
 						b.Fatal(err)
 					}
 					if n, e := f.store.DrainSettlements(ctx, 1); e != nil || n != 1 {
@@ -158,8 +186,10 @@ SELECT $1,$2,gen_random_uuid(),gen_random_uuid(),'fixture',30,1000000 FROM gener
 				if accountBalance(b, ctx, f.pool, meterTenant) != meterOpening-10*n || accountBalance(b, ctx, f.pool, meterUser) != meterOpening-userSpent {
 					b.Fatal("balance mismatch")
 				}
-				if _, hit := cache.Get(ctx, f.hash); hit {
-					b.Fatal("final quota eviction missing")
+				if cache != nil {
+					if _, hit := cache.Get(ctx, apikey.Hash(f.rawKey)); hit {
+						b.Fatal("final quota eviction missing")
+					}
 				}
 			})
 		}
