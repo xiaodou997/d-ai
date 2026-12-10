@@ -15,25 +15,84 @@ type RecordScope struct {
 }
 type RecordQuery struct {
 	RecordScope
-	RequestID  string
-	TenantName string
-	UserName   string
-	Group      string
-	APIKeyName string
-	Kind       string
-	Model      string
-	Source     string
-	From       *time.Time
-	To         *time.Time
-	Cursor     string
-	Limit      int
+	RequestID         string
+	TenantName        string
+	UserName          string
+	Group             string
+	APIKeyName        string
+	ErrorCode         string
+	ErrorStage        string
+	UpstreamAttempt   string
+	UpstreamAccountID string
+	Kind              string
+	Model             string
+	Source            string
+	From              *time.Time
+	To                *time.Time
+	Cursor            string
+	Limit             int
 }
 type RecordError struct {
-	Origin  string `json:"origin"`
-	Stage   string `json:"stage"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Origin  string               `json:"origin"`
+	Stage   string               `json:"stage"`
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	Reason  RequestFailureReason `json:"reason,omitempty"`
 }
+
+type RequestFailureReason string
+
+const (
+	FailureTenantBalance       RequestFailureReason = "tenant_balance"
+	FailureUserBalance         RequestFailureReason = "user_balance"
+	FailureUserDebt            RequestFailureReason = "user_debt"
+	FailureUpstreamRateLimited RequestFailureReason = "upstream_rate_limited"
+	FailureUpstreamUnavailable RequestFailureReason = "upstream_unavailable"
+)
+
+func BalanceFailureReason(code string) RequestFailureReason {
+	switch reason := RequestFailureReason(code); reason {
+	case FailureTenantBalance, FailureUserBalance, FailureUserDebt:
+		return reason
+	default:
+		return ""
+	}
+}
+
+func (e *RecordError) SetPublicMessage() {
+	e.Message = "请求未完成，请根据错误分类排查"
+	if e.Code == "insufficient_balance" && e.Stage == "balance_gate" {
+		switch e.Reason {
+		case FailureTenantBalance:
+			e.Message = "租户余额不足，请联系租户管理员。"
+			return
+		case FailureUserBalance:
+			e.Message = "账户余额不足，请充值后重试。"
+			return
+		case FailureUserDebt:
+			e.Message = "账户有待结清费用，请充值结清后重试。"
+			return
+		}
+		e.Message = "余额不足，请检查账号或联系租户管理员。"
+	}
+	if e.Stage == "execute" {
+		switch e.Reason {
+		case FailureUpstreamRateLimited:
+			e.Message = "上游请求受限，请稍后重试。"
+			return
+		case FailureUpstreamUnavailable:
+			e.Message = "上游暂时无法完成请求，请稍后重试。"
+			return
+		}
+	}
+	e.Reason = ""
+	if e.Code == "rate_limited" || e.Code == "upstream_rate_limited" {
+		e.Message = "上游请求受限，请稍后重试。"
+	} else if e.Origin == "upstream" {
+		e.Message = "上游暂时无法完成请求，请稍后重试。"
+	}
+}
+
 type RecordTokens struct {
 	Total      *int64 `json:"total"`
 	Protocol   string `json:"protocol,omitempty"`
@@ -116,6 +175,7 @@ type RequestRecord struct {
 	EndReason            string              `json:"end_reason"`
 	Delivery             string              `json:"delivery"`
 	HTTPStatus           *int                `json:"http_status"`
+	UpstreamAttempted    *bool               `json:"upstream_attempted"`
 	Stream               bool                `json:"stream"`
 	FirstTokenMs         *int                `json:"first_token_ms"`
 	TotalMs              *int                `json:"total_ms"`

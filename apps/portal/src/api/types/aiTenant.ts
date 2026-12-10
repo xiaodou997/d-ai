@@ -1,3 +1,4 @@
+import type { UltraFastRatesUSD } from "./ultraFastRates";
 // AI 租户侧业务类型。统一后端为 huma 扁平强类型：
 // - 列表读端点返回 { items, total }
 // - usage 端点（1:1 搬 V1 console）返回 { total, stats, records }（snake_case）
@@ -127,6 +128,7 @@ export interface TenantAiTokenPriceTierUSD {
   output_per_1m_usd: number;
   cache_write_per_1m_usd: number;
   cache_read_per_1m_usd: number;
+  ultra_fast?: UltraFastRatesUSD;
 }
 
 export interface TenantAiPriceBookEntry {
@@ -249,6 +251,7 @@ export interface TenantAiTokenPriceTier {
   output_per_1m_usd: number;
   cache_write_per_1m_usd: number;
   cache_read_per_1m_usd: number;
+  ultra_fast?: UltraFastRatesUSD;
 }
 
 export interface TenantAiGroupEffectivePricesOutputBody {
@@ -413,6 +416,7 @@ export interface ConsoleImageJob {
   revised_prompts?: string[];
   assets?: ConsoleImageTaskAsset[];
   error_message?: string;
+  error_reason?: string;
   created_at: number;
   completed_at?: number;
 }

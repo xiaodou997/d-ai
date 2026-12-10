@@ -26,15 +26,15 @@ release. The license files shipped by each dependency are authoritative.
 | production | `github.com/redis/go-redis/v9` | `v9.18.0` | BSD-2-Clause |
 | production | `github.com/spf13/viper` | `v1.21.0` | MIT |
 | production | `github.com/wechatpay-apiv3/wechatpay-go` | `v0.2.21` | Apache-2.0 |
-| production | `go.opentelemetry.io/otel` | `v1.43.0` | Apache-2.0 |
-| production | `go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp` | `v1.43.0` | Apache-2.0 |
-| production | `go.opentelemetry.io/otel/sdk` | `v1.43.0` | Apache-2.0 |
-| production | `go.opentelemetry.io/otel/trace` | `v1.43.0` | Apache-2.0 |
+| production | `go.opentelemetry.io/otel` | `v1.48.0` | Apache-2.0 |
+| production | `go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp` | `v1.48.0` | Apache-2.0 |
+| production | `go.opentelemetry.io/otel/sdk` | `v1.48.0` | Apache-2.0 |
+| production | `go.opentelemetry.io/otel/trace` | `v1.48.0` | Apache-2.0 |
 | production | `go.uber.org/zap` | `v1.28.0` | MIT |
-| production | `golang.org/x/crypto` | `v0.50.0` | BSD-3-Clause |
-| production | `golang.org/x/net` | `v0.53.0` | BSD-3-Clause |
-| production | `golang.org/x/sync` | `v0.20.0` | BSD-3-Clause |
-| production | `golang.org/x/text` | `v0.36.0` | BSD-3-Clause |
+| production | `golang.org/x/crypto` | `v0.60.0` | BSD-3-Clause |
+| production | `golang.org/x/net` | `v0.63.0` | BSD-3-Clause |
+| production | `golang.org/x/sync` | `v0.25.0` | BSD-3-Clause |
+| production | `golang.org/x/text` | `v0.44.0` | BSD-3-Clause |
 | production | `gopkg.in/natefinch/lumberjack.v2` | `v2.2.1` | MIT |
 
 ## Portal
@@ -44,7 +44,7 @@ release. The license files shipped by each dependency are authoritative.
 | development | `@axe-core/playwright` | `4.10.2` | MPL-2.0 |
 | development | `@playwright/test` | `1.55.1` | Apache-2.0 |
 | production | `@element-plus/icons-vue` | `2.3.2` | MIT |
-| production | `dompurify` | `3.4.13` | Apache-2.0 OR MPL-2.0 |
+| production | `dompurify` | `3.5.1` | Apache-2.0 OR MPL-2.0 |
 | production | `echarts` | `6.1.0` | Apache-2.0 |
 | production | `element-plus` | `2.14.3` | MIT |
 | production | `lucide-vue-next` | `1.0.0` | ISC |
@@ -52,23 +52,23 @@ release. The license files shipped by each dependency are authoritative.
 | production | `pinia` | `3.0.4` | MIT |
 | production | `qrcode` | `1.5.4` | MIT |
 | production | `tailwindcss` | `4.3.3` | MIT |
-| production | `vue` | `3.5.40` | MIT |
+| production | `vue` | `3.5.47` | MIT |
 | production | `vue-router` | `5.2.0` | MIT |
 | production | `vue-sonner` | `2.0.9` | MIT |
 | development | `@tailwindcss/vite` | `4.3.3` | MIT |
 | development | `@types/node` | `24.13.3` | MIT |
 | development | `@types/qrcode` | `1.5.6` | MIT |
 | development | `@vitejs/plugin-vue` | `6.0.8` | MIT |
-| development | `@vue/compiler-sfc` | `3.5.39` | MIT |
+| development | `@vue/compiler-sfc` | `3.5.47` | MIT |
 | development | `@vue/test-utils` | `2.4.6` | MIT |
 | development | `@vue/tsconfig` | `0.7.0` | MIT |
-| development | `happy-dom` | `20.8.9` | MIT |
+| development | `happy-dom` | `21.0.4` | MIT |
 | development | `openapi-typescript` | `7.10.1` | MIT |
 | development | `postcss` | `8.5.25` | MIT |
 | development | `typescript` | `6.0.3` | Apache-2.0 |
 | development | `unplugin-vue-components` | `32.1.0` | MIT |
-| development | `vite` | `8.2.0` | MIT |
-| development | `vitest` | `4.1.0` | MIT |
+| development | `vite` | `8.4.1` | MIT |
+| development | `vitest` | `4.1.12` | MIT |
 | development | `vue-tsc` | `3.3.9` | MIT |
 
 ## Distribution Notes

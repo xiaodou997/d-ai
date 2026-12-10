@@ -17,6 +17,7 @@ import type {
 } from '@/api/types/ai'
 
 interface ImportOption {
+  source?: string
   id: string
   label: string
   capabilityType?: string
@@ -76,6 +77,8 @@ const form = reactive<BindingForm>({
   capability_type: 'chat',
   upstream_model_name: '',
   status: 'active',
+  codex_context_window: 0,
+  codex_image_input: 'auto',
   image_stream_mode: 'force_sync',
   image_edit_transport: 'multipart/form-data',
   image_upstream_response_format: '',
@@ -248,6 +251,8 @@ function resetForm() {
   form.capability_type = 'chat'
   form.upstream_model_name = ''
   form.status = 'active'
+  form.codex_context_window = 0
+  form.codex_image_input = 'auto'
   form.image_stream_mode = 'force_sync'
   form.image_edit_transport = 'multipart/form-data'
   form.image_upstream_response_format = ''
@@ -268,6 +273,8 @@ function openEdit(row: UpstreamModelBindingDTO) {
   form.capability_type = row.capability_type
   form.upstream_model_name = row.upstream_model_name
   form.status = row.status
+  form.codex_context_window = row.codex_context_window ?? 0
+  form.codex_image_input = row.codex_image_input ?? 'auto'
   form.image_stream_mode = row.image_stream_mode || 'force_sync'
   form.image_edit_transport = row.image_edit_transport || 'multipart/form-data'
   form.image_upstream_response_format = row.image_upstream_response_format || ''
@@ -282,6 +289,7 @@ function buildPayload(): UpstreamModelBindingWriteRequest {
     capability_type: form.capability_type,
     upstream_model_name: form.upstream_model_name.trim() || undefined,
     status: form.status,
+    ...(form.capability_type === 'chat' ? { codex_context_window: form.codex_context_window ?? 0, codex_image_input: form.codex_image_input } : {}),
     image_stream_mode: form.image_stream_mode,
     image_edit_transport: form.image_edit_transport,
     image_upstream_response_format: form.image_upstream_response_format,
@@ -397,6 +405,7 @@ async function openImport() {
       importItems.value = (res.models || []).map((modelCode: string) => ({
         id: modelCode,
         label: modelCode,
+        source: res.model_sources?.[modelCode] || res.source,
         exists: existing.has(modelCode)
       }))
     }
@@ -541,6 +550,18 @@ watch(
         <el-form-item label="上游模型 ID">
           <el-input v-model="form.upstream_model_name" placeholder="留空时默认同模型标识" />
         </el-form-item>
+        <template v-if="form.capability_type === 'chat'">
+          <el-form-item label="Codex 上下文窗口（0 为自动）">
+            <el-input-number v-model="form.codex_context_window" :min="0" :max="2147483647" :precision="0" />
+          </el-form-item>
+          <el-form-item label="Codex 输入类型">
+            <el-select v-model="form.codex_image_input">
+              <el-option label="自动识别" value="auto" />
+              <el-option label="仅文本" value="text" />
+              <el-option label="文本和图片" value="text_image" />
+            </el-select>
+          </el-form-item>
+        </template>
         <template v-if="form.capability_type === 'image'">
           <el-form-item label="生图流式策略">
             <el-select v-model="form.image_stream_mode" class="w-full">
@@ -616,6 +637,9 @@ watch(
               <span class="import-meta">
                 <el-tag v-if="item.capabilityType" size="small" effect="plain">{{ capabilityLabel(item.capabilityType) }}</el-tag>
                 <el-tag v-for="format in item.apiFormats || []" :key="format" size="small" type="info" effect="plain">{{ protocolLabel(format) }}</el-tag>
+                <el-tag v-if="item.source" size="small" effect="plain" :type="item.source === 'live' || item.source === 'cache' ? 'success' : 'warning'">
+                  {{ ({ live: '账号实测', cache: '有效缓存', stale: '过期快照 · 导入为停用', fallback: '内置目录 · 导入为停用' } as Record<string, string>)[item.source] || '待确认' }}
+                </el-tag>
                 <el-tag v-if="item.exists" size="small" type="warning" effect="plain">已存在</el-tag>
               </span>
             </span>

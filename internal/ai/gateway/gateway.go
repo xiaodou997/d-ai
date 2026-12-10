@@ -33,6 +33,7 @@ type BanChecker interface {
 
 // Deps are the runtime-plane dependencies assembled in cmd/server.
 type Deps struct {
+	CodexCatalog  CodexCatalog
 	Logger        *zap.Logger
 	Postgres      *pgxpool.Pool
 	Pipeline      *serving.Pipeline
@@ -47,6 +48,7 @@ type Deps struct {
 // Gateway serves the runtime API. Steps are stateless and shared across
 // requests through the serving pipeline.
 type Gateway struct {
+	codexCatalog  CodexCatalog
 	logger        *zap.Logger
 	postgres      *pgxpool.Pool
 	queries       *dbgen.Queries
@@ -68,6 +70,7 @@ func New(deps Deps) *Gateway {
 		touch = deps.Queries.TouchLastUsedAt
 	}
 	return &Gateway{
+		codexCatalog:  deps.CodexCatalog,
 		logger:        deps.Logger,
 		postgres:      deps.Postgres,
 		queries:       deps.Queries,
@@ -119,6 +122,7 @@ func (s *Gateway) Routes(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(s.runtimeAuth)
 			r.Get("/models", s.handleListModels)
+			r.Get("/codex/models", s.handleCodexModels)
 			r.Post("/chat/completions", s.handleRuntime(domain.CapabilityChat))
 			r.Post("/responses", s.handleRuntime(domain.CapabilityChat)) // Responses API uses chat capability
 			r.Post("/embeddings", s.handleRuntime(domain.CapabilityEmbedding))

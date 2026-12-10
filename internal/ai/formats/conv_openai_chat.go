@@ -188,7 +188,7 @@ func openaiChatResponseFrom(body json.RawMessage) (*Response, bool) {
 		Content:    outputs[0].Content,
 		StopReason: outputs[0].StopReason,
 		Usage:      openaiUsageToCanonical(field(obj, "usage")),
-		Extensions: collectExtensions(obj, "openai", "id", "object", "model", "choices", "usage", "created"),
+		Extensions: collectExtensions(obj, "openai", "id", "object", "model", "choices", "usage"),
 	}
 	return resp, true
 }
@@ -776,7 +776,7 @@ func openaiUsageToCanonical(raw json.RawMessage) *Usage {
 	}
 	if details, ok := decodeObject(fieldOr(obj, "prompt_tokens_details", "input_tokens_details")); ok {
 		u.CacheReadTokens, _ = asUint(field(details, "cached_tokens"))
-		u.CacheWriteTokens, _ = asUint(fieldOr(details, "cached_creation_tokens", "cache_creation_tokens"))
+		u.CacheWriteTokens, _ = asUint(fieldOr(details, "cache_write_tokens", "cache_creation_tokens", "cached_creation_tokens"))
 	}
 	if total, ok := asUint(field(obj, "total_tokens")); ok {
 		u.TotalTokens = total

@@ -4,6 +4,13 @@ import { Delete, Plus } from "@element-plus/icons-vue";
 
 import { validateTokenPriceTiers, type TokenPriceTier } from "../pricingTypes";
 
+defineProps<{ allowUltraFast?: boolean }>();
+const premiumFields = [
+  ["input_per_1m_usd", "输入"],
+  ["output_per_1m_usd", "输出"],
+  ["cache_write_per_1m_usd", "缓存写入"],
+  ["cache_read_per_1m_usd", "缓存读取"]
+] as const;
 const tiers = defineModel<TokenPriceTier[]>({ required: true });
 
 const commonLimits = [64_000, 128_000, 200_000, 272_000, 500_000, 1_000_000];
@@ -22,6 +29,14 @@ function emptyTier(): TokenPriceTier {
 
 function updateTier(index: number, patch: Partial<TokenPriceTier>) {
   tiers.value = tiers.value.map((tier, tierIndex) => tierIndex === index ? { ...tier, ...patch } : tier);
+}
+
+function enableUltraFast(enabled: boolean) {
+  tiers.value = tiers.value.map(({ ultra_fast, ...tier }) => {
+    if (!enabled) return tier;
+    const { up_to_input_tokens, ...rates } = tier;
+    return { ...tier, ultra_fast: ultra_fast ?? rates };
+  });
 }
 
 function addTier() {
@@ -53,6 +68,9 @@ function rangeLabel(index: number, tier: TokenPriceTier) {
 
 <template>
   <div class="tiered-pricing-editor">
+    <el-checkbox v-if="allowUltraFast" :model-value="Boolean(tiers[0]?.ultra_fast)" @update:model-value="enableUltraFast($event === true)">
+      配置 Ultra Fast 独立单价
+    </el-checkbox>
     <div v-for="(tier, index) in tiers" :key="index" class="tier-row">
       <div class="tier-heading">
         <div>
@@ -92,6 +110,13 @@ function rangeLabel(index: number, tier: TokenPriceTier) {
         <label>
           <span>缓存读 $/1M</span>
           <el-input-number :model-value="tier.cache_read_per_1m_usd" :min="0" :step="priceStep" step-strictly :controls="false" @update:model-value="(value?: number) => updateTier(index, { cache_read_per_1m_usd: value ?? 0 })" />
+        </label>
+      </div>
+      <div v-if="allowUltraFast && tier.ultra_fast" class="price-grid">
+        <label v-for="[field, label] in premiumFields" :key="field">
+          <span>Ultra Fast {{ label }} $/1M</span>
+          <el-input-number :model-value="tier.ultra_fast[field]" :min="0" :step="priceStep" :controls="false"
+            @update:model-value="(value?: number) => updateTier(index, { ultra_fast: { ...tier.ultra_fast!, [field]: value ?? 0 } })" />
         </label>
       </div>
     </div>

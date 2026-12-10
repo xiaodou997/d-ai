@@ -36,6 +36,18 @@ func TestExtractConversationIDSources(t *testing.T) {
 			want:    "sess-123",
 		},
 		{
+			name:    "Codex reconnect with hyphenated session header",
+			body:    `{"prompt_cache_key":"different-body-key"}`,
+			headers: map[string]string{"Session-Id": "sess-reconnected"},
+			want:    "sess-reconnected",
+		},
+		{
+			name:    "existing conversation header retains precedence",
+			body:    `{}`,
+			headers: map[string]string{"conversation_id": "original", "Session-Id": "alternate"},
+			want:    "original",
+		},
+		{
 			name: "codex prompt cache key",
 			body: `{"model":"gpt-5.6","prompt_cache_key":"pck-42","input":[{"role":"user","content":"hi"}]}`,
 			want: "pck-42",

@@ -18,6 +18,9 @@ type UpstreamStability struct {
 	ResourceID         string                   `json:"resource_id"`
 	Window             string                   `json:"window"`
 	CoverageStartedAt  int64                    `json:"coverage_started_at"`
+	LastAttemptAt      int64                    `json:"last_attempt_at,omitempty"`
+	LastAttemptOutcome string                   `json:"last_attempt_outcome,omitempty"`
+	LastSuccessAt      int64                    `json:"last_success_at,omitempty"`
 	Successes          int64                    `json:"successes"`
 	Failures           int64                    `json:"failures"`
 	Excluded           int64                    `json:"excluded"`

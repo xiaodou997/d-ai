@@ -6,7 +6,8 @@ import { Download, Plus, Refresh, Upload, VideoPlay } from '@element-plus/icons-
 import { Database, Search } from 'lucide-vue-next'
 
 import { aiAdminApi } from '@/api/aiAdmin'
-import type { AccountDTO, UpstreamAccountImportPreviewOutputBody, UpstreamAccountImportRequest, UpstreamAccountTransferAccountDTO, UpstreamAccountTestResult } from '@/api/types/ai'
+import { upstreamAPIFormatLabel } from './constants'
+import type { AccountDTO, UpstreamAccountImportPreviewOutputBody, UpstreamAccountImportRequest, UpstreamAccountTransferAccountDTO } from '@/api/types/ai'
 import { PortalPagePanel } from '@/platform'
 import { DsFilterBar, DsPagination, DsTable, DsTag, type DsTableColumn } from '@/shared/ui'
 import { formatMultiplier } from '@/platform/ai/utils'
@@ -17,7 +18,7 @@ import type { StabilityWindow } from '@/features/ai/upstream-stability/api'
 import UpstreamAccountStatusControl from './components/UpstreamAccountStatusControl.vue'
 import UpstreamAccountEditorDialog from './components/UpstreamAccountEditorDialog.vue'
 import UpstreamAccountTestDialog from './components/UpstreamAccountTestDialog.vue'
-import { accountEndpointHosts, availabilityLabels, availabilityTone, stabilityWindowLabels, successRateLabel, successRateTitle } from './presentation'
+import { accountEndpointHosts, availabilityLabels, availabilityTone, probeLabel, recentAttemptLabel, stabilityWindowLabels, successRateLabel, successRateTitle } from './presentation'
 
 const route = useRoute()
 const router = useRouter()
@@ -54,6 +55,7 @@ const columns: DsTableColumn[] = [
   { key: 'description', title: '描述', width: 220 },
   { key: 'config', title: '配置状态', width: 132 },
   { key: 'runtime', title: '运行状态', width: 128 },
+  { key: 'api_format', title: 'API 格式', width: 205 },
   { key: 'visibility', title: '租户可见性', width: 110 },
   { key: 'multiplier', title: '倍率', width: 96 },
   { key: 'actions', title: '操作', width: 190, align: 'right' }
@@ -133,7 +135,7 @@ const accountDialog = shallowRef(false)
 const testDialog = shallowRef(false)
 const testAccount = shallowRef<AccountDTO | null>(null)
 function openTest(account: AccountDTO) { testAccount.value = account; testDialog.value = true }
-async function accountTested(result: UpstreamAccountTestResult) { if (result.ok || [401, 403].includes(result.http_status)) await fetchAccounts() }
+async function accountTested() { await refreshWorkspace() }
 
 const exportDialog = shallowRef(false)
 const exportIncludeModelBindings = shallowRef(true)
@@ -213,7 +215,7 @@ onMounted(async () => {
 
 <template>
   <div class="page-container accounts-view">
-    <PortalPagePanel :icon="Database" :breadcrumbs="[{ label: '智能服务' }, { label: '网关配置' }, { label: '上游账号' }]" description="查找、比较和管理上游账号；进入详情可配置端点、模型及查看运行诊断。" fill>
+    <PortalPagePanel :icon="Database" :breadcrumbs="[{ label: '智能服务' }, { label: '网关配置' }, { label: '上游账号' }]" description="查找、比较和管理上游账号；每个账号对应一个端点，进入详情统一编辑连接、配置模型及查看运行诊断。" fill>
       <template #actions>
         <el-button :icon="Refresh" :loading="loading" @click="refreshWorkspace">刷新</el-button>
         <el-button :icon="Upload" @click="openImportDialog">导入</el-button>
@@ -234,7 +236,12 @@ onMounted(async () => {
           <template #cell-account="{ row }"><div class="account-cell"><div class="account-cell__title"><button type="button" @click="openDetail(row)">{{ row.name }}</button><DsTag v-if="!stability.error.value && stabilityById.get(row.id)?.success_rate != null" tone="neutral" :title="successRateTitle(stabilityById.get(row.id)!, stabilityWindow)">成功率 {{ successRateLabel(stabilityById.get(row.id)?.success_rate) }}</DsTag><span v-if="(stabilityById.get(row.id)?.samples || 0) > 0 && (stabilityById.get(row.id)?.samples || 0) < 20" class="sample-hint">样本较少</span></div><span class="account-cell__host" :title="accountEndpointHosts(row)">{{ accountEndpointHosts(row) || '尚未配置域名' }}</span></div></template>
           <template #cell-description="{ row }"><span class="description-cell" :title="row.description || undefined">{{ row.description || '—' }}</span></template>
           <template #cell-config="{ row }"><UpstreamAccountStatusControl :status="row.status" :invalid-reason="row.invalid_reason" :loading="updatingAccountStatusId === row.id" @change="changeAccountStatus(row, $event)" @verify="openTest(row)" /></template>
-          <template #cell-runtime="{ row }"><DsTag :tone="runtimeTone(row)">{{ runtimeLabel(row) }}</DsTag></template>
+          <template #cell-runtime="{ row }"><div class="account-cell">
+            <DsTag :tone="runtimeTone(row)">{{ runtimeLabel(row) }}</DsTag>
+            <span>实际调用 · {{ recentAttemptLabel(stabilityById.get(row.id)) }}</span>
+            <span>手动探测 · {{ probeLabel(row.endpoints?.[0]) }}</span>
+          </div></template>
+          <template #cell-api_format="{ row }">{{ upstreamAPIFormatLabel(row.endpoints?.[0]?.api_format) }}</template>
           <template #cell-visibility="{ row }"><DsTag :tone="row.tenant_access_mode === 'restricted' ? 'warning' : 'positive'">{{ row.tenant_access_mode === 'restricted' ? '专属' : '公开' }}</DsTag></template>
           <template #cell-multiplier="{ row }"><DsTag :tone="multiplierTone(row.tenant_multiplier)" class="multiplier-tag">{{ multiplierLabel(row.tenant_multiplier) }}</DsTag></template>
           <template #cell-actions="{ row }"><div class="row-actions"><el-button link type="primary" @click="openDetail(row)">查看详情</el-button><el-button link type="success" :icon="VideoPlay" @click="openTest(row)">测试连通</el-button></div></template>

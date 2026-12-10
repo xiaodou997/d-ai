@@ -238,3 +238,51 @@ func TestStreamUsageWithoutUsagePreservesPrevious(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheUsageSurvivesOpenAIBridges(t *testing.T) {
+	const claudeMessage = `{"id":"m","model":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":4,"cache_read_input_tokens":8,"cache_creation_input_tokens":6}}`
+	for _, tc := range []struct {
+		format   FormatID
+		protocol domain.UpstreamProtocol
+	}{
+		{FormatOpenAIChat, domain.ProtocolOpenAIChat},
+		{FormatOpenAIResponses, domain.ProtocolOpenAIResponses},
+	} {
+		t.Run(string(tc.format), func(t *testing.T) {
+			want := domain.TokenUsage{PromptTokens: 24, CompletionTokens: 4, CacheReadTokens: 8, CacheWriteTokens: 6}
+			body, err := ConvertResponse(FormatClaudeMessages, tc.format, []byte(claudeMessage))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ExtractSyncUsage(body, tc.protocol); got != want {
+				t.Fatalf("sync usage = %+v, want %+v", got, want)
+			}
+			back, err := ConvertResponse(tc.format, FormatClaudeMessages, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ExtractSyncUsage(back, domain.ProtocolAnthropicMessages); got != want {
+				t.Fatalf("round trip usage = %+v, want %+v", got, want)
+			}
+
+			provider, _ := NewStreamProvider(FormatClaudeMessages, "m")
+			emitter, _ := NewStreamEmitter(tc.format)
+			out := pumpStream(t, provider, emitter, []string{
+				`data: {"type":"message_start","message":{"id":"m","model":"m","usage":{"input_tokens":10,"cache_read_input_tokens":8,"cache_creation_input_tokens":1}}}`,
+				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4,"cache_read_input_tokens":null,"cache_creation_input_tokens":6}}`,
+				`data: {"type":"message_stop"}`,
+			})
+			events, _ := collectSSE(t, out)
+			var got domain.TokenUsage
+			var evidence domain.UsageEvidence
+			for _, event := range events {
+				payload := mustRaw(event)
+				got, _ = ExtractStreamUsage(got, payload, getStr(event, "type"), tc.protocol)
+				evidence = ObserveUsage(evidence, payload, getStr(event, "type"), tc.protocol)
+			}
+			if got != want || evidence.Tokens() != want {
+				t.Fatalf("stream usage = %+v, reported = %+v, want %+v", got, evidence.Tokens(), want)
+			}
+		})
+	}
+}

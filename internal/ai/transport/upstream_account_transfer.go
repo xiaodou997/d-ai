@@ -25,6 +25,8 @@ type upstreamAccountExportInput struct {
 }
 
 type upstreamAccountTransferBindingDTO struct {
+	CodexContextWindow          *int64 `json:"codex_context_window,omitempty" minimum:"0" maximum:"2147483647"`
+	CodexImageInput             string `json:"codex_image_input,omitempty" enum:"auto,text,text_image"`
 	ModelCode                   string `json:"model_code"`
 	CapabilityType              string `json:"capability_type"`
 	UpstreamModelName           string `json:"upstream_model_name"`
@@ -388,22 +390,24 @@ func importUpstreamAccounts(ctx context.Context, d UpstreamAccountManagementHTTP
 }
 
 func bindingRecordToTransferDTO(item domain.UpstreamModelBinding) upstreamAccountTransferBindingDTO {
-	imagePolicy := parseImageGenerationBindingPolicy(item.ConfigJSON)
+	binding := bindingRecordToDTO(item)
 	return upstreamAccountTransferBindingDTO{
+		CodexContextWindow: &binding.CodexContextWindow, CodexImageInput: binding.CodexImageInput,
 		ModelCode:                   item.ModelCode,
 		CapabilityType:              item.CapabilityType,
 		UpstreamModelName:           item.UpstreamModelName,
 		Status:                      item.Status,
-		ImageStreamMode:             imagePolicy.StreamMode,
-		ImageEditTransport:          imagePolicy.EditTransport,
-		ImageUpstreamResponseFormat: imagePolicy.UpstreamResponseFormat,
-		ImageMaxOutputCount:         imagePolicy.MaxOutputCount,
-		ImageEditMaxOutputCount:     imagePolicy.EditMaxOutputCount,
+		ImageStreamMode:             binding.ImageStreamMode,
+		ImageEditTransport:          binding.ImageEditTransport,
+		ImageUpstreamResponseFormat: binding.ImageUpstreamResponseFormat,
+		ImageMaxOutputCount:         binding.ImageMaxOutputCount,
+		ImageEditMaxOutputCount:     binding.ImageEditMaxOutputCount,
 	}
 }
 
 func transferBindingToWriteRequest(item upstreamAccountTransferBindingDTO) upstreamModelBindingWriteRequest {
 	return upstreamModelBindingWriteRequest{
+		CodexContextWindow: item.CodexContextWindow, CodexImageInput: item.CodexImageInput,
 		ModelCode:                   item.ModelCode,
 		CapabilityType:              item.CapabilityType,
 		UpstreamModelName:           item.UpstreamModelName,
@@ -441,7 +445,7 @@ func previewImportAccount(account upstreamAccountTransferAccountDTO, existingNam
 	}
 	if name == "" || strings.TrimSpace(account.APIKey) == "" || len(account.Endpoints) == 0 {
 		item.Action = "error"
-		item.Reason = "name, api_key and at least one endpoint are required"
+		item.Reason = "name, api_key and exactly one endpoint are required"
 		return item
 	}
 	if _, err := upstreamcontrol.NormalizeEndpointWrites(transferEndpointsToWrites(account.Endpoints)); err != nil {

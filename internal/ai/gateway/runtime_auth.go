@@ -113,7 +113,7 @@ func extractRuntimeAPIKey(headers http.Header) (string, error) {
 	return anthropicKey, nil
 }
 
-// resolveAPIKey checks cache first, falls back to DB, and writes back on miss.
+// resolveAPIKey reads and validates the database record before writing an optional snapshot.
 func (s *Gateway) resolveAPIKey(ctx context.Context, keyHash string) (dbgen.GetAPIKeyByHashRow, error) {
 	if s.queries == nil || s.postgres == nil {
 		return dbgen.GetAPIKeyByHashRow{}, errors.New("runtime API key database service is not configured")
@@ -161,9 +161,14 @@ type openAIError struct {
 	Message string `json:"message"`
 	Type    string `json:"type"`
 	Code    string `json:"code"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 func writeOpenAIError(w http.ResponseWriter, status int, message, errorType, code string) {
+	writeOpenAIErrorReason(w, status, message, errorType, code, "")
+}
+
+func writeOpenAIErrorReason(w http.ResponseWriter, status int, message, errorType, code, reason string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(openAIErrorResponse{
@@ -171,6 +176,7 @@ func writeOpenAIError(w http.ResponseWriter, status int, message, errorType, cod
 			Message: message,
 			Type:    errorType,
 			Code:    code,
+			Reason:  reason,
 		},
 	})
 }

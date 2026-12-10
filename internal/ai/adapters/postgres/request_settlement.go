@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/zap"
 	dbgen "xiaodou/dai/internal/ai/db/gen"
 	"xiaodou/dai/internal/billing/ledger"
@@ -29,29 +30,56 @@ func (s *RequestStore) Start(ctx context.Context) {
 		defer close(s.done)
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
-		recovery := time.NewTicker(time.Minute)
-		defer recovery.Stop()
-		maintenance := time.NewTicker(time.Hour)
-		defer maintenance.Stop()
-		for {
-			select {
-			case <-run.Done():
-				return
-			case <-tick.C:
-				if _, err := s.DrainSettlements(run, 100); err != nil && run.Err() == nil {
-					s.logger.Error("settlement worker", zap.Error(err))
-				}
-			case <-recovery.C:
-				if err := s.RecoverRequests(run); err != nil {
-					s.logger.Error("recover request leases", zap.Error(err))
-				}
-			case <-maintenance.C:
-				if err := s.MaintainRecords(run); err != nil {
-					s.logger.Error("record maintenance", zap.Error(err))
-				}
-			}
-		}
+		s.consumeSettlements(run, tick.C)
 	}()
+}
+
+// Wakes coalesce. The poll also discovers commits from other processes and
+// recovers work if a process stopped between committing and sending the wake.
+func (s *RequestStore) wakeSettlements() {
+	select {
+	case s.settlementWake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *RequestStore) consumeSettlements(ctx context.Context, poll <-chan time.Time) {
+	recovery := time.NewTicker(time.Minute)
+	defer recovery.Stop()
+	maintenance := time.NewTicker(time.Hour)
+	defer maintenance.Stop()
+	const batchSize = 100
+	wake := s.settlementWake
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-poll:
+			wake = s.settlementWake
+		case <-wake:
+		case <-recovery.C:
+			if err := s.RecoverRequests(ctx); err != nil && ctx.Err() == nil {
+				s.logger.Error("recover request leases", zap.Error(err))
+			}
+			continue
+		case <-maintenance.C:
+			if err := s.MaintainRecords(ctx); err != nil && ctx.Err() == nil {
+				s.logger.Error("record maintenance", zap.Error(err))
+			}
+			continue
+		}
+		n, err := s.DrainSettlements(ctx, batchSize)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			s.logger.Error("settlement worker", zap.Error(err))
+			// A broken financial pool must not get one retry per incoming request.
+			wake = nil
+		} else if n == batchSize {
+			s.wakeSettlements()
+		}
+	}
 }
 func (s *RequestStore) Stop(ctx context.Context) error {
 	s.mu.Lock()
@@ -144,6 +172,35 @@ func lockSettlementAccounts(ctx context.Context, tx pgx.Tx, w settlementWork) er
 	return nil
 }
 
+// Settlement IDs were stored as text. Only the exact lowercase, hyphenated
+// UUID previously matched id::text, even when PostgreSQL accepts other inputs.
+func settlementUUID(raw string) (pgtype.UUID, error) {
+	var id pgtype.UUID
+	if err := id.Scan(raw); err != nil || id.String() != raw {
+		return pgtype.UUID{}, pgx.ErrNoRows
+	}
+	return id, nil
+}
+
+// delta is a nonnegative sealed charge or its negation on refund. The guard
+// prevents reversing usage which is no longer present. The journal trigger
+// records OLD and NEW in the same transaction.
+func adjustKeyUsage(ctx context.Context, tx pgx.Tx, key string, delta int64) error {
+	id, err := settlementUUID(key)
+	if err != nil {
+		return err
+	}
+	// Keep the debit and reversal predicates independent: only a refund
+	// requires enough previously used quota to reverse.
+	query := `UPDATE ai_api_keys SET quota_used=quota_used+$2,updated_at=now() WHERE id=$1 RETURNING quota_used`
+	if delta < 0 {
+		query = `UPDATE ai_api_keys SET quota_used=quota_used-$2,updated_at=now() WHERE id=$1 AND quota_used>=$2 RETURNING quota_used`
+		delta = -delta
+	}
+	var used int64
+	return tx.QueryRow(ctx, query, id, delta).Scan(&used)
+}
+
 func (s *RequestStore) postSettlement(ctx context.Context, tx pgx.Tx, w settlementWork) error {
 	if err := lockSettlementAccounts(ctx, tx, w); err != nil {
 		return err
@@ -163,26 +220,24 @@ func (s *RequestStore) postSettlement(ctx context.Context, tx pgx.Tx, w settleme
 		}
 	}
 	if w.keyDue > 0 {
-		var before, after int64
-		err := tx.QueryRow(ctx, `UPDATE ai_api_keys SET quota_used=quota_used+$2,updated_at=now() WHERE id::text=$1 RETURNING quota_used-$2,quota_used`, w.key, w.keyDue).Scan(&before, &after)
-		if err != nil {
+		if err := adjustKeyUsage(ctx, tx, w.key, w.keyDue); err != nil {
 			return err
 		}
 	}
 	if w.subDue > 0 {
-		var before [3]int64
-		if err := tx.QueryRow(ctx, `SELECT total_used_micro,win5h_used_micro,win7d_used_micro FROM ai_sub_subscriptions WHERE id::text=$1 FOR UPDATE`, w.sub).Scan(&before[0], &before[1], &before[2]); err != nil {
+		id, err := settlementUUID(w.sub)
+		if err != nil {
 			return err
 		}
-		if _, err := dbgen.New(tx).DebitSubscription(ctx, dbgen.DebitSubscriptionParams{ID: mustParseUUID(w.sub), Win5hUsedMicro: w.subDue}); err != nil {
+		// UPDATE takes the row lock and returns the windows actually debited,
+		// including any rollover. Freeze them in the same posting transaction.
+		d, err := dbgen.New(tx).DebitSubscription(ctx, dbgen.DebitSubscriptionParams{ID: id, Win5hUsedMicro: w.subDue})
+		if err != nil {
 			return err
 		}
-		var after [3]int64
-		var windows []byte
-		if err := tx.QueryRow(ctx, `SELECT total_used_micro,win5h_used_micro,win7d_used_micro,jsonb_build_object('win5h_start',win5h_start,'win7d_start',win7d_start,'win5h_debit',CASE WHEN window_5h_limit_micro IS NULL THEN 0 ELSE $2::bigint END,'win7d_debit',CASE WHEN window_7d_limit_micro IS NULL THEN 0 ELSE $2::bigint END) FROM ai_sub_subscriptions WHERE id::text=$1`, w.sub, w.subDue).Scan(&after[0], &after[1], &after[2], &windows); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE bill_settlements SET subscription_windows=$3 WHERE created_at=$1 AND request_id=$2`, w.at, w.id, windows); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE bill_settlements SET subscription_windows=jsonb_build_object(
+ 'win5h_start',$3::timestamptz,'win7d_start',$4::timestamptz,'win5h_debit',$5::bigint,'win7d_debit',$6::bigint)
+ WHERE created_at=$1 AND request_id=$2`, w.at, w.id, d.Win5hStart, d.Win7dStart, d.Win5hDebit, d.Win7dDebit); err != nil {
 			return err
 		}
 	}
@@ -211,7 +266,12 @@ func (s *RequestStore) Refund(ctx context.Context, id, reason, operator string) 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	w, err := scanSettlement(tx.QueryRow(ctx, `SELECT `+settlementWorkColumns+` FROM bill_settlements WHERE request_id=$1 FOR UPDATE`, id))
+	const lookup = `SELECT ` + settlementWorkColumns + ` FROM bill_settlements WHERE request_id=$1`
+	w, err := scanSettlement(tx.QueryRow(ctx, lookup+` AND created_at=(SELECT registered_at FROM ai_request_keys WHERE request_id=$1) FOR UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Historical settlements can outlive or lack a matching registration.
+		w, err = scanSettlement(tx.QueryRow(ctx, lookup+` FOR UPDATE`, id))
+	}
 	if err != nil {
 		return err
 	}
@@ -242,27 +302,28 @@ func (s *RequestStore) Refund(ctx context.Context, id, reason, operator string) 
 		}
 	}
 	if w.keyDue > 0 {
-		var before, after int64
-		err = tx.QueryRow(ctx, `UPDATE ai_api_keys SET quota_used=quota_used-$2,updated_at=now() WHERE id::text=$1 AND quota_used>=$2 RETURNING quota_used,quota_used`, w.key, w.keyDue).Scan(&before, &after)
-		if err != nil {
+		if err := adjustKeyUsage(ctx, tx, w.key, -w.keyDue); err != nil {
 			return err
 		}
 	}
 	if w.subDue > 0 {
-		var before, after [3]int64
-		if err = tx.QueryRow(ctx, `SELECT total_used_micro,win5h_used_micro,win7d_used_micro FROM ai_sub_subscriptions WHERE id::text=$1 FOR UPDATE`, w.sub).Scan(&before[0], &before[1], &before[2]); err != nil {
+		subID, err := settlementUUID(w.sub)
+		if err != nil {
 			return err
 		}
 		var windows map[string]json.RawMessage
 		if err = json.Unmarshal(w.windows, &windows); err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `UPDATE ai_sub_subscriptions SET total_used_micro=total_used_micro-$2,
+		tag, err := tx.Exec(ctx, `UPDATE ai_sub_subscriptions SET total_used_micro=total_used_micro-$2,
    win5h_used_micro=CASE WHEN win5h_start=($3::jsonb->>'win5h_start')::timestamptz AND now()<win5h_start+interval '5 hours' THEN GREATEST(0,win5h_used_micro-COALESCE(($3::jsonb->>'win5h_debit')::bigint,0)) ELSE win5h_used_micro END,
    win7d_used_micro=CASE WHEN win7d_start=($3::jsonb->>'win7d_start')::timestamptz AND now()<win7d_start+interval '7 days' THEN GREATEST(0,win7d_used_micro-COALESCE(($3::jsonb->>'win7d_debit')::bigint,0)) ELSE win7d_used_micro END,updated_at=now()
-   WHERE id::text=$1 AND total_used_micro>=$2 RETURNING total_used_micro,win5h_used_micro,win7d_used_micro`, w.sub, w.subDue, w.windows).Scan(&after[0], &after[1], &after[2])
+   WHERE id=$1 AND total_used_micro>=$2`, subID, w.subDue, w.windows)
 		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return pgx.ErrNoRows
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE bill_settlements SET state='refunded',refunded_at=now(),refund_reason=$3,refund_operator=$4 WHERE created_at=$1 AND request_id=$2`, w.at, id, reason, operator); err != nil {

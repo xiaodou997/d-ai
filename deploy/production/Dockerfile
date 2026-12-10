@@ -2,7 +2,9 @@ FROM debian:bookworm-slim
 
 WORKDIR /app
 
+# Apply security updates to packages already present in the slim base image.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates tzdata wget libpcre2-8-0 \
     && rm -rf /var/lib/apt/lists/* \
     && addgroup --system --gid 10001 dai \

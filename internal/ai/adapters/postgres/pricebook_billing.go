@@ -24,13 +24,17 @@ import (
 // multiplier. User retail uses the tenant group's book and effective user
 // multiplier. These multipliers are never multiplied together.
 type PriceBookBiller struct {
-	svc  *billingcontrol.Service
-	q    *dbgen.Queries
+	pricingReads
 	pool *translatingPool
 }
 
 func NewPriceBookBiller(svc *billingcontrol.Service, q *dbgen.Queries, pool *pgxpool.Pool) *PriceBookBiller {
-	return &PriceBookBiller{svc: svc, q: q, pool: newTranslatingPool(pool)}
+	return &PriceBookBiller{pool: newTranslatingPool(pool), pricingReads: pricingReads{
+		price: func(ctx context.Context, k priceLookup) (domain.PriceBookEntry, error) {
+			return svc.GetEntry(ctx, k.book, k.model, k.capability)
+		},
+		group: q.GetUserGroup,
+	}}
 }
 
 var _ serving.BillingSnapshotResolver = (*PriceBookBiller)(nil)
@@ -81,7 +85,7 @@ func (b *PriceBookBiller) EnsureSellable(ctx context.Context, tenantID, modelCod
 
 // PrepareBilling resolves price books and all multiplier overrides for one
 // candidate before upstream execution.
-func (b *PriceBookBiller) PrepareBilling(ctx context.Context, req *serving.Request, cand *domain.RouteCandidate) (domain.BillingSnapshot, error) {
+func (b pricingReads) PrepareBilling(ctx context.Context, req *serving.Request, cand *domain.RouteCandidate) (domain.BillingSnapshot, error) {
 	subject := req.RuntimeSubject()
 	if subject == nil || subject.TenantID == "" || cand == nil {
 		return domain.BillingSnapshot{}, errors.New("billing subject and candidate are required")
@@ -89,14 +93,14 @@ func (b *PriceBookBiller) PrepareBilling(ctx context.Context, req *serving.Reque
 	if cand.RetailPriceBookID == "" || cand.AccountPriceBookID == "" || cand.ModelCode == "" {
 		return domain.BillingSnapshot{}, domain.ErrNotFound
 	}
-	retailEntry, err := b.svc.GetEntry(ctx, cand.RetailPriceBookID, cand.ModelCode, string(cand.CapabilityType))
+	retailEntry, err := b.price(ctx, priceLookup{cand.RetailPriceBookID, cand.ModelCode, string(cand.CapabilityType)})
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.BillingSnapshot{}, domain.ErrNotFound
 		}
 		return domain.BillingSnapshot{}, fmt.Errorf("load retail price entry: %w", err)
 	}
-	accountEntry, err := b.svc.GetEntry(ctx, cand.AccountPriceBookID, cand.ModelCode, string(cand.CapabilityType))
+	accountEntry, err := b.price(ctx, priceLookup{cand.AccountPriceBookID, cand.ModelCode, string(cand.CapabilityType)})
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.BillingSnapshot{}, domain.ErrNotFound
@@ -110,6 +114,20 @@ func (b *PriceBookBiller) PrepareBilling(ctx context.Context, req *serving.Reque
 		return domain.BillingSnapshot{}, fmt.Errorf("invalid account price entry: %w", err)
 	}
 
+	if req.ServiceTier == domain.ServiceTierUltraFast {
+		if !cand.IsPoolRoute() || cand.FixedProviderType != domain.FixedProviderCodex || cand.Protocol != domain.ProtocolOpenAIResponses || cand.CapabilityType != domain.CapabilityChat {
+			return domain.BillingSnapshot{}, domain.ErrNotFound
+		}
+		var ok bool
+		retailEntry.TokenPriceTiers, ok = corebilling.UltraFastTiers(retailEntry.TokenPriceTiers)
+		if !ok {
+			return domain.BillingSnapshot{}, domain.ErrNotFound
+		}
+		accountEntry.TokenPriceTiers, ok = corebilling.UltraFastTiers(accountEntry.TokenPriceTiers)
+		if !ok {
+			return domain.BillingSnapshot{}, domain.ErrNotFound
+		}
+	}
 	groupName := cand.GroupName
 	if groupName == "" {
 		groupName = cand.GroupID
@@ -126,7 +144,7 @@ func (b *PriceBookBiller) PrepareBilling(ctx context.Context, req *serving.Reque
 	if runtimeSubjectOwnerType(subject) == domain.OwnerUser {
 		userMultiplier := cand.GroupDefaultUserMultiplier
 		if cand.GroupID != "" && subject.UserID != "" {
-			userGroup, err := b.q.GetUserGroup(ctx, dbgen.GetUserGroupParams{
+			userGroup, err := b.group(ctx, dbgen.GetUserGroupParams{
 				TenantID: subject.TenantID,
 				UserID:   subject.UserID,
 				GroupID:  mustParseUUID(cand.GroupID),
@@ -161,6 +179,9 @@ func (b *PriceBookBiller) Calculate(_ context.Context, req *serving.Request) (do
 	snapshot, ok := req.BillingSnapshots[req.Candidate.Key()]
 	if !ok {
 		return domain.BillingResult{}, errors.New("billing snapshot is missing for winning route")
+	}
+	if req.ServiceTier == domain.ServiceTierUltraFast && snapshot.ServiceTier != req.ServiceTier {
+		return domain.BillingResult{}, errors.New("Ultra Fast billing snapshot is missing")
 	}
 	usage := settlementUsage(req)
 	units, unitType := billableUnitsForCapability(usage, req.CapabilityType)

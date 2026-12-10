@@ -433,12 +433,22 @@ UPDATE ai_sub_subscriptions SET
   total_used_micro = total_used_micro + $2,
   updated_at = now()
 WHERE id = $1
-RETURNING total_used_micro
+RETURNING total_used_micro, win5h_start, win7d_start,
+  (CASE WHEN window_5h_limit_micro IS NULL THEN 0 ELSE $2 END)::bigint AS win5h_debit,
+  (CASE WHEN window_7d_limit_micro IS NULL THEN 0 ELSE $2 END)::bigint AS win7d_debit
 `
 
 type DebitSubscriptionParams struct {
 	ID             pgtype.UUID `json:"id"`
 	Win5hUsedMicro int64       `json:"win5h_used_micro"`
+}
+
+type DebitSubscriptionRow struct {
+	TotalUsedMicro int64              `json:"total_used_micro"`
+	Win5hStart     pgtype.Timestamptz `json:"win5h_start"`
+	Win7dStart     pgtype.Timestamptz `json:"win7d_start"`
+	Win5hDebit     int64              `json:"win5h_debit"`
+	Win7dDebit     int64              `json:"win7d_debit"`
 }
 
 // AI 订阅制套餐查询（docs/ai-subscription-design.md）
@@ -448,11 +458,17 @@ type DebitSubscriptionParams struct {
 // 所有 CASE 引用的都是更新前旧值（Postgres 语义），窗口翻转与累加原子完成。
 // 该查询只用于已经在上游调用前提交为 subscription 的请求，因此完成时即使
 // 套餐到期/停用/并发耗尽也必须继续记入原套餐。$1=订阅 id，$2=本次加权消耗。
-func (q *Queries) DebitSubscription(ctx context.Context, arg DebitSubscriptionParams) (int64, error) {
+func (q *Queries) DebitSubscription(ctx context.Context, arg DebitSubscriptionParams) (DebitSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, debitSubscription, arg.ID, arg.Win5hUsedMicro)
-	var total_used_micro int64
-	err := row.Scan(&total_used_micro)
-	return total_used_micro, err
+	var i DebitSubscriptionRow
+	err := row.Scan(
+		&i.TotalUsedMicro,
+		&i.Win5hStart,
+		&i.Win7dStart,
+		&i.Win5hDebit,
+		&i.Win7dDebit,
+	)
+	return i, err
 }
 
 const deletePlanGroups = `-- name: DeletePlanGroups :exec

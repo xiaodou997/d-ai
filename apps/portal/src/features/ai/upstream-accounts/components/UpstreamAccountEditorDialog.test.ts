@@ -45,16 +45,69 @@ describe('UpstreamAccountEditorDialog', () => {
     }))
   })
 
-  it('edits account metadata without overwriting endpoints or managed status', async () => {
+  it('edits the node URL and API key in one save while retaining endpoint identity and managed status', async () => {
     const existing = { id: 'existing', name: 'Existing', description: 'Before', tenant_display_name: 'Existing', tenant_access_mode: 'public', tenant_multiplier: 1, status: 'invalid', endpoints: [{ id: 'ep', api_format: 'openai_responses', base_url: 'https://example.com', status: 'active' }] }
     const wrapper = mount(UpstreamAccountEditorDialog, { props: { modelValue: false, account: existing as any, priceBooks: [] }, global })
     await wrapper.setProps({ modelValue: true })
     await wrapper.get('input[placeholder="给租户展示的一句话说明（可选）"]').setValue('After')
+    await wrapper.get('input[placeholder="https://api.example.com"]').setValue('https://new.example.com')
+    await wrapper.get('input[placeholder="留空不改；密文存储"]').setValue('new-secret')
     await wrapper.findAll('button').find(button => button.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(api.updateUpstreamAccount).toHaveBeenCalledWith('existing', expect.objectContaining({ description: 'After' }))
     const body = api.updateUpstreamAccount.mock.calls[0]![1]
-    expect(body).not.toHaveProperty('endpoints')
+    expect(body).toMatchObject({
+      api_key: 'new-secret',
+      endpoints: [{ id: 'ep', api_format: 'openai_responses', base_url: 'https://new.example.com' }]
+    })
     expect(body).not.toHaveProperty('status')
+    expect(existing.endpoints[0]!.base_url).toBe('https://example.com')
+  })
+
+  it('preserves masked headers and omits a blank API key', async () => {
+    const existing = { id: 'existing', name: 'Existing', status: 'disabled', endpoints: [{ id: 'ep', api_format: 'openai_responses', base_url: 'https://example.com', extra_headers: { Authorization: '***REDACTED***' }, status: 'active' }] }
+    const wrapper = mount(UpstreamAccountEditorDialog, { props: { modelValue: true, account: existing as any }, global })
+    await wrapper.findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    await flushPromises()
+    const body = api.updateUpstreamAccount.mock.calls[0]![1]
+    expect(body).not.toHaveProperty('api_key')
+    expect(body.endpoints[0]).toMatchObject({ id: 'ep', extra_headers: { Authorization: '***REDACTED***' } })
+  })
+
+  it('offers exactly one connection without add or remove actions', async () => {
+    const existing = { id: 'existing', name: 'Existing', status: 'disabled', endpoints: [{ id: 'ep', api_format: 'openai_responses', base_url: 'https://example.com', status: 'active' }] }
+    const wrapper = mount(UpstreamAccountEditorDialog, { props: { modelValue: true, account: existing as any }, global })
+    expect(wrapper.findAll('input[placeholder="https://api.example.com"]')).toHaveLength(1)
+    expect(wrapper.findAll('button').map(button => button.text())).not.toEqual(expect.arrayContaining(['添加格式', '移除']))
+    await wrapper.get('input[placeholder="https://api.example.com"]').setValue('https://new.example.com')
+    expect(api.updateUpstreamAccount).not.toHaveBeenCalled()
+    expect(existing.endpoints).toHaveLength(1)
+    await wrapper.findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    await flushPromises()
+    const body = api.updateUpstreamAccount.mock.calls[0]![1]
+    expect(body.endpoints).toEqual([expect.objectContaining({ id: 'ep', api_format: 'openai_responses', base_url: 'https://new.example.com' })])
+  })
+
+  it('does not silently drop connections from an unexpected legacy account', async () => {
+    const existing = { id: 'existing', name: 'Legacy', status: 'disabled', endpoints: [
+      { id: 'ep-1', api_format: 'openai_responses', base_url: 'https://responses.example', status: 'active' },
+      { id: 'ep-2', api_format: 'openai_chat', base_url: 'https://chat.example', status: 'active' }
+    ] }
+    const wrapper = mount(UpstreamAccountEditorDialog, { props: { modelValue: true, account: existing as any }, global })
+    await wrapper.findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    expect(api.updateUpstreamAccount).not.toHaveBeenCalled()
+    expect(existing.endpoints).toHaveLength(2)
+  })
+
+  it('keeps the dialog and edits available when the combined request fails', async () => {
+    api.updateUpstreamAccount.mockRejectedValueOnce(new Error('保存失败'))
+    const existing = { id: 'existing', name: 'Existing', status: 'disabled', endpoints: [{ id: 'ep', api_format: 'openai_responses', base_url: 'https://example.com', status: 'active' }] }
+    const wrapper = mount(UpstreamAccountEditorDialog, { props: { modelValue: true, account: existing as any }, global })
+    await wrapper.get('input[placeholder="https://api.example.com"]').setValue('https://retry.example.com')
+    await wrapper.findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect((wrapper.get('input[placeholder="https://api.example.com"]').element as HTMLInputElement).value).toBe('https://retry.example.com')
   })
 })

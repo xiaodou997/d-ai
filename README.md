@@ -66,7 +66,7 @@ D-AI 在一个进程中提供身份、权限、计费和 AI 能力，Portal 按 
 
 ## 本地开发
 
-需要 Go、Bun 和 Docker Compose。D-AI 后端监听 `http://localhost:19641`；本地 PostgreSQL/Redis 分别映射到 `15432/16379`，避免与其他项目的默认端口冲突。
+需要 Go、Bun、Node.js 和 Docker Compose。Go 工具链版本记录在 `go.mod`，Bun 版本记录在 `package.json` 的 `packageManager`，Node.js 版本记录在 `.node-version`。D-AI 后端监听 `http://localhost:19641`。本地 PostgreSQL 和 Redis 分别使用 `15432` 和 `16379` 端口。
 
 ```bash
 # 首次准备

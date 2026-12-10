@@ -54,14 +54,28 @@ func ExtractStreamUsage(prev domain.TokenUsage, data []byte, eventType string, p
 // OpenAI Chat Completions (and OpenAI-compatible openai_chat upstreams)
 // ============================================================================
 
+type openaiInputTokenDetails struct {
+	CachedTokens         int  `json:"cached_tokens"`
+	CacheWriteTokens     *int `json:"cache_write_tokens"`
+	CacheCreationTokens  *int `json:"cache_creation_tokens"`
+	CachedCreationTokens *int `json:"cached_creation_tokens"`
+}
+
+func (d *openaiInputTokenDetails) cacheWriteTotal() int {
+	for _, value := range []*int{d.CacheWriteTokens, d.CacheCreationTokens, d.CachedCreationTokens} {
+		if value != nil {
+			return *value
+		}
+	}
+	return 0
+}
+
 type openaiChatUsage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
 	// Newer OpenAI fields — surfaced for prompt caching / reasoning billing.
-	PromptTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
-	} `json:"prompt_tokens_details,omitempty"`
+	PromptTokensDetails     *openaiInputTokenDetails `json:"prompt_tokens_details,omitempty"`
 	CompletionTokensDetails *struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details,omitempty"`
@@ -74,6 +88,7 @@ func (u openaiChatUsage) toDomain() domain.TokenUsage {
 	}
 	if u.PromptTokensDetails != nil {
 		out.CacheReadTokens = u.PromptTokensDetails.CachedTokens
+		out.CacheWriteTokens = u.PromptTokensDetails.cacheWriteTotal()
 	}
 	if u.CompletionTokensDetails != nil {
 		out.ReasoningTokens = u.CompletionTokensDetails.ReasoningTokens
@@ -109,12 +124,10 @@ func mergeOpenAIChatStreamUsage(prev domain.TokenUsage, data []byte) (domain.Tok
 // ============================================================================
 
 type openaiResponsesUsage struct {
-	InputTokens        int `json:"input_tokens"`
-	OutputTokens       int `json:"output_tokens"`
-	TotalTokens        int `json:"total_tokens"`
-	InputTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
-	} `json:"input_tokens_details,omitempty"`
+	InputTokens         int                      `json:"input_tokens"`
+	OutputTokens        int                      `json:"output_tokens"`
+	TotalTokens         int                      `json:"total_tokens"`
+	InputTokensDetails  *openaiInputTokenDetails `json:"input_tokens_details,omitempty"`
 	OutputTokensDetails *struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
 	} `json:"output_tokens_details,omitempty"`
@@ -127,6 +140,7 @@ func (u openaiResponsesUsage) toDomain() domain.TokenUsage {
 	}
 	if u.InputTokensDetails != nil {
 		out.CacheReadTokens = u.InputTokensDetails.CachedTokens
+		out.CacheWriteTokens = u.InputTokensDetails.cacheWriteTotal()
 	}
 	if u.OutputTokensDetails != nil {
 		out.ReasoningTokens = u.OutputTokensDetails.ReasoningTokens

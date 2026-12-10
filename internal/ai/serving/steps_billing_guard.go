@@ -33,6 +33,12 @@ func (s *BillingGuardStep) Execute(ctx context.Context, req *Request) error {
 	if len(req.Candidates) == 0 {
 		return apiError(http.StatusServiceUnavailable, "billing_snapshot_failed", "no route candidates available for pricing")
 	}
+	resolver := s.Resolver
+	if factory, ok := resolver.(interface {
+		ForRequest() BillingSnapshotResolver
+	}); ok && len(req.Candidates) > 1 {
+		resolver = factory.ForRequest()
+	}
 	req.BillingSnapshots = make(map[string]domain.BillingSnapshot, len(req.Candidates))
 	billableCandidates := make([]*domain.RouteCandidate, 0, len(req.Candidates))
 	sawCandidate := false
@@ -41,7 +47,7 @@ func (s *BillingGuardStep) Execute(ctx context.Context, req *Request) error {
 			continue
 		}
 		sawCandidate = true
-		snapshot, err := s.Resolver.PrepareBilling(ctx, req, candidate)
+		snapshot, err := resolver.PrepareBilling(ctx, req, candidate)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				continue
@@ -50,6 +56,9 @@ func (s *BillingGuardStep) Execute(ctx context.Context, req *Request) error {
 		}
 		req.BillingSnapshots[candidate.Key()] = snapshot
 		billableCandidates = append(billableCandidates, candidate)
+	}
+	if len(billableCandidates) == 0 && sawCandidate && req.ServiceTier == domain.ServiceTierUltraFast {
+		return apiError(http.StatusPaymentRequired, "ultrafast_price_missing", "A Codex route with explicit Ultra Fast retail and upstream prices is required")
 	}
 	if len(billableCandidates) == 0 && sawCandidate {
 		return apiError(http.StatusPaymentRequired, "no_price_configured",

@@ -82,6 +82,8 @@ SET search_path TO :"schema_name";
 
 -- Runtime remains able to serve read paths and write ordinary control/runtime
 -- facts. The ledger/workflow tables below are removed from its DML surface.
+-- Includes schema 48–55 assistants, consent, runs, assets, projects, private diagnostics and presentations.
+-- Reapply after migration; billing receives no additional workspace content access.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA :"schema_name" TO :"runtime_role";
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA :"schema_name" TO :"runtime_role";
 

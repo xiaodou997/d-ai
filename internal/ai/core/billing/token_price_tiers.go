@@ -9,11 +9,37 @@ import (
 // TokenPriceTier prices an entire token request after selecting a tier from
 // its total input context. A nil upper bound is the required terminal tier.
 type TokenPriceTier struct {
-	UpToInputTokens    *int    `json:"up_to_input_tokens"`
+	UltraFast          *TokenRates `json:"ultra_fast,omitempty"`
+	UpToInputTokens    *int        `json:"up_to_input_tokens"`
+	InputPerToken      float64     `json:"input_per_token"`
+	OutputPerToken     float64     `json:"output_per_token"`
+	CacheWritePerToken float64     `json:"cache_write_per_token"`
+	CacheReadPerToken  float64     `json:"cache_read_per_token"`
+}
+
+// TokenRates are independent USD/token prices at a particular context length.
+type TokenRates struct {
 	InputPerToken      float64 `json:"input_per_token"`
 	OutputPerToken     float64 `json:"output_per_token"`
 	CacheWritePerToken float64 `json:"cache_write_per_token"`
 	CacheReadPerToken  float64 `json:"cache_read_per_token"`
+}
+
+// UltraFastTiers freezes the explicit premium rates into the same structure
+// used for ordinary settlement. Never substitute standard prices.
+func UltraFastTiers(tiers []TokenPriceTier) ([]TokenPriceTier, bool) {
+	if len(tiers) == 0 {
+		return nil, false
+	}
+	out := make([]TokenPriceTier, len(tiers))
+	for i, tier := range tiers {
+		r := tier.UltraFast
+		if r == nil {
+			return nil, false
+		}
+		out[i] = TokenPriceTier{UpToInputTokens: tier.UpToInputTokens, InputPerToken: r.InputPerToken, OutputPerToken: r.OutputPerToken, CacheReadPerToken: r.CacheReadPerToken, CacheWritePerToken: r.CacheWritePerToken}
+	}
+	return out, ValidateTokenPriceTiers(out) == nil
 }
 
 // IsTokenPricedCapability identifies capabilities that require token tiers.
@@ -33,6 +59,15 @@ func ValidateTokenPriceTiers(tiers []TokenPriceTier) error {
 	}
 	previousLimit := 0
 	for index, tier := range tiers {
+		if (tier.UltraFast == nil) != (tiers[0].UltraFast == nil) {
+			return errors.New("Ultra Fast prices must cover every context tier")
+		}
+		if r := tier.UltraFast; r != nil {
+			premium := TokenPriceTier{InputPerToken: r.InputPerToken, OutputPerToken: r.OutputPerToken, CacheReadPerToken: r.CacheReadPerToken, CacheWritePerToken: r.CacheWritePerToken}
+			if err := validateTierPrices(index, premium); err != nil {
+				return fmt.Errorf("Ultra Fast: %w", err)
+			}
+		}
 		if err := validateTierPrices(index, tier); err != nil {
 			return err
 		}

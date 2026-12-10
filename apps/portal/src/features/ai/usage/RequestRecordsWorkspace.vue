@@ -16,7 +16,8 @@ const auth = useAuthStore(), route = useRoute(), router = useRouter();
 const role = computed(() => recordRole(auth.userInfo?.userType));
 const container = ref<HTMLElement | null>(null);
 const stateKey = `usage-records:v2:${auth.userInfo?.sub}:${auth.userInfo?.tenantId}:${role.value}:${route.path}:${props.userId || ""}`;
-const { filters, range, customRange, tab, pageSize, rows, busy, failure, metrics, applied, history, nextCursor, search, changeRange, changeCustomRange, refresh, reset, changeTab, changePageSize, next, previous, save } = useRecordList(role, stateKey, props.userId, container);
+const upstreamAccountID = typeof route.query.upstream_account_id === "string" ? route.query.upstream_account_id : undefined;
+const { filters, range, customRange, tab, pageSize, rows, busy, failure, metrics, applied, history, nextCursor, search, changeRange, changeCustomRange, refresh, reset, changeTab, changePageSize, next, previous, save } = useRecordList(role, stateKey, props.userId, container, upstreamAccountID);
 const tabs = [{ key: "requests", label: "请求记录" }, { key: "errors", label: "错误请求" }];
 function show(row: RequestRecord) {
   save();

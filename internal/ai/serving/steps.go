@@ -456,6 +456,7 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
+	Reason  domain.RequestFailureReason
 	cause   error
 }
 

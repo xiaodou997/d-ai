@@ -23,6 +23,7 @@ import (
 	"xiaodou/dai/internal/ai/asynctask"
 	"xiaodou/dai/internal/ai/billingcontrol"
 	"xiaodou/dai/internal/ai/clientcatalog"
+	"xiaodou/dai/internal/ai/clientquota"
 	"xiaodou/dai/internal/ai/clientruntime"
 	"xiaodou/dai/internal/ai/commercial"
 	"xiaodou/dai/internal/ai/console"
@@ -71,6 +72,7 @@ type aiModules struct {
 	priceBookSvc       *billingcontrol.Service
 	clientRuntime      *clientruntime.Runtime
 	clientCatalog      *clientcatalog.Service
+	clientQuota        *clientquota.Service
 	runtimeBinder      *coreruntime.CachedBindingResolver
 	subscriptionSvc    *subscription.Service
 	riskControlWorker  *riskcontrol.Worker
@@ -137,7 +139,10 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	modelCatalog := aiadapters.NewModelCatalogReader(pool)
 	upstreamAccessSvc := upstreamaccess.New(aiadapters.NewUpstreamAccessRepo(pool))
 
-	apiKeyCache := apikey.NewCache(redisClient)
+	var apiKeyCache *apikey.Cache
+	if !cfg.Runtime.DisableAPIKeySnapshot {
+		apiKeyCache = apikey.NewCache(redisClient)
+	}
 	apiKeySvc := identitycontrol.New(
 		aiadapters.NewAPIKeyRepo(q),
 		apiKeyCacheForSvc(apiKeyCache),
@@ -219,7 +224,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	upstreamConcurrencyLimiter := redisadapter.NewUpstreamConcurrencyLimiter(redisClient)
 
 	routeStats := redisadapter.NewRedisRouteStats(redisClient)
-	stickyStore := routing.StickyStore(redisadapter.NewRedisSticky(redisClient))
+	stickyStore := redisadapter.NewRedisSticky(redisClient)
 	scorer := &serving.MultiDimScorer{
 		Stats: routeStats,
 	}
@@ -236,7 +241,10 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	runtimeRouteSelector := gateway.NewRuntimeRouteSelector(runtimePlanner, appLogger)
 
 	priceBookBiller := aiadapters.NewPriceBookBiller(priceBookSvc, q, pool)
-	usageLogger := aiadapters.NewRequestStore(pool, priceBookBiller, appLogger).WithFinancialPool(billingPool).WithAPIKeyCacheInvalidator(apiKeyCache)
+	usageLogger := aiadapters.NewRequestStore(pool, priceBookBiller, appLogger).WithFinancialPool(billingPool)
+	if apiKeyCache != nil {
+		usageLogger.WithAPIKeyCacheInvalidator(apiKeyCache)
+	}
 
 	contentModerationStep := &serving.ContentModerationStep{Checker: riskControlChecker, Worker: riskControlWorker}
 	promptAuditStep := &serving.PromptAuditStep{Checker: promptAuditEngine}
@@ -254,14 +262,18 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 		clientcredentials.New(oauthCreds, refresher),
 	)
 	poolModelCatalog := clientcatalog.New(oauthCreds, fixedClientRuntime, appLogger)
+	commercialRepo.WithPoolModelObservations(poolModelCatalog)
+	poolQuotaInspector := clientquota.New(oauthCreds, fixedClientRuntime)
 	managementHTTPClient := &http.Client{}
 	diagnosticsHTTPClient := upstreamHTTPTransport.DiagnosticClient()
 	modelCapabilities := externalmodels.New(redisClient, diagnosticsHTTPClient)
 
 	executeStep := &serving.ExecuteStep{
 		CompletionRecorder: usageLogger,
+		ResponseAnchors:    stickyStore,
 		Transport:          upstreamHTTPTransport,
 		ClientRuntime:      fixedClientRuntime,
+		CredentialModels:   poolModelCatalog,
 		UpstreamLimiter:    upstreamConcurrencyLimiter,
 		Bridge:             bridgeRuntime,
 		Availability:       availabilityService,
@@ -327,6 +339,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	})
 
 	runtimeGateway := gateway.New(gateway.Deps{
+		CodexCatalog:  aiadapters.NewCodexCatalog(grantChecker, routeInspector, commercialRepo, poolModelCatalog),
 		Logger:        appLogger,
 		Postgres:      pool,
 		Pipeline:      pipeline,
@@ -433,6 +446,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 				PoolHealthReader:  oauthCreds,
 				TokenRefresher:    refresher,
 				ClientCatalog:     poolModelCatalog,
+				QuotaInspector:    poolQuotaInspector,
 				ModelBindings:     modelBindings,
 				BanChecker:        banChecker,
 			},
@@ -547,6 +561,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 		priceBookSvc:       priceBookSvc,
 		clientRuntime:      fixedClientRuntime,
 		clientCatalog:      poolModelCatalog,
+		clientQuota:        poolQuotaInspector,
 		runtimeBinder:      runtimeBinder,
 		subscriptionSvc:    subsSvc,
 		riskControlWorker:  riskControlWorker,
@@ -638,6 +653,9 @@ func (m *aiModules) Start(ctx context.Context) {
 		if m.clientCatalog != nil {
 			m.clientCatalog.Start(workerCtx)
 		}
+		if m.clientQuota != nil {
+			m.clientQuota.Start(workerCtx)
+		}
 		if m.runtimeBinder != nil {
 			m.runtimeBinder.Start(workerCtx)
 		}
@@ -688,6 +706,11 @@ func (m *aiModules) Stop(ctx context.Context) error {
 	var errs []error
 	if workerCancel != nil {
 		workerCancel()
+	}
+	if m.clientQuota != nil {
+		if err := m.clientQuota.Stop(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("stop oauth quota inspection: %w", err))
+		}
 	}
 	if m.clientCatalog != nil {
 		if err := m.clientCatalog.Stop(ctx); err != nil {

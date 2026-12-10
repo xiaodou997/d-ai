@@ -19,6 +19,7 @@ import (
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/routing"
 	"xiaodou/dai/internal/ai/upstreamcompat"
+	"xiaodou/dai/internal/ai/upstreamquota"
 )
 
 func (s *ExecuteStep) usesClientRuntime(candidate *domain.RouteCandidate) bool {
@@ -55,6 +56,14 @@ func buildClientInvocation(req *Request, candidate *domain.RouteCandidate, prepa
 		AffinityKey: affinityKey,
 	}
 	if req != nil {
+		if req.Envelope != nil && req.Envelope.R != nil {
+			invocation.ThreadID = req.Envelope.R.Header.Get("thread-id")
+			invocation.WindowID = req.Envelope.R.Header.Get("x-codex-window-id")
+		}
+		if req.Subject != nil {
+			invocation.CallerScope = strings.Join([]string{req.Subject.TenantID, req.Subject.UserID, req.Subject.APIKeyID}, "\x00")
+		}
+		invocation.ServiceTier = req.ServiceTier
 		invocation.RequestID = req.RequestID
 		invocation.Credential = clientruntime.SnapshotCredential(req.SelectedCredential)
 		if req.Envelope != nil && req.Envelope.R != nil {
@@ -187,14 +196,20 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 	req.FirstTokenMs = 0
 	req.MarkFirstAttemptStarted(attemptStartedAt)
 
-	// P3: track inflight count; always decrement even on error.
-	if stats, ok := s.Stats.(routing.InflightLeaseStats); ok {
-		token := uuid.NewString()
-		stats.BeginInflight(parentCtx, cand.CapacityKey(), token, candidateProbeLease(cand))
-		defer stats.EndInflight(parentCtx, cand.CapacityKey(), token)
-	} else if s.Stats != nil {
-		s.Stats.IncrInflight(parentCtx, cand.CapacityKey())
-		defer s.Stats.DecrInflight(parentCtx, cand.CapacityKey())
+	// Track both concrete-account load and pool load for group-level scoring.
+	capacityKeys := []string{cand.CapacityKey()}
+	if cand.IsPoolRoute() && cand.CredentialID != "" {
+		capacityKeys = append(capacityKeys, poolTarget(cand).CapacityKey())
+	}
+	for _, key := range capacityKeys {
+		if stats, ok := s.Stats.(routing.InflightLeaseStats); ok {
+			token := uuid.NewString()
+			stats.BeginInflight(parentCtx, key, token, candidateProbeLease(cand))
+			defer stats.EndInflight(context.WithoutCancel(parentCtx), key, token)
+		} else if s.Stats != nil {
+			s.Stats.IncrInflight(parentCtx, key)
+			defer s.Stats.DecrInflight(context.WithoutCancel(parentCtx), key)
+		}
 	}
 
 	upstreamURL := cand.BaseURL
@@ -236,6 +251,7 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 		callErr = invokeErr
 		if exchange != nil {
 			trace := exchange.Trace
+			req.UpstreamAttempted = req.UpstreamAttempted || trace.ProviderCalls > 0
 			runtimeTrace = &trace
 			if trace.RequestURL != "" {
 				upstreamURL = trace.RequestURL
@@ -249,13 +265,18 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 			}
 		}
 	} else {
+		req.UpstreamAttempted = true
 		upResp, callErr = s.Transport.Do(dc.ctx, upReq)
 	}
 	var localRuntime *clientruntime.Error
-	if errors.As(callErr, &localRuntime) && localRuntime.Code != clientruntime.ErrorTransport && (runtimeTrace == nil || runtimeTrace.ProviderCalls == 0) {
-		req.recordSkippedCandidate(cand, "local_request_error")
-		s.releaseAvailability(req)
-		return attemptResult{decision: DecisionRetry, finalErr: apiError(502, "upstream_request_build_failed", "upstream request could not be prepared")}
+	if errors.As(callErr, &localRuntime) {
+		if localRuntime.Code == clientruntime.ErrorTransport {
+			req.UpstreamAttempted = true
+		} else if runtimeTrace == nil || runtimeTrace.ProviderCalls == 0 {
+			req.recordSkippedCandidate(cand, "local_request_error")
+			s.releaseAvailability(req)
+			return attemptResult{decision: DecisionRetry, finalErr: apiError(502, "upstream_request_build_failed", "upstream request could not be prepared")}
+		}
 	}
 	defer drainAndClose(upResp)
 	latencyMs := int(time.Since(transportStartedAt).Milliseconds())
@@ -271,6 +292,17 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 	status := 0
 	if upResp != nil {
 		status = upResp.StatusCode
+	}
+	if req.SelectedCredential != nil && upResp != nil && callErr == nil {
+		if quota := upstreamquota.FromHeaders(cand.FixedProviderType, cand.EffectiveUpstreamModel(), upResp.Headers, time.Now()); quota != nil {
+			if observer, ok := s.OAuthPool.(interface {
+				ObserveCredentialQuota(context.Context, string, int64, domain.CredentialQuota) error
+			}); ok {
+				if err := observer.ObserveCredentialQuota(parentCtx, req.SelectedCredential.ID, req.SelectedCredential.TokenVersion, *quota); err != nil {
+					zap.L().Warn("quota observation failed", zap.Error(err))
+				}
+			}
+		}
 	}
 	outcome := ClassifyResponse(status, upstreamHeaders(upResp), "", callErr)
 	if callErr != nil && phaseCause == nil && parentCtx.Err() != nil {
@@ -358,6 +390,10 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 			req.Attempts[attemptIndex].ErrorMsg = RedactInternalErrorDetail(errBody)
 		}
 		req.Attempts[attemptIndex].Outcome = outcome.Status
+		if req.responsesContinuation && outcome.ErrorCode == "previous_response_not_found" {
+			s.recordOutcome(parentCtx, req, cand, Outcome{Status: ResultClientError})
+			return attemptResult{finished: true, finalErr: missingResponseAnchorError()}
+		}
 		s.recordOutcome(parentCtx, req, cand, outcome)
 	}
 	if req.CapabilityType == domain.CapabilityImage && ambiguousImageTransport(outcome) {
@@ -369,10 +405,33 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 
 	decision := outcome.Decision(req.SelectedCredential != nil)
 
-	if runtimeTrace != nil &&
+	if runtimeTrace != nil && outcome.Status != ResultCapacityExhausted &&
 		(runtimeTrace.CredentialEffect == clientruntime.CredentialEffectCooldown || runtimeTrace.CredentialEffect == clientruntime.CredentialEffectRefreshed) &&
 		req.SelectedCredential != nil {
 		decision = DecisionRetryNewCred
+	}
+	if outcome.Status == ResultCapacityExhausted {
+		alreadyRetried := false
+		for _, attempt := range req.Attempts[:attemptIndex] {
+			if attempt.CandidateID == cand.Key() && attempt.Outcome == ResultCapacityExhausted {
+				alreadyRetried = true
+			}
+		}
+		delay := time.Second
+		if outcome.RetryAt > 0 {
+			delay = max(0, time.Until(time.UnixMilli(outcome.RetryAt)))
+		}
+		if !alreadyRetried && delay >= 0 && delay <= 2*time.Second {
+			drainAndClose(upResp)
+			s.releaseAvailability(req)
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			select {
+			case <-parentCtx.Done():
+			case <-timer.C:
+			}
+			return attemptResult{decision: DecisionRetrySameCred, finalErr: apiError(http.StatusServiceUnavailable, "upstream_capacity_exhausted", "upstream shared capacity is temporarily exhausted")}
+		}
 	}
 	switch decision {
 	case DecisionAccept:
@@ -420,6 +479,10 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 			// non-image requests can fail over because nothing was committed.
 			drainAndClose(upResp)
 			markAttemptFailed(req, pre.message)
+			if req.responsesContinuation && req.UpstreamErrorCode == "previous_response_not_found" {
+				s.recordOutcome(parentCtx, req, cand, Outcome{Status: ResultClientError})
+				return attemptResult{finished: true, finalErr: missingResponseAnchorError()}
+			}
 			v := Outcome{Status: ResultServerError, HTTPStatus: pre.httpStatus}
 			if pre.local {
 				v.Status = ResultRejected
@@ -442,6 +505,9 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 				return finishAmbiguousImageTimeout(req, "image generation timed out while the upstream may still be processing it")
 			}
 			exhaustPhysicalTarget(req, cand)
+			if req.ErrorCode == "upstream_empty_response" {
+				return attemptResult{decision: DecisionRetry, finalErr: apiError(http.StatusBadGateway, req.ErrorCode, req.ErrorMessage)}
+			}
 			return attemptResult{
 				decision: DecisionRetry,
 				finalErr: apiError(http.StatusBadGateway, "upstream_error", pre.message),

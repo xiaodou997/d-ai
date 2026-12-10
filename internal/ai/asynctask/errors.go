@@ -17,6 +17,7 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+	Reason  string
 }
 
 func (e *Error) Error() string {

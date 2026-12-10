@@ -60,6 +60,7 @@ type RuntimeAPIError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Type    string `json:"type"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 type RuntimeAPIErrorResponse struct {

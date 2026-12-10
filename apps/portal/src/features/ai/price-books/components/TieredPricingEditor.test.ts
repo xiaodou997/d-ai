@@ -14,6 +14,10 @@ const global = {
   stubs: {
     ElButton: ElButtonStub,
     ElAlert: { props: ['title'], template: '<div class="alert">{{ title }}</div>' },
+    ElCheckbox: defineComponent({
+      emits: ['update:modelValue'],
+      template: '<input type="checkbox" @change="$emit(\'update:modelValue\', $event.target.checked)" />'
+    }),
     ElInputNumber: true,
     ElSelect: true,
     ElOption: true
@@ -72,4 +76,16 @@ describe('TieredPricingEditor', () => {
 
     expect(wrapper.get('.alert').text()).toContain('至少需要一个价格档位')
   })
+})
+
+it('enables independent Ultra Fast rates across every context tier and can clear them', async () => {
+  const standard = [tier(100, 3), tier(null, 6)]
+  const wrapper = mount(TieredPricingEditor, { props: { modelValue: standard, allowUltraFast: true }, global })
+  await wrapper.get('input[type=checkbox]').setValue(true)
+  const enabled = wrapper.emitted<[TokenPriceTier[]]>('update:modelValue')?.[0]?.[0]
+  expect(enabled?.map((t) => t.ultra_fast?.input_per_1m_usd)).toEqual([3, 6])
+  expect(standard[0].ultra_fast).toBeUndefined()
+  await wrapper.setProps({ modelValue: enabled! })
+  await wrapper.get('input[type=checkbox]').setValue(false)
+  expect(wrapper.emitted<[TokenPriceTier[]]>('update:modelValue')?.at(-1)?.[0]).toEqual(standard)
 })

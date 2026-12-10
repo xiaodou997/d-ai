@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, shallowRef, watch } from 'vue'
+import { computed, onMounted, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Delete, Edit, MoreFilled, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { ArrowLeft, Delete, Edit, MoreFilled, VideoPlay } from '@element-plus/icons-vue'
 import { Database } from 'lucide-vue-next'
 
 import { aiAdminApi } from '@/api/aiAdmin'
-import type { AccountDTO, UpstreamAccountEndpointDTO, UpstreamAccountEndpointWriteRequest, UpstreamAccountTestResult } from '@/api/types/ai'
+import type { AccountDTO } from '@/api/types/ai'
 import { PortalContentCard, PortalPagePanel } from '@/platform'
 import { DsEmpty, DsTabs, DsTag } from '@/shared/ui'
 import { formatMultiplier } from '@/platform/ai/utils'
@@ -17,10 +17,9 @@ import type { Stability, StabilityWindow } from '@/features/ai/upstream-stabilit
 import UpstreamAccountEditorDialog from './components/UpstreamAccountEditorDialog.vue'
 import UpstreamAccountTestDialog from './components/UpstreamAccountTestDialog.vue'
 import UpstreamAccountStatusControl from './components/UpstreamAccountStatusControl.vue'
-import KeyValueEditor from './components/KeyValueEditor.vue'
 import { upstreamAccountStatusLabel, upstreamAccountStatusTagType } from './components/status'
-import { endpointAuthSchemeOptions, upstreamAPIFormatLabel, upstreamAPIFormatOptions } from './constants'
-import { availabilityLabels, availabilityTone, endpointSuccessRates, successRateLabel, successRateTitle } from './presentation'
+import { endpointAuthSchemeOptions, upstreamAPIFormatLabel } from './constants'
+import { availabilityLabels, availabilityTone, endpointSuccessRates, probeLabel, recentAttemptLabel, successRateLabel, successRateTitle } from './presentation'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,13 +31,14 @@ const loadError = shallowRef('')
 const runtimeSnapshot = shallowRef<Stability | null>(null)
 const runtimeError = shallowRef('')
 const account = computed(() => accounts.value.find(item => item.id === accountId.value) || null)
+const endpoint = computed(() => account.value?.endpoints?.[0])
+const authSchemeLabel = computed(() => endpointAuthSchemeOptions.find(option => option.value === endpoint.value?.auth_scheme)?.label || '跟随 API 格式')
 const priceBookName = computed(() => priceBooks.value.find(book => book.id === account.value?.price_book_id)?.name || '—')
 const endpointRates = computed(() => runtimeError.value ? new Map<string, number>() : endpointSuccessRates(runtimeSnapshot.value))
 const activeTab = shallowRef('overview')
 const stabilityWindow = shallowRef<StabilityWindow>('24h')
 const tabs = [
   { key: 'overview', label: '账号概览' },
-  { key: 'endpoints', label: '请求端点' },
   { key: 'models', label: '模型绑定' },
   { key: 'runtime', label: '运行诊断' }
 ]
@@ -93,7 +93,6 @@ function runtimeLabel() {
   if (!runtimeSnapshot.value) return '状态未知'
   return availabilityLabels[runtimeSnapshot.value.availability] || '状态未知'
 }
-function accountAPIFormats(value: AccountDTO) { return (value.endpoints || []).map(endpoint => upstreamAPIFormatLabel(endpoint.api_format)).join('、') || '—' }
 
 const updatingStatus = shallowRef(false)
 async function changeStatus(status: 'active' | 'disabled') {
@@ -105,9 +104,10 @@ async function changeStatus(status: 'active' | 'disabled') {
 }
 
 const editorDialog = shallowRef(false)
+function openEditor() { editorDialog.value = true }
 const testDialog = shallowRef(false)
 async function editorSaved() { await fetchData() }
-async function accountTested(result: UpstreamAccountTestResult) { if (result.ok || [401, 403].includes(result.http_status)) await fetchData() }
+async function accountTested() { await fetchData() }
 async function removeAccount() {
   if (!account.value) return
   try { await ElMessageBox.confirm(`删除上游账号「${account.value.name}」？分组对它的关联会一并解除。`, '确认删除', { type: 'warning' }) } catch { return }
@@ -115,56 +115,6 @@ async function removeAccount() {
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '删除失败') }
 }
 function handleMoreCommand(command: string | number | object) { if (command === 'delete') void removeAccount() }
-
-type EndpointDraft = Omit<UpstreamAccountEndpointWriteRequest, 'extra_headers'> & { id?: string; extra_headers?: Record<string, unknown> }
-function blankEndpoint(): EndpointDraft {
-  return { api_format: 'openai_responses', base_url: '', path_override: '', auth_scheme: 'format_default', auth_header: '', extra_headers: {}, status: 'active' }
-}
-const endpointDialog = shallowRef(false)
-const editingEndpointId = shallowRef('')
-const submittingEndpoint = shallowRef(false)
-const endpointForm = reactive<EndpointDraft>(blankEndpoint())
-const isEditingEndpoint = computed(() => Boolean(editingEndpointId.value))
-function openEndpointCreate() {
-  if (!account.value) return
-  const used = new Set((account.value.endpoints || []).map(endpoint => endpoint.api_format))
-  const next = upstreamAPIFormatOptions.find(option => !used.has(option.value))
-  if (!next) { ElMessage.info('该账号已配置全部 API 格式'); return }
-  editingEndpointId.value = ''; Object.assign(endpointForm, blankEndpoint(), { api_format: next.value }); endpointDialog.value = true
-}
-function openEndpointEdit(endpoint: UpstreamAccountEndpointDTO) {
-  editingEndpointId.value = endpoint.id
-  Object.assign(endpointForm, blankEndpoint(), { ...endpoint, extra_headers: endpoint.extra_headers && typeof endpoint.extra_headers === 'object' ? { ...endpoint.extra_headers as object } : {} })
-  endpointDialog.value = true
-}
-function endpointFormatDisabled(format: string) { return (account.value?.endpoints || []).some(endpoint => endpoint.api_format === format && endpoint.id !== editingEndpointId.value) }
-function endpointPayload(): UpstreamAccountEndpointWriteRequest {
-  return { api_format: endpointForm.api_format, base_url: endpointForm.base_url.trim(), path_override: endpointForm.path_override?.trim() || undefined, auth_scheme: endpointForm.auth_scheme || 'format_default', auth_header: endpointForm.auth_scheme === 'custom_header' ? endpointForm.auth_header?.trim() : undefined, extra_headers: endpointForm.extra_headers && Object.keys(endpointForm.extra_headers).length ? endpointForm.extra_headers : undefined, status: endpointForm.status || 'active' }
-}
-function validateEndpoint() {
-  if (!endpointForm.base_url.trim()) { ElMessage.warning('请填写 Base URL'); return false }
-  if (endpointForm.auth_scheme === 'custom_header' && !endpointForm.auth_header?.trim()) { ElMessage.warning('自定义认证方式必须填写请求头名称'); return false }
-  return true
-}
-async function submitEndpoint() {
-  if (!account.value || !validateEndpoint()) return
-  submittingEndpoint.value = true
-  try {
-    if (isEditingEndpoint.value) await aiAdminApi.updateUpstreamAccountEndpoint(account.value.id, editingEndpointId.value, endpointPayload())
-    else await aiAdminApi.createUpstreamAccountEndpoint(account.value.id, endpointPayload())
-    endpointDialog.value = false; ElMessage.success(isEditingEndpoint.value ? '请求端点已更新' : '请求端点已添加'); await fetchData()
-  } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存请求端点失败') }
-  finally { submittingEndpoint.value = false }
-}
-async function removeEndpoint(endpoint: UpstreamAccountEndpointDTO) {
-  if (!account.value) return
-  const endpoints = account.value.endpoints || []
-  if (endpoints.length <= 1) { ElMessage.warning('账号至少需要一个请求端点'); return }
-  if (account.value.status === 'active' && endpoint.status === 'active' && endpoints.filter(item => item.status === 'active').length <= 1) { ElMessage.warning('启用账号至少需要一个启用中的请求端点'); return }
-  try { await ElMessageBox.confirm(`删除请求端点「${upstreamAPIFormatLabel(endpoint.api_format)}」？`, '确认删除', { type: 'warning' }) } catch { return }
-  try { await aiAdminApi.deleteUpstreamAccountEndpoint(account.value.id, endpoint.id); ElMessage.success('请求端点已删除'); await fetchData() }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : '删除请求端点失败') }
-}
 
 onMounted(fetchData)
 </script>
@@ -181,7 +131,7 @@ onMounted(fetchData)
         <el-button :icon="ArrowLeft" @click="backToList">返回列表</el-button>
         <template v-if="account">
           <el-button type="success" plain :icon="VideoPlay" @click="testDialog = true">测试连通</el-button>
-          <el-button :icon="Edit" @click="editorDialog = true">编辑账号</el-button>
+          <el-button :icon="Edit" @click="openEditor()">编辑连接</el-button>
           <el-dropdown trigger="click" @command="handleMoreCommand">
             <el-button :icon="MoreFilled">更多</el-button>
             <template #dropdown><el-dropdown-menu><el-dropdown-item command="delete" :icon="Delete">删除账号</el-dropdown-item></el-dropdown-menu></template>
@@ -207,7 +157,7 @@ onMounted(fetchData)
         <DsTabs v-model="activeTab" :tabs="tabs" />
 
         <div v-show="activeTab === 'overview'" class="detail-pane">
-          <PortalContentCard title="账号概览" description="账号对内连接、对外展示及结算配置。">
+          <PortalContentCard title="账号概览" description="一个账号对应一个端点；地址、协议与 API key 通过编辑连接统一维护。">
             <el-descriptions :column="2" size="small" border>
               <el-descriptions-item label="账号描述" :span="2"><span :class="{ muted: !account.description }">{{ account.description || '暂无描述' }}</span></el-descriptions-item>
               <el-descriptions-item label="展示名称">{{ account.tenant_display_name || account.name }}</el-descriptions-item>
@@ -215,24 +165,20 @@ onMounted(fetchData)
               <el-descriptions-item label="价格表">{{ priceBookName }}</el-descriptions-item>
               <el-descriptions-item label="租户倍率">{{ formatMultiplier(account.tenant_multiplier) }}</el-descriptions-item>
               <el-descriptions-item label="最大并发">{{ account.concurrency_limit ? `${account.concurrency_limit} 并发` : '不限制' }}</el-descriptions-item>
-              <el-descriptions-item label="请求端点">{{ account.endpoints?.length || 0 }} 个</el-descriptions-item>
-              <el-descriptions-item label="API 格式" :span="2">{{ accountAPIFormats(account) }}</el-descriptions-item>
+              <el-descriptions-item label="API 格式">{{ upstreamAPIFormatLabel(endpoint?.api_format) }}</el-descriptions-item>
+              <el-descriptions-item label="Base URL" :span="2"><span class="connection-address">{{ endpoint?.base_url || '—' }}</span></el-descriptions-item>
+              <el-descriptions-item label="路径覆盖">{{ endpoint?.path_override || '使用格式默认路径' }}</el-descriptions-item>
+              <el-descriptions-item label="认证方式">{{ authSchemeLabel }}{{ endpoint?.auth_header ? ` · ${endpoint.auth_header}` : '' }}</el-descriptions-item>
+              <el-descriptions-item label="端点配置">{{ endpoint?.status === 'active' ? '启用' : '停用' }}</el-descriptions-item>
+              <el-descriptions-item label="最近手动探测">{{ probeLabel(endpoint) }}</el-descriptions-item>
+              <el-descriptions-item label="最近真实调用">
+                {{ recentAttemptLabel(runtimeSnapshot) }}
+                <RouterLink :to="{ path: '/admin/ai/usage', query: { upstream_account_id: account.id } }">查看请求</RouterLink>
+              </el-descriptions-item>
+              <el-descriptions-item v-if="runtimeSnapshot?.last_success_at" label="最近成功调用">{{ new Date(runtimeSnapshot.last_success_at).toLocaleString('zh-CN', { hour12: false }) }}</el-descriptions-item>
+              <el-descriptions-item label="端点成功率"><span class="numeric">{{ successRateLabel(endpointRates.get(endpoint?.id || '')) }}</span></el-descriptions-item>
               <el-descriptions-item v-if="account.status === 'invalid'" label="失效原因" :span="2">{{ account.invalid_reason || '上游拒绝了账号凭据' }}</el-descriptions-item>
             </el-descriptions>
-          </PortalContentCard>
-        </div>
-
-        <div v-show="activeTab === 'endpoints'" class="detail-pane">
-          <PortalContentCard title="请求端点" description="配置完整上游地址、协议格式与认证方式；每种 API 格式只能配置一个端点。">
-            <template #actions><el-button type="primary" :icon="Plus" @click="openEndpointCreate">添加端点</el-button></template>
-            <el-table :data="account.endpoints || []" border stripe>
-              <el-table-column label="API 格式" min-width="180"><template #default="{ row }">{{ upstreamAPIFormatLabel(row.api_format) }}</template></el-table-column>
-              <el-table-column prop="base_url" label="Base URL" min-width="300" show-overflow-tooltip />
-              <el-table-column prop="path_override" label="路径覆盖" min-width="160"><template #default="{ row }">{{ row.path_override || '使用格式默认路径' }}</template></el-table-column>
-              <el-table-column label="成功率" width="110" align="right"><template #default="{ row }"><span class="numeric">{{ successRateLabel(endpointRates.get(row.id)) }}</span></template></el-table-column>
-              <el-table-column label="状态" width="105"><template #default="{ row }"><DsTag :tone="row.status === 'active' ? (row.health_status === 'unhealthy' ? 'danger' : 'positive') : 'info'">{{ row.status === 'active' ? (row.health_status === 'unhealthy' ? '异常' : '启用') : '停用' }}</DsTag></template></el-table-column>
-              <el-table-column label="操作" width="130" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="openEndpointEdit(row)">编辑</el-button><el-button link type="danger" @click="removeEndpoint(row)">删除</el-button></template></el-table-column>
-            </el-table>
           </PortalContentCard>
         </div>
 
@@ -243,18 +189,6 @@ onMounted(fetchData)
 
     <UpstreamAccountEditorDialog v-model="editorDialog" :account="account" :price-books="priceBooks" @saved="editorSaved" />
     <UpstreamAccountTestDialog v-model="testDialog" :account="account" @tested="accountTested" />
-    <el-dialog v-model="endpointDialog" :title="isEditingEndpoint ? '编辑请求端点' : '添加请求端点'" width="640px">
-      <el-form label-width="120px">
-        <el-form-item label="API 格式" required><el-select v-model="endpointForm.api_format" class="w-full"><el-option v-for="option in upstreamAPIFormatOptions" :key="option.value" :label="option.label" :value="option.value" :disabled="endpointFormatDisabled(option.value)" /></el-select></el-form-item>
-        <el-form-item label="Base URL" required><el-input v-model="endpointForm.base_url" placeholder="https://api.example.com" /></el-form-item>
-        <el-form-item label="路径覆盖"><el-input v-model="endpointForm.path_override" placeholder="留空使用该 API 格式的默认路径" /></el-form-item>
-        <el-form-item label="认证方式"><el-select v-model="endpointForm.auth_scheme" class="w-full"><el-option v-for="option in endpointAuthSchemeOptions" :key="option.value" :label="option.label" :value="option.value" /></el-select></el-form-item>
-        <el-form-item v-if="endpointForm.auth_scheme === 'custom_header'" label="认证请求头" required><el-input v-model="endpointForm.auth_header" placeholder="如 X-API-Key" /></el-form-item>
-        <el-form-item label="状态"><el-radio-group v-model="endpointForm.status"><el-radio value="active">启用</el-radio><el-radio value="disabled">停用</el-radio></el-radio-group></el-form-item>
-        <el-form-item label="附加请求头"><KeyValueEditor v-model="endpointForm.extra_headers" /><span class="hint">敏感值显示为 ***REDACTED***；保持该值会保留原配置。</span></el-form-item>
-      </el-form>
-      <template #footer><el-button @click="endpointDialog = false">取消</el-button><el-button type="primary" :loading="submittingEndpoint" @click="submitEndpoint">保存</el-button></template>
-    </el-dialog>
   </div>
 </template>
 
@@ -272,6 +206,7 @@ onMounted(fetchData)
 .sample-hint { color: var(--ds-warning); font-size: 11px; }
 .muted, .hint { color: var(--ds-faint); }
 .hint { margin-left: 8px; font-size: 12px; }
+.connection-address { overflow-wrap: anywhere; }
 .numeric { font-variant-numeric: tabular-nums; }
 @media (max-width: 768px) { .detail-content { padding: 16px; } .detail-summary { align-items: flex-start; flex-direction: column; } .detail-summary__states { justify-content: flex-start; } }
 </style>

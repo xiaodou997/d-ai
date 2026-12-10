@@ -1,11 +1,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Ref } from "vue";
 import { ElMessage } from "element-plus";
+import { useAuthStore } from "@/stores/auth";
 import { buildWorkbenchRangeWindow, getWorkbenchRangeOption, type WorkbenchRangeId } from "@/components/workbench/workbenchRanges";
 import type { RecordFilterValues } from "../components/RecordFilters.vue";
 import { recordsApi, type RecordQuery, type RequestRecord, type RecordSummary } from "../recordsApi";
 import { recordMetrics, type RecordRole } from "../recordPresentation";
-const emptyFilters = (): RecordFilterValues => ({ model: "", tenant_name: "", user_name: "", group: "", api_key_name: "", request_id: "", source: "" });
-export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser: string | undefined, container: Ref<HTMLElement | null>) {
+const emptyFilters = (): RecordFilterValues => ({ model: "", tenant_name: "", user_name: "", group: "", api_key_name: "", request_id: "", source: "", error_code: "", error_stage: "", upstream_attempt: "", upstream_account_id: "" });
+export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser: string | undefined, container: Ref<HTMLElement | null>, upstreamAccountID?: string) {
   const filters = ref(emptyFilters());
   const range = ref<WorkbenchRangeId>("today");
   const customRange = ref<[Date, Date] | null>(null);
@@ -20,7 +21,28 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
   const summary = ref<RecordSummary | null>(null);
   const busy = ref(false);
   const failure = ref("");
+  const auth = useAuthStore();
   let controller: AbortController | undefined;
+  let pendingSummary: {
+    key: string;
+    token: typeof auth.accessToken;
+    controller: AbortController;
+    result: Promise<RecordSummary>;
+  } | undefined;
+
+  // Tab and page changes can overlap a summary for the same applied filters.
+  // Share only the in-flight read. Every later navigation revalidates totals.
+  function loadSummary(query: RecordQuery, force: boolean) {
+    const key = JSON.stringify([role.value, auth.userInfo?.sub, auth.userInfo?.tenantId, query]);
+    if (!force && pendingSummary?.key === key && pendingSummary.token === auth.accessToken) return pendingSummary.result;
+    pendingSummary?.controller.abort();
+    const active = new AbortController();
+    const result = recordsApi.summary(query, active.signal);
+    pendingSummary = { key, token: auth.accessToken, controller: active, result };
+    const clear = () => { if (pendingSummary?.controller === active) pendingSummary = undefined; };
+    void result.then(clear, clear);
+    return result;
+  }
   let savedScroll: number[] = [];
   let savedTableScroll = 0;
   const rangeLabel = computed(() => getWorkbenchRangeOption(appliedRange.value).label);
@@ -55,21 +77,32 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
     const window = buildWorkbenchRangeWindow(getWorkbenchRangeOption(range.value));
     const f = filters.value;
     applied.value = { user_id: fixedUser, model: f.model.trim() || undefined, tenant_name: role.value === "admin" ? f.tenant_name.trim() || undefined : undefined, user_name: role.value !== "customer" && !fixedUser ? f.user_name.trim() || undefined : undefined, group: f.group.trim() || undefined, api_key_name: f.api_key_name.trim() || undefined, request_id: f.request_id.trim() || undefined, source: f.source || undefined, from: range.value === "custom" ? customRange.value![0].toISOString() : window.date_from, to: range.value === "custom" ? customRange.value![1].toISOString() : window.date_to };
+    if (role.value === "admin") {
+      applied.value.error_code = f.error_code.trim() || undefined;
+      applied.value.error_stage = f.error_stage.trim() || undefined;
+      applied.value.upstream_attempt = f.upstream_attempt || undefined;
+      applied.value.upstream_account_id = f.upstream_account_id.trim() || undefined;
+    }
     appliedRange.value = range.value;
     return true;
   }
   function firstPage() { cursor.value = undefined; nextCursor.value = undefined; history.value = []; }
-  async function load() {
+  async function load(forceSummary = false) {
     controller?.abort(); const active = new AbortController(); controller = active; busy.value = true; failure.value = "";
     try {
-      const [page, totals] = await Promise.all([recordsApi.list(tab.value, { ...applied.value, cursor: cursor.value, limit: pageSize.value }, active.signal), recordsApi.summary(applied.value, active.signal)]);
+      const [page, totals] = await Promise.all([recordsApi.list(tab.value, { ...applied.value, cursor: cursor.value, limit: pageSize.value }, active.signal), loadSummary(applied.value, forceSummary)]);
       if (active.signal.aborted) return;
       rows.value = page.records || []; nextCursor.value = page.next_cursor; summary.value = totals;
     } catch (error) {
       if (!active.signal.aborted) { failure.value = error instanceof Error ? error.message : "读取记录失败"; rows.value = []; summary.value = null; nextCursor.value = undefined; }
     } finally { if (!active.signal.aborted) busy.value = false; }
   }
-  async function search() { if (!applyDraft()) return; firstPage(); await load(); }
+  async function search() {
+    if (!applyDraft()) return;
+    if (applied.value.error_code || applied.value.error_stage) tab.value = "errors";
+    firstPage();
+    await load();
+  }
   async function changeRange(value: WorkbenchRangeId) {
     range.value = value;
     if (value === "custom" && !validCustomRange()) return;
@@ -84,19 +117,36 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
   }
   async function refresh() {
     if (appliedRange.value !== "custom") { const window = buildWorkbenchRangeWindow(getWorkbenchRangeOption(appliedRange.value)); applied.value = { ...applied.value, from: window.date_from, to: window.date_to }; }
-    firstPage(); await load();
+    firstPage(); await load(true);
   }
   async function reset() { filters.value = emptyFilters(); range.value = "today"; customRange.value = null; await search(); }
-  async function changeTab(key: string) { tab.value = key === "errors" ? "errors" : "requests"; firstPage(); await load(); }
+  async function changeTab(key: string) {
+    tab.value = key === "errors" ? "errors" : "requests";
+    if (tab.value === "requests") {
+      filters.value.error_code = "";
+      filters.value.error_stage = "";
+      applied.value = { ...applied.value, error_code: undefined, error_stage: undefined };
+    }
+    firstPage();
+    await load();
+  }
   async function changePageSize(size: number) { pageSize.value = size; firstPage(); await load(); }
   async function next() { if (!nextCursor.value || busy.value) return; history.value.push(cursor.value); cursor.value = nextCursor.value; await load(); }
   async function previous() { if (!history.value.length || busy.value) return; cursor.value = history.value.pop(); await load(); }
   onMounted(async () => {
-    restore(); if (!applied.value.from && !applyDraft()) return;
+    restore();
+    if (role.value === "admin" && upstreamAccountID && applied.value.upstream_account_id !== upstreamAccountID) {
+      filters.value = { ...emptyFilters(), upstream_account_id: upstreamAccountID };
+      range.value = "7d";
+      tab.value = "requests";
+      applyDraft();
+      firstPage();
+    }
+    if (!applied.value.from && !applyDraft()) return;
     await load(); await nextTick();
     const table = container.value?.querySelector(".record-table"); if (table) table.scrollLeft = savedTableScroll;
     ancestors().forEach((el, index) => { el.scrollTop = savedScroll[index] || 0; });
   });
-  onBeforeUnmount(() => { save(); controller?.abort(); });
+  onBeforeUnmount(() => { save(); controller?.abort(); pendingSummary?.controller.abort(); });
   return { filters, range, customRange, tab, pageSize, rows, summary, busy, failure, metrics, rangeLabel, applied, history, nextCursor, search, changeRange, changeCustomRange, refresh, reset, changeTab, changePageSize, next, previous, save };
 }

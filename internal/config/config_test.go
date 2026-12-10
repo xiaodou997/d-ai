@@ -141,3 +141,17 @@ func setRequiredEnvironment(t *testing.T, appEnv string) {
 		t.Setenv("DAI_PUBLIC_BASE_URL", "https://dai.example.test")
 	}
 }
+
+func TestLoadAPIKeySnapshotOptOut(t *testing.T) {
+	setRequiredEnvironment(t, "development")
+	t.Setenv("DAI_RUNTIME_DISABLE_API_KEY_SNAPSHOT", "")
+	cfg, err := Load()
+	if err != nil || cfg.Runtime.DisableAPIKeySnapshot {
+		t.Fatalf("default snapshot config = %+v, error = %v", cfg != nil && cfg.Runtime.DisableAPIKeySnapshot, err)
+	}
+	t.Setenv("DAI_RUNTIME_DISABLE_API_KEY_SNAPSHOT", "true")
+	cfg, err = Load()
+	if err != nil || !cfg.Runtime.DisableAPIKeySnapshot {
+		t.Fatalf("snapshot opt-out config = %+v, error = %v", cfg != nil && cfg.Runtime.DisableAPIKeySnapshot, err)
+	}
+}

@@ -79,3 +79,20 @@ func TestIsTokenPricedCapability(t *testing.T) {
 		}
 	}
 }
+
+func TestUltraFastRequiresCompleteIndependentPriceBands(t *testing.T) {
+	bound := 100
+	tiers := []TokenPriceTier{{UpToInputTokens: &bound, UltraFast: &TokenRates{}}, {}}
+	if err := ValidateTokenPriceTiers(tiers); err == nil {
+		t.Fatal("incomplete premium price list accepted")
+	}
+	tiers[1].UltraFast = &TokenRates{CacheReadPerToken: -1}
+	if err := ValidateTokenPriceTiers(tiers); err == nil {
+		t.Fatal("negative premium rate accepted")
+	}
+	tiers[1].UltraFast = &TokenRates{OutputPerToken: 0.1}
+	premium, ok := UltraFastTiers(tiers)
+	if !ok || premium[1].OutputPerToken != 0.1 || premium[0].InputPerToken != 0 || tiers[1].OutputPerToken != 0 {
+		t.Fatalf("premium rates %+v", premium)
+	}
+}

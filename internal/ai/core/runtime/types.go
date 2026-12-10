@@ -122,6 +122,7 @@ type Result struct {
 	APIKeyQuotaCostMicro int64
 	CallerChargeMicro    int64
 	ErrorCode            string
+	FailureReason        string
 	ErrorMessage         string
 	InternalErrorDetail  string
 	FailedStep           string

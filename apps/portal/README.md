@@ -11,6 +11,36 @@ Portal 是仓库唯一的前端项目。原 `packages/*` 的 UI、shell、鉴权
 - `src/views`：按 `userType` 组织的路由页面。
 - `scripts`：统一 OpenAPI 契约的 TypeScript 类型生成与 freshness 检查。
 
+## 首屏加载约定
+
+Element Plus 模板组件和 `v-loading` 等指令由 Vite 的 `ElementPlusResolver` 按需导入，
+样式随组件所在的 chunk 加载；不要在入口全量安装 Element Plus、注册整个图标库或导入
+`element-plus/dist/index.css`。图标使用具名导入，中文配置由根组件的 `ElConfigProvider` 提供。
+脚本中直接调用的 Message / MessageBox 样式由 `src/main.ts` 引入；手动导入的其他组件也需要
+显式引入对应 `element-plus/es/components/<name>/style/css`。`DsTrendChart` 通过异步组件加载，
+避免公共 UI 导出把 ECharts 带入应用壳。
+
+两种生产构建均生成 Vite manifest，并自动执行 `scripts/validate-bundle-size.mjs`：
+按入口、登录页、应用壳分别累计去重后的静态 JS/CSS 依赖及 gzip 大小，超出预算则构建失败。
+应用壳预算不包含具体业务页面；图表等按需加载资源仍计入实际使用它们的页面。
+
+## 复杂页面维护边界
+
+- 租户经营页 `features/platform/operations/TenantOperationsWorkbench.vue` 负责页面组装、时间范围和刷新。
+  `useTenantOperationsDashboard` 负责请求与加载状态，`useTenantFinanceSummary` 负责跨面板的财务计算，
+  `financePresentation.ts` 负责格式化。`components/TenantFinance*.vue` 分别维护经营结论、额度资金流、
+  用户健康、经营信号、成本结构和近期记录；面板共用的布局样式由页面容器提供，专属样式留在面板内。
+  子面板接收同一份响应式数据，不独立发起重复请求。
+  低余额人数使用后端概览的 `lowBalanceUserCount`，统计全租户启用且余额不超过 1 USD 的用户，
+  不从分页列表推算。失败来源由 `failedSources` 标记，相应面板展示重试入口，避免把旧数据或默认值当作当前结果。
+- 图片工作区 `platform/ai/images/PortalImageStudioWorkspace.vue` 负责筛选、预览和结果滚动。
+  `usePortalImageJobs` 管理任务 API 与操作状态；`PortalImageComposer` / `usePortalImageComposer`
+  管理提示词、参考图和提交参数；`PortalImageTaskCard` 展示任务并上抛操作事件，
+  `imageJobPresentation.ts` 集中生成任务卡片的展示状态。编辑器仅在创建请求成功后清理输入。
+  创建成功即保留任务 ID；详情未同步时展示“已受理／费用待同步”，查询失败不会重发创建请求。
+  `usePortalImageTaskQueue` 串行调度列表刷新与任务轮询，单个任务失败不丢弃其他结果；读取 15 秒超时，
+  连续失败指数退避（默认轮询从 20 秒递增至最多 120 秒），后台暂停，回到前台重新同步，卸载时取消读取。
+
 ## 常用命令
 
 ```bash

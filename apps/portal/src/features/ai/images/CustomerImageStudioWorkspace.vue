@@ -23,6 +23,7 @@ const imageApi: PortalImageApi = {
 <template>
   <PortalImageStudioWorkspace
     :api="imageApi"
+    customer-account
     :format-u-s-d="formatUSD"
     usage-message="消耗会计入个人用量"
     :asset-base-url="apiBaseUrl"

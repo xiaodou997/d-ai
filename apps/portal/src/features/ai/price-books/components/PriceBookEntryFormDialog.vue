@@ -74,6 +74,12 @@ function normalizeImageTierPrices() {
   });
 }
 
+watch(() => form.value.capability_type, (capability) => {
+  if (capability !== "chat" && form.value.token_price_tiers.some((tier) => tier.ultra_fast)) {
+    form.value.token_price_tiers = form.value.token_price_tiers.map(({ ultra_fast, ...tier }) => tier);
+  }
+});
+
 watch([visible, isImageCap], ([open, imageCap]) => {
   if (open && imageCap) normalizeImageTierPrices();
 });
@@ -116,7 +122,7 @@ function firstTierLabel(model: LiteLLMPriceModel) {
       </div>
 
       <el-form-item v-if="isTokenCap" label="上下文价格档位" required>
-        <TieredPricingEditor v-model="form.token_price_tiers" />
+        <TieredPricingEditor :allow-ultra-fast="form.capability_type === 'chat'" v-model="form.token_price_tiers" />
       </el-form-item>
 
       <template v-else-if="isImageCap">

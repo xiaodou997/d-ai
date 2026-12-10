@@ -70,7 +70,6 @@ func TestCodexProfileBuildsOneVersionedContract(t *testing.T) {
 		"User-Agent":              codexUserAgent,
 		"originator":              codexOriginator,
 		"version":                 codexClientVersion,
-		"OpenAI-Beta":             "responses=experimental",
 		"chatgpt-account-id":      "account-1",
 		"x-codex-installation-id": "install-1",
 		"Accept":                  "text/event-stream",
@@ -79,7 +78,7 @@ func TestCodexProfileBuildsOneVersionedContract(t *testing.T) {
 			t.Errorf("header %s = %q, want %q", key, got, want)
 		}
 	}
-	if captured.Headers["session_id"] == "" || captured.Headers["conversation_id"] != captured.Headers["session_id"] {
+	if captured.Headers["session-id"] == "" || captured.Headers["thread-id"] != captured.Headers["session-id"] {
 		t.Fatalf("session identity headers = %#v", captured.Headers)
 	}
 
@@ -174,7 +173,7 @@ func TestCodexInspectionFetchesLiveVersionedModelCards(t *testing.T) {
 		t.Fatalf("Inspect() error = %v", err)
 	}
 	if captured.Method != http.MethodGet ||
-		captured.URL != "https://chatgpt.com/backend-api/codex/models?client_version=0.144.1" {
+		captured.URL != "https://chatgpt.com/backend-api/codex/models?client_version=0.172.0" {
 		t.Fatalf("inspection request = %#v", captured)
 	}
 	if captured.Headers["If-None-Match"] != `"manifest-v0"` ||
@@ -592,5 +591,49 @@ func cloneWireRequest(req *WireRequest) *WireRequest {
 		Headers:  headers,
 		Body:     append([]byte(nil), req.Body...),
 		Protocol: req.Protocol,
+	}
+}
+
+func TestCodexSessionHeadersAreScopedAndStable(t *testing.T) {
+	p := codexProfile{}
+	in := Invocation{Protocol: domain.ProtocolOpenAIResponses, Body: []byte(`{"input":"hi"}`), AffinityKey: "session", ThreadID: "first", WindowID: "window", CallerScope: "key-a", Credential: Credential{ID: "account-a"}}
+	headers := func() map[string]string {
+		t.Helper()
+		r, err := p.prepare(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Headers
+	}
+	a := headers()
+	in.RequestID = "another-request"
+	in.ThreadID = "second"
+	b := headers()
+	if a["session-id"] != b["session-id"] || a["thread-id"] == b["thread-id"] || b["x-client-request-id"] != b["thread-id"] || a["x-codex-window-id"] != b["x-codex-window-id"] || b["thread-id"] == "second" || b["OpenAI-Beta"] != "" {
+		t.Fatalf("incorrect session/thread/window header semantics")
+	}
+	in.CallerScope = "key-b"
+	c := headers()
+	if c["session-id"] == b["session-id"] || c["thread-id"] == b["thread-id"] {
+		t.Fatal("cross-caller header identity")
+	}
+}
+
+func TestCodexUltraFastWireTierRequiresAdmission(t *testing.T) {
+	p := codexProfile{}
+	in := Invocation{Protocol: domain.ProtocolOpenAIResponses, Body: []byte(`{"input":"hello","service_tier":" UltraFast "}`)}
+	if _, err := p.prepare(in); err == nil {
+		t.Fatal("unverified premium tier accepted")
+	}
+	in.ServiceTier = domain.ServiceTierUltraFast
+	wire, err := p.prepare(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Tier string `json:"service_tier"`
+	}
+	if err := json.Unmarshal(wire.Body, &body); err != nil || body.Tier != "ultrafast" {
+		t.Fatalf("wire tier=%q err=%v", body.Tier, err)
 	}
 }

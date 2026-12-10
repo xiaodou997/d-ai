@@ -2,6 +2,76 @@
 
 All notable changes to D-AI are documented in this file.
 
+## [Unreleased]
+
+- 请求详情提供余额和上游错误的处理指引。管理端按错误码、失败阶段、上游调用状态和账号筛选。
+- 上游账号同时显示配置状态、手动探测和近期调用。
+- 账号池标记模型观测来源，接入分组时检查凭据、模型和价卡。
+- Responses 续聊沿用生成上一轮响应的上游路由和凭据。旧版本创建或已失效的续聊引用需重发完整上下文。
+- 兼容上游将同步 JSON 响应误标为 SSE 的情况，保留实际用量。仅有推理、没有答案或工具调用的响应按失败处理。
+- Portal 的 DOMPurify 升级至 `3.5.1`。
+- 更新 Go 网络、加密与 OpenTelemetry 依赖，以及 Portal 的 Vue、Vite 和测试工具安全版本。
+- 演示文稿的间接依赖 `image-size` 升级至 `2.3.0`。
+- CI 与发布构建对齐 Go `1.27.4`、Bun `1.4.5` 和 Node.js `24.23.0`。
+
+## [0.3.27] - 2026-10-17
+
+### Changed
+- 一个 API-key 上游账号固定对应一个请求端点，地址、协议、认证和 API key 在连接编辑器中一次保存；账号概览展示连接配置，列表展示 API 格式。
+- 新建、更新、导入和旧端点接口统一限制为单端点，数据库 schema 47 增加账号唯一约束，防止并发写入第二个端点。
+- 升级脚本先检查每个账号恰好一个端点；异常旧数据会阻止升级，不自动删除连接。提供 schema 46 回退脚本，保留账号、端点 ID 和历史关联。
+
+## [0.3.26] - 2026-10-17
+
+### Upstream accounts and pools
+
+- Save API-key account credentials and endpoint connections together in one editor and transaction.
+- Edit OAuth account identities and tokens together; preserve blank credentials, reject duplicate imports, and retry only failed imports.
+- Fence token refresh and quota observations against concurrent account edits. Use the configured round-robin or weighted account selection.
+- Discover account-specific Codex model permissions and filter unavailable models while keeping unknown or stale observations eligible.
+- Query Codex, Claude OAuth, Gemini CLI and Antigravity subscription quota endpoints with bounded concurrency and shared refreshes. Failed or missing quota observations never imply exhaustion.
+- Show account models, observed quota and runtime restrictions independently, with explicit model discovery and quota refresh actions.
+
+### Protocol compatibility
+
+- Preserve Responses timestamps and align Gemini reasoning settings with the effective upstream model.
+- Use native Codex SSE and aggregate the completed snapshot for non-streaming clients, including tool calls and authoritative token usage.
+- Cover all four client surfaces against four OAuth profiles for streaming tool calls and tool results, plus cancellation, retry and failure accounting.
+
+### Upgrade notes
+
+- No new database migration; the schema contract remains v46.
+- See `docs/ACCOUNT_POOL_ACCEPTANCE.md` for manual acceptance with real upstream accounts.
+
+## [0.3.25] - 2026-09-20
+
+### Security and authorization
+
+- Protect invitation bearer credentials, bind invitation use to an active tenant, and refresh the invitation authentication contract.
+- Enforce disabled OAuth-pool boundaries when resolving active pool credentials.
+- Encrypt sensitive upstream endpoint headers, including caller-supplied sensitive headers, before persistence.
+- Sign async-task webhook deliveries with JWKS-verifiable signatures and cover the signed-delivery path with regression tests.
+- Redact endpoint secrets from diagnostics and close sensitive diagnostic read paths.
+- Expand multi-tenant ownership coverage for user API keys and subscription orders, and scope top-up order detail access by billing scene.
+
+### Network security
+
+- Harden remote image downloads against SSRF.
+- Guard direct upstream HTTP egress, pin validated destination addresses, and pin proxy request targets after validation.
+
+### Reliability
+
+- Preserve disabled API-key and proxy states across patch/update operations.
+- Preserve nullable API-key limits on patch.
+
+### Upgrade notes
+
+- No new database migration is introduced in v0.3.25; the schema contract remains at v46.
+
+### Validation
+
+- Re-run the complete Go and Portal suites, PostgreSQL no-skip gates, authorization and OpenAPI contracts, ownership regressions, release artifacts, SBOM/provenance, hardened production image, and HIGH/CRITICAL container vulnerability baseline.
+
 ## [0.3.24] - 2026-09-19
 
 ### Security and authorization

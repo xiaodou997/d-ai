@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/serving"
 	"xiaodou/dai/internal/ai/testsupport"
 )
 
@@ -27,6 +29,8 @@ func TestRequestRecordsSeparateErrorsAndScopeFinancialEvidence(t *testing.T) {
 			req.ProviderTerminalState = domain.ProviderTerminalFailed
 			req.ErrorCode = "upstream_error"
 			req.ErrorMessage = "上游报错"
+			req.UpstreamAttempted = true
+			req.Attempts[0].Outcome = serving.ResultRateLimited
 		}
 		if id == "foreign" {
 			req.Subject.TenantID = "other"
@@ -70,6 +74,18 @@ func TestRequestRecordsSeparateErrorsAndScopeFinancialEvidence(t *testing.T) {
 	}
 	if len(failures.Records) != 1 || failures.Records[0].RequestID != "error" || failures.Records[0].Charge.State != "waived" {
 		t.Fatalf("error classification: %+v", failures)
+	}
+	if failure := failures.Records[0].Error; failure == nil || failure.Reason != domain.FailureUpstreamRateLimited {
+		t.Fatalf("missing public upstream rate limit reason: %+v", failure)
+	}
+	filtered := domain.RecordQuery{RecordScope: domain.RecordScope{Admin: true}, Kind: "errors", ErrorCode: "upstream_error", UpstreamAttempt: "attempted"}
+	result, err := store.Records(ctx, filtered)
+	if err != nil || len(result.Records) != 1 || result.Records[0].UpstreamAttempted == nil || !*result.Records[0].UpstreamAttempted {
+		t.Fatalf("attempted error filter: %+v, %v", result, err)
+	}
+	totals, err := store.RecordSummary(ctx, filtered)
+	if err != nil || totals.Requests != 1 || totals.Errors != 1 {
+		t.Fatalf("filtered totals: %+v, %v", totals, err)
 	}
 	if _, err = store.Record(ctx, scope, "foreign"); err != domain.ErrNotFound {
 		t.Fatalf("foreign detail allowed: %v", err)
@@ -219,5 +235,78 @@ func TestRecordDisplayEvidenceAndRoleProjection(t *testing.T) {
 	}
 	if summary.TotalTokens != 99 || summary.TokenSamples != 3 {
 		t.Fatalf("protocol totals: %+v", summary)
+	}
+}
+
+func TestRecordLoadsAttemptsFromSettlementPartition(t *testing.T) {
+	ctx := context.Background()
+	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(ctx)
+	store := NewRequestStore(pool, fixedUsageBiller{}, nil)
+	req := usageCompletionRequest("partition-detail", "tenant-detail", "user-detail")
+	req.Attempts = append(req.Attempts, req.Attempts[0])
+	if err := store.Log(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	// A row with the same ID on a different day is not part of this settlement.
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_request_attempts(created_at,request_id,ordinal,facts,outcome)
+ SELECT created_at+interval '24 hours',request_id,3,'{}','success' FROM bill_settlements WHERE request_id=$1`, req.RequestID)
+	row, err := store.Record(ctx, domain.RecordScope{Admin: true}, req.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(row.Attempts) != 2 {
+		t.Fatalf("attempts = %s", row.Attempts)
+	}
+	for i, raw := range row.Attempts {
+		var attempt struct {
+			Ordinal int `json:"ordinal"`
+		}
+		if err := json.Unmarshal(raw, &attempt); err != nil || attempt.Ordinal != i+1 {
+			t.Fatalf("attempt %d = %s, error = %v", i+1, raw, err)
+		}
+	}
+	tenant, err := store.Record(ctx, domain.RecordScope{TenantID: "tenant-detail"}, req.RequestID)
+	if err != nil || len(tenant.Attempts) != 0 {
+		t.Fatalf("tenant attempts = %s, error = %v", tenant.Attempts, err)
+	}
+}
+
+func TestRecordFindsScopedSettlementWithoutMatchingRegistration(t *testing.T) {
+	ctx := context.Background()
+	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(ctx)
+	store := NewRequestStore(pool, nil, nil)
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO bill_settlements(created_at,request_id,tenant_id,user_id,state,reason)
+ VALUES(now()-interval '1 minute','legacy-detail','tenant-detail','user-detail','waived','test'),
+       (now(),'legacy-detail','tenant-detail','another-user','waived','test')`)
+	scope := domain.RecordScope{TenantID: "tenant-detail", UserID: "user-detail", EndUser: true}
+	check := func() {
+		t.Helper()
+		row, err := store.Record(ctx, scope, "legacy-detail")
+		if err != nil || row.UserID != scope.UserID || row.Charge.State != "waived" || row.ExecutionAvailable || row.DiagnosticsAvailable {
+			t.Fatalf("scoped historical detail = %+v, error = %v", row, err)
+		}
+		if _, err := store.Record(ctx, domain.RecordScope{TenantID: "foreign"}, "legacy-detail"); err != domain.ErrNotFound {
+			t.Fatalf("foreign detail error = %v", err)
+		}
+	}
+	check()
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO ai_request_keys(request_id,registered_at,tenant_id,user_id,epoch,lease_until)
+ SELECT s.request_id,s.created_at,s.tenant_id,s.user_id,c.epoch,now()
+ FROM bill_settlements s CROSS JOIN bill_record_control c WHERE s.request_id='legacy-detail' AND s.user_id='another-user'`)
+	// A registered row outside this scope cannot hide the older visible row.
+	check()
+	mustExecUsageRepo(t, ctx, pool, `UPDATE ai_request_keys SET registered_at=registered_at-interval '1 month' WHERE request_id='legacy-detail'`)
+	check()
+	row, err := store.Record(ctx, domain.RecordScope{Admin: true}, "legacy-detail")
+	if err != nil || row.UserID != "another-user" {
+		t.Fatalf("latest historical detail = %+v, error = %v", row, err)
 	}
 }

@@ -47,6 +47,7 @@ type ResolutionUSDPrice struct {
 // TokenPriceTier is shared with the rebuilt billing core so validation and
 // selection rules cannot diverge between legacy runtime and vNext code.
 type TokenPriceTier = corebilling.TokenPriceTier
+type TokenRates = corebilling.TokenRates
 
 // PriceBookEntry 是价格表里某个模型的一行 USD 定价。
 type PriceBookEntry struct {

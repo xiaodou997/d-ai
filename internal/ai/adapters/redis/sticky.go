@@ -3,6 +3,7 @@ package redis
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -78,4 +79,43 @@ func (s *RedisSticky) SetBinding(ctx context.Context, tenantID, identity, model,
 // DeleteBinding removes the binding for a conversation.
 func (s *RedisSticky) DeleteBinding(ctx context.Context, tenantID, identity, model, convID string) error {
 	return s.rdb.Del(ctx, s.key(tenantID, identity, model, convID)).Err()
+}
+
+func responseAnchorKey(tenantID, identity, responseID string) string {
+	digest := sha256.Sum256([]byte(tenantID + "\x00" + identity + "\x00" + responseID))
+	return fmt.Sprintf("dai:responses-anchor:%x", digest)
+}
+
+func (s *RedisSticky) GetResponseAnchor(ctx context.Context, tenantID, identity, responseID string) (*routing.ResponseAnchor, error) {
+	raw, err := s.rdb.Get(ctx, responseAnchorKey(tenantID, identity, responseID)).Bytes()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var anchor *routing.ResponseAnchor
+	if err := json.Unmarshal(raw, &anchor); err != nil {
+		return nil, err
+	}
+	return anchor, nil
+}
+
+// Ambiguous IDs cannot safely identify a continuation when two upstreams emit
+// the same ID for the same caller. Keep the conflict until the normal expiry.
+var saveResponseAnchor = redis.NewScript(`
+local current = redis.call('GET', KEYS[1])
+local anchor = ARGV[1]
+if current and current ~= anchor then
+    anchor = 'null'
+end
+return redis.call('SET', KEYS[1], anchor, 'PX', ARGV[2])
+`)
+
+func (s *RedisSticky) SetResponseAnchor(ctx context.Context, tenantID, identity, responseID string, anchor routing.ResponseAnchor) error {
+	raw, err := json.Marshal(anchor)
+	if err != nil {
+		return err
+	}
+	return saveResponseAnchor.Run(ctx, s.rdb, []string{responseAnchorKey(tenantID, identity, responseID)}, raw, stickyTTL.Milliseconds()).Err()
 }

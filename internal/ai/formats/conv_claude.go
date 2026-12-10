@@ -133,7 +133,7 @@ func claudeResponseFrom(body json.RawMessage) (*Response, bool) {
 		},
 		Content:    content,
 		StopReason: sr,
-		Usage:      claudeUsageToCanonical(field(obj, "usage")),
+		Usage:      mergeClaudeUsage(nil, field(obj, "usage")),
 		Extensions: collectExtensions(obj, "claude",
 			"id", "type", "role", "model", "content", "stop_reason", "stop_sequence", "usage"),
 	}
@@ -795,25 +795,44 @@ func writeClaudeThinking(out map[string]any, req *Request) {
 	}
 }
 
-func claudeUsageToCanonical(raw json.RawMessage) *Usage {
+// The canonical input total includes cache reads and writes. Anthropic reports
+// uncached input separately, and can send the cache counters in a later event.
+func mergeClaudeUsage(u *Usage, raw json.RawMessage) *Usage {
 	obj, ok := decodeObject(raw)
 	if !ok {
-		return nil
+		return u
 	}
-	input, _ := asUint(field(obj, "input_tokens"))
-	output, _ := asUint(field(obj, "output_tokens"))
-	u := &Usage{InputTokens: input, OutputTokens: output, TotalTokens: input + output}
-	u.CacheReadTokens, _ = asUint(field(obj, "cache_read_input_tokens"))
-	u.CacheWriteTokens, _ = asUint(field(obj, "cache_creation_input_tokens"))
+	if u == nil {
+		u = &Usage{}
+	}
+	uncached := u.uncachedInput()
+	update := func(fields map[string]json.RawMessage, key string, value *uint64) {
+		var n uint64
+		raw := fields[key]
+		if len(raw) != 0 && string(raw) != "null" && json.Unmarshal(raw, &n) == nil {
+			*value = n
+		}
+	}
+	update(obj, "input_tokens", &uncached)
+	update(obj, "output_tokens", &u.OutputTokens)
+	update(obj, "cache_read_input_tokens", &u.CacheReadTokens)
+	update(obj, "cache_creation_input_tokens", &u.CacheWriteTokens)
 	if cc, ok := decodeObject(field(obj, "cache_creation")); ok {
-		u.CacheCreationEphemeral5mTok, _ = asUint(field(cc, "ephemeral_5m_input_tokens"))
-		u.CacheCreationEphemeral1hTok, _ = asUint(field(cc, "ephemeral_1h_input_tokens"))
+		update(cc, "ephemeral_5m_input_tokens", &u.CacheCreationEphemeral5mTok)
+		update(cc, "ephemeral_1h_input_tokens", &u.CacheCreationEphemeral1hTok)
 	}
+	u.InputTokens = uncached + u.CacheReadTokens + u.CacheWriteTokens
+	u.TotalTokens = u.InputTokens + u.OutputTokens
 	return u
 }
 
+func (u *Usage) uncachedInput() uint64 {
+	afterReads := u.InputTokens - min(u.InputTokens, u.CacheReadTokens)
+	return afterReads - min(afterReads, u.CacheWriteTokens)
+}
+
 func canonicalUsageToClaude(u *Usage) json.RawMessage {
-	out := map[string]any{"input_tokens": u.InputTokens, "output_tokens": u.OutputTokens}
+	out := map[string]any{"input_tokens": u.uncachedInput(), "output_tokens": u.OutputTokens}
 	if u.CacheReadTokens > 0 {
 		out["cache_read_input_tokens"] = u.CacheReadTokens
 	}

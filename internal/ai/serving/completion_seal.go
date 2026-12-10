@@ -11,6 +11,7 @@ import (
 
 func (s *ExecuteStep) sealCompletion(req *Request) error {
 	if s.CompletionRecorder == nil {
+		s.rememberResponseAnchor(req)
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -23,6 +24,7 @@ func (s *ExecuteStep) sealCompletion(req *Request) error {
 		req.HTTPStatus = 503
 		return apiError(503, req.ErrorCode, req.ErrorMessage)
 	}
+	s.rememberResponseAnchor(req)
 	return nil
 }
 

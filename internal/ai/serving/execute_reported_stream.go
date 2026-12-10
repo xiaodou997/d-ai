@@ -224,6 +224,12 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 				markProviderTerminal(req, domain.ProviderTerminalIncomplete)
 			}
 			if finalEvent && req.ProviderTerminalState == domain.ProviderTerminalCompleted {
+				reasoningOnly, _ := noteResponsesCompletion(req, ev.data, true)
+				if reasoningOnly {
+					markProviderTerminal(req, domain.ProviderTerminalFailed)
+					req.ErrorCode, req.ErrorMessage = "upstream_empty_response", reasoningOnlyResponseMessage
+					break
+				}
 				req.HTTPStatus = http.StatusOK
 				if err := s.sealCompletion(req); err != nil {
 					return err

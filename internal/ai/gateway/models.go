@@ -35,6 +35,7 @@ type anthropicModelItem struct {
 }
 
 func (s *Gateway) handleListModels(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	auth, ok := runtimeAuthFromContext(r.Context())
 	if !ok {
 		WriteRuntimeErrorByProtocol(w, clientProtoFromRequest(r),
@@ -128,7 +129,7 @@ func (s *Gateway) callableModels(r *http.Request, auth RuntimeAuth) ([]string, e
 		LEFT JOIN ai_credential_pools cp
 		  ON gt.target_kind = 'oauth_pool' AND cp.id = gt.target_id
 		WHERE gt.status = 'active'
-		  AND g.tenant_id = $1
+		  AND g.tenant_id = $1 AND g.id = $3::uuid
 		  AND ($2::text = '' OR g.user_default_visible OR ug.id IS NOT NULL)
 		  AND (
 		    (gt.target_kind = 'direct_upstream' AND a.status = 'active' AND ae.id IS NOT NULL)
@@ -144,7 +145,7 @@ func (s *Gateway) callableModels(r *http.Request, auth RuntimeAuth) ([]string, e
 		    )
 		  )
 		ORDER BY um.model_code ASC
-	`, auth.Subject.TenantID, auth.Subject.UserID)
+	`, auth.Subject.TenantID, auth.Subject.UserID, auth.Subject.GroupID)
 	if err != nil {
 		return nil, err
 	}

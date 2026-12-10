@@ -1046,7 +1046,7 @@ export interface paths {
         post?: never;
         /**
          * 删除 OAuth 凭证池
-         * @description 删除凭证池会级联删除池内 OAuth credential；若存在上游部署引用，数据库会拒绝删除。
+         * @description 仅允许删除无账号且无分组引用的凭证池；池内显式模型绑定会一并删除。
          */
         delete: operations["ai-delete-credential-pool"];
         options?: never;
@@ -1067,7 +1067,7 @@ export interface paths {
         };
         /**
          * OAuth 凭证池可用模型
-         * @description 优先通过版本化客户端 Profile 在线发现模型，并以缓存、最后成功快照或内置目录降级。
+         * @description 分别识别各启用账号的模型并汇总去重。支持主动刷新，以账号缓存、最后成功快照或内置目录降级；内置目录不代表账号权限。
          */
         get: operations["ai-get-pool-available-models"];
         put?: never;
@@ -1093,7 +1093,7 @@ export interface paths {
         put?: never;
         /**
          * 导入 OAuth 凭证
-         * @description 向指定凭证池导入 OAuth credential。响应只返回非敏感展示字段，不返回 access token、refresh token 或密文。
+         * @description 向指定凭证池导入 OAuth credential；同一账号重复导入返回冲突，请通过编辑更新原账号。不同工作区分别保留。响应不返回 token 或密文。
          */
         post: operations["ai-import-pool-credential"];
         delete?: never;
@@ -1120,8 +1120,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 更新 OAuth 凭证状态/权重
-         * @description 管理侧只允许在 active/disabled 间切换状态；invalid 由运行时失败路径维护。
+         * 编辑 OAuth 账号
+         * @description 原子更新账号信息、权重和状态，并可替换 OAuth 令牌。空令牌字段保留原值；账号 ID 和历史记录保持不变。
          */
         patch: operations["ai-update-pool-credential"];
         trace?: never;
@@ -1157,7 +1157,7 @@ export interface paths {
         put?: never;
         /**
          * 导入凭证池可用模型到显式绑定
-         * @description 把当前在线目录、缓存快照或版本化 fallback 中选中的模型创建为显式上游模型绑定（去重幂等）。
+         * @description 导入模型绑定。已验证模型默认启用，未验证模型保存为停用绑定。
          */
         post: operations["ai-import-pool-available-models"];
         delete?: never;
@@ -1389,7 +1389,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 邀请码列表 */
+        /**
+         * 邀请码列表
+         * @description 返回可直接用于注册的完整邀请码，因此读取也要求近期重新认证。
+         */
         get: operations["tenant-list-invitations"];
         put?: never;
         /** 创建邀请码 */
@@ -3829,7 +3832,7 @@ export interface paths {
         head?: never;
         /**
          * 更新上游账号
-         * @description 更新上游账号元数据或 API Key；请求端点通过独立 Endpoint API 管理。
+         * @description 在同一事务内更新账号资料、API Key 和完整请求端点配置；省略 endpoints 时保留原端点。
          */
         patch: operations["ai-update-upstream-account"];
         trace?: never;
@@ -4907,7 +4910,7 @@ export interface components {
              */
             created_at?: number;
             description?: string;
-            /** @description 账号支持的请求端点；同一 API 格式至多一个 */
+            /** @description 账号唯一的请求端点；保留数组结构兼容现有客户端 */
             endpoints: components["schemas"]["AccountEndpointDTO"][] | null;
             /** @description 上游账号 ID */
             id: string;
@@ -4994,6 +4997,21 @@ export interface components {
              * @description 更新时间，Unix 毫秒
              */
             updated_at?: number;
+        };
+        AccountEndpointUpdateRequest: {
+            /** @enum {string} */
+            api_format: "openai_chat" | "openai_responses" | "openai_embeddings" | "openai_images" | "anthropic_messages" | "gemini_generate" | "gemini_embeddings";
+            auth_header?: string;
+            /** @enum {string} */
+            auth_scheme?: "format_default" | "bearer" | "anthropic_api_key" | "gemini_api_key" | "custom_header";
+            base_url: string;
+            /** @description 端点附加请求头；编辑时敏感字段值为 ***REDACTED*** 表示保留原值，删除字段表示删除请求头 */
+            extra_headers?: unknown;
+            /** @description 已有端点 ID；为空创建端点 */
+            id?: string;
+            path_override?: string;
+            /** @enum {string} */
+            status?: "active" | "disabled";
         };
         AccountEndpointWriteRequest: {
             /**
@@ -5354,7 +5372,7 @@ export interface components {
             created_by?: string;
             /**
              * Format: int64
-             * @description 过期时间，Unix 毫秒；为空表示不过期
+             * @description 过期时间，Unix 毫秒；创建时为空表示不过期；更新时字段缺省保留，显式 null 或 0 清除过期时间
              */
             expires_at?: number | null;
             /** @description 密钥唯一绑定的分组 ID */
@@ -5365,11 +5383,11 @@ export interface components {
             name: string;
             /**
              * Format: int64
-             * @description 额度上限，单位 micro-USD；为空表示无限制
+             * @description 额度上限，单位 micro-USD；创建时为空表示无限制；更新时字段缺省保留，显式 null 清为无限制
              */
             quota_limit_micro_usd?: number | null;
             /**
-             * @description 状态；为空默认 active
+             * @description 状态；创建时为空默认 active，更新时为空保留当前状态
              * @enum {string}
              */
             status?: "active" | "disabled";
@@ -5903,7 +5921,7 @@ export interface components {
              */
             concurrency_limit?: number;
             description?: string;
-            /** @description 账号支持的请求端点；同一 API 格式至多一个 */
+            /** @description 账号唯一的请求端点，必须且只能配置一个 */
             endpoints: components["schemas"]["AccountEndpointWriteRequest"][] | null;
             /** @description 账号名称 */
             name: string;
@@ -6086,6 +6104,22 @@ export interface components {
             paymentRef?: string;
             tenantId: string;
         };
+        CredentialModelCatalog: {
+            credential_id: string;
+            models: string[] | null;
+            /**
+             * Format: int64
+             * @description 观测时间，Unix 毫秒
+             */
+            observed_at?: number;
+            /** @enum {string} */
+            source: "live" | "cache" | "stale" | "unknown";
+            /**
+             * Format: int64
+             * @description 有效截止时间，Unix 毫秒
+             */
+            valid_until?: number;
+        };
         CredentialPoolDTO: {
             /**
              * Format: uri
@@ -6177,6 +6211,36 @@ export interface components {
             items: components["schemas"]["CredentialPoolDTO"][] | null;
             /** Format: int64 */
             total: number;
+        };
+        CredentialQuota: {
+            credits_available?: boolean;
+            model?: string;
+            /** Format: int64 */
+            observed_at: number;
+            source: string;
+            windows: components["schemas"]["CredentialQuotaWindow"][] | null;
+        };
+        CredentialQuotaInspection: {
+            /**
+             * Format: int64
+             * @description 上次主动查询时间，Unix 毫秒
+             */
+            observed_at?: number;
+            /** @enum {string} */
+            state: "live" | "cache" | "unknown" | "failed" | "unsupported";
+        };
+        CredentialQuotaWindow: {
+            key: string;
+            /** Format: double */
+            limit?: number;
+            /** Format: double */
+            remaining?: number;
+            /** Format: int64 */
+            reset_at?: number;
+            /** Format: double */
+            used_percent?: number;
+            /** Format: int64 */
+            window_minutes?: number;
         };
         CustomerPortalBrandOutputBody: {
             /**
@@ -6722,6 +6786,7 @@ export interface components {
             input_per_1m_usd: number;
             /** Format: double */
             output_per_1m_usd: number;
+            ultra_fast?: components["schemas"]["UltraFastTokenRatesDTO"];
             /** Format: int64 */
             up_to_input_tokens: number | null;
         };
@@ -8118,11 +8183,17 @@ export interface components {
              * @example https://example.com/schemas/PoolAvailableModelsDTO.json
              */
             readonly $schema?: string;
+            /** @description 逐账号的独立模型目录；池目录取已观测模型的并集 */
+            accounts: components["schemas"]["CredentialModelCatalog"][] | null;
             /**
              * @description 固定供应商类型
              * @enum {string}
              */
             fixed_provider_type: "codex" | "claude_oauth" | "gemini_cli" | "antigravity";
+            /** @description 逐模型来源，live、cache、stale 或 fallback */
+            model_sources: {
+                [key: string]: string;
+            };
             /** @description 当前可用上游模型 */
             models: string[] | null;
             /**
@@ -8197,6 +8268,8 @@ export interface components {
              * @description 最后使用时间，Unix 毫秒
              */
             last_used_at?: number;
+            /** @description 该账号的模型观测；未知、过期或内置目录不限制调度 */
+            model_catalog?: components["schemas"]["CredentialModelCatalog"];
             /** @description 凭证名称 */
             name: string;
             /** @description 凭证池 ID */
@@ -8206,6 +8279,10 @@ export interface components {
              * @enum {string}
              */
             provider_type: "codex" | "claude_oauth" | "gemini_cli" | "antigravity";
+            /** @description 主动配额查询状态，与认证状态和配额数值独立 */
+            quota_inspection?: components["schemas"]["CredentialQuotaInspection"];
+            /** @description 最近一次上游响应头或主动查询报告的配额；没有数据表示未知 */
+            quotas?: components["schemas"]["CredentialQuota"][] | null;
             /** @description 授权范围 */
             scope: string;
             /**
@@ -8238,11 +8315,30 @@ export interface components {
              * @example https://example.com/schemas/PoolCredentialPatchRequest.json
              */
             readonly $schema?: string;
+            /** @description 新的 access token；空值保留原值，只写不读 */
+            access_token?: string;
+            /** @description 合并更新账户身份信息 */
+            auth_metadata?: {
+                [key: string]: unknown;
+            };
+            /** @description 账号邮箱 */
+            email?: string;
+            /**
+             * Format: int64
+             * @description 新 token 到期时间，Unix 秒
+             */
+            expires_at?: number;
+            /** @description 账号显示名称 */
+            name?: string;
+            /** @description 新的 refresh token；空值保留原值，只写不读 */
+            refresh_token?: string;
+            scope?: string;
             /**
              * @description 凭证管理状态；仅允许 active/disabled
              * @enum {string}
              */
             status?: "active" | "disabled";
+            token_type?: string;
             /**
              * Format: int64
              * @description 权重；0 表示保留为 0
@@ -8292,7 +8388,7 @@ export interface components {
             user_id?: string;
             /**
              * Format: int64
-             * @description 权重；为空或 0 时默认 100
+             * @description 权重；为空时默认 100，0 不接收新的加权会话
              */
             weight?: number;
         };
@@ -8562,7 +8658,10 @@ export interface components {
             password?: string;
             /** @enum {string} */
             proxyType: "http" | "socks5";
-            /** @enum {string} */
+            /**
+             * @description 状态；创建时为空默认 active，更新时为空保留当前状态
+             * @enum {string}
+             */
             status?: "active" | "disabled";
             username?: string;
             /** Format: int64 */
@@ -8800,6 +8899,7 @@ export interface components {
             code: string;
             message: string;
             origin: string;
+            reason?: string;
             stage: string;
         };
         RecordPage: {
@@ -8980,6 +9080,7 @@ export interface components {
             tokens: components["schemas"]["RecordTokens"];
             /** Format: int64 */
             total_ms: number | null;
+            upstream_attempted: boolean | null;
             user_id?: string;
         };
         ResolutionUSDDTO: {
@@ -9348,6 +9449,7 @@ export interface components {
         RuntimeAPIError: {
             code: string;
             message: string;
+            reason?: string;
             type: string;
         };
         RuntimeAPIErrorResponse: {
@@ -10016,6 +10118,11 @@ export interface components {
             endUserCount: number;
             /** Format: int64 */
             inviteCodeCount: number;
+            /**
+             * Format: int64
+             * @description 当前启用且余额不超过 1 USD 的终端用户总数，不受时间范围或分页限制
+             */
+            lowBalanceUserCount: number;
             /** Format: int64 */
             settlementIncomeMicroUsd: number;
             /** Format: int64 */
@@ -10244,7 +10351,7 @@ export interface components {
              * @description 分组零售价格表原价USD 金额
              */
             retail_base_usd: number;
-            /** @description 服务档位：standard/fast */
+            /** @description 服务档位：standard/fast/ultrafast */
             service_tier: string;
             /** @description 是否流式请求 */
             stream: boolean;
@@ -10338,6 +10445,8 @@ export interface components {
              * @description 输出每 100 万 token 的 USD 单价
              */
             output_per_1m_usd: number;
+            /** @description Ultra Fast 独立 USD/百万 token 单价，未配置时关闭 */
+            ultra_fast?: components["schemas"]["UltraFastTokenRatesDTO"];
             /**
              * Format: int64
              * @description 包含边界的最大输入 token；null 表示无上限
@@ -10467,6 +10576,16 @@ export interface components {
             amountUsd: number;
             timeLabel: string;
         };
+        UltraFastTokenRatesDTO: {
+            /** Format: double */
+            cache_read_per_1m_usd: number;
+            /** Format: double */
+            cache_write_per_1m_usd: number;
+            /** Format: double */
+            input_per_1m_usd: number;
+            /** Format: double */
+            output_per_1m_usd: number;
+        };
         UpdateAccountRequest: {
             /**
              * Format: uri
@@ -10482,6 +10601,8 @@ export interface components {
              */
             concurrency_limit?: number;
             description?: string;
+            /** @description 与账号及 API Key 原子保存的唯一端点；省略或 null 保留原配置 */
+            endpoints?: components["schemas"]["AccountEndpointUpdateRequest"][] | null;
             /** @description 账号名称 */
             name: string;
             /** @description 租户结算价格表 ID；为空不绑定 */
@@ -10904,6 +11025,10 @@ export interface components {
         UpstreamAccountTransferBindingDTO: {
             capability_type: string;
             /** Format: int64 */
+            codex_context_window?: number;
+            /** @enum {string} */
+            codex_image_input?: "auto" | "text" | "text_image";
+            /** Format: int64 */
             image_edit_max_output_count?: number;
             image_edit_transport?: string;
             /** Format: int64 */
@@ -10932,6 +11057,16 @@ export interface components {
             readonly $schema?: string;
             /** @description 能力类型 */
             capability_type: string;
+            /**
+             * Format: int64
+             * @description Codex 声明的上下文窗口；0 表示自动
+             */
+            codex_context_window?: number;
+            /**
+             * @description Codex 图片输入声明
+             * @enum {string}
+             */
+            codex_image_input?: "auto" | "text" | "text_image";
             /**
              * Format: int64
              * @description 创建时间，Unix 毫秒
@@ -10988,6 +11123,16 @@ export interface components {
              * @enum {string}
              */
             capability_type?: "chat" | "image" | "video" | "embedding" | "audio_tts" | "audio_stt" | "rerank";
+            /**
+             * Format: int64
+             * @description 声明上下文窗口，0 恢复自动
+             */
+            codex_context_window?: number;
+            /**
+             * @description 声明输入模态；auto 恢复自动
+             * @enum {string}
+             */
+            codex_image_input?: "auto" | "text" | "text_image";
             /**
              * Format: int64
              * @description 图生图单次最大输出张数
@@ -11074,6 +11219,11 @@ export interface components {
             excluded: number;
             /** Format: int64 */
             failures: number;
+            /** Format: int64 */
+            last_attempt_at?: number;
+            last_attempt_outcome?: string;
+            /** Format: int64 */
+            last_success_at?: number;
             /** Format: int64 */
             model_count: number;
             models: components["schemas"]["UpstreamModelStability"][] | null;
@@ -11593,7 +11743,7 @@ export interface components {
             request_source: string;
             /** @description 响应摘要状态 */
             response_summary_state: string;
-            /** @description 服务档位：standard/fast */
+            /** @description 服务档位：standard/fast/ultrafast */
             service_tier: string;
             /** @description 是否流式请求 */
             stream: boolean;
@@ -11881,6 +12031,7 @@ export interface components {
             /** Format: int64 */
             created_at: number;
             error_message?: string;
+            error_reason?: string;
             id: string;
             /** Format: int64 */
             image_count: number;
@@ -14314,7 +14465,10 @@ export interface operations {
     };
     "ai-get-pool-available-models": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 主动重新识别启用账号的模型，忽略缓存有效期 */
+                refresh?: boolean;
+            };
             header?: never;
             path: {
                 /** @description 凭证池 ID */
@@ -14346,7 +14500,10 @@ export interface operations {
     };
     "ai-list-pool-credentials": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 主动查询各账号的上游配额；失败时保留已有观测 */
+                refresh_quota?: boolean;
+            };
             header?: never;
             path: {
                 /** @description 凭证池 ID */
@@ -22805,6 +22962,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -22947,6 +23108,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -22990,6 +23155,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -23033,6 +23202,10 @@ export interface operations {
                 user_name?: string;
                 group?: string;
                 api_key_name?: string;
+                error_code?: string;
+                error_stage?: string;
+                upstream_attempt?: "attempted" | "not_attempted" | "unknown";
+                upstream_account_id?: string;
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;

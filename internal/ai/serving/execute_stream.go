@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,19 +31,32 @@ import (
 // the client receives a vanilla Gemini response.
 // ============================================================================
 
+func compactionEnvelope(body []byte, allowImplicitObject bool) ([]byte, error) {
+	var src struct {
+		Object string          `json:"object"`
+		Output json.RawMessage `json:"output"`
+	}
+	if err := json.Unmarshal(body, &src); err != nil {
+		return nil, err
+	}
+	if (src.Object != "response.compaction" && !(allowImplicitObject && src.Object == "")) || len(src.Output) == 0 || src.Output[0] != '[' {
+		return nil, errors.New("expected compacted output array")
+	}
+	if src.Object != "" {
+		return body, nil
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, err
+	}
+	envelope["object"] = json.RawMessage(`"response.compaction"`)
+	return json.Marshal(envelope)
+}
+
 func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *UpstreamResponse, w http.ResponseWriter) error {
-	bodyReader := &responseBodyReader{r: resp.Body, onFirstByte: dc.syncBodyPhase}
-	bodyBytes, err := io.ReadAll(io.LimitReader(bodyReader, syncBodyLimit(req)))
+	bodyBytes, err := readSyncResponseBody(dc, req, resp)
 	if err != nil {
-		if cause := dc.cause(); cause != nil {
-			err = cause
-		}
-		// Body read failed before anything was written downstream — retryable.
-		return &precommitError{
-			cause:      err,
-			httpStatus: resp.StatusCode,
-			message:    "read upstream body: " + err.Error(),
-		}
+		return err
 	}
 	req.UpstreamResponseBody = bodyBytes
 	observeReportedUsage(req, s.Bridge.NormalizeResponseBody(req, bodyBytes), "json")
@@ -61,11 +75,21 @@ func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *Up
 	bodyBytes = s.Bridge.NormalizeResponseBody(req, bodyBytes)
 	bodyBytes = s.restorePII(req, bodyBytes)
 	bodyBytes = egress.SanitizeJSON(bodyBytes, policy)
+	compact := domain.IsResponsesCompactPath(req.ClientPath)
+	if compact && resp.StatusCode >= 200 && resp.StatusCode < 300 && !payloadIsError(bodyBytes) {
+		bodyBytes, err = compactionEnvelope(bodyBytes, req.Candidate.FixedProviderType == domain.FixedProviderCodex)
+		if err != nil {
+			return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "invalid upstream compaction response"}
+		}
+	}
 
 	// Extract the assistant reply for the audit log from the original body
 	// (before model-name rewrite, but model identity is captured separately).
-	req.AuditResponseMessage = audit.ExtractSyncResponseMessage(req.UpstreamResponseBody, req.Candidate.Protocol)
-	req.AuditResponseMessage = s.restorePII(req, req.AuditResponseMessage)
+	// Standalone compaction can echo prior messages in the new input window.
+	if !compact {
+		req.AuditResponseMessage = audit.ExtractSyncResponseMessage(req.UpstreamResponseBody, req.Candidate.Protocol)
+		req.AuditResponseMessage = s.restorePII(req, req.AuditResponseMessage)
+	}
 	updateResponseSummaryState(req, req.AuditResponseMessage, true)
 
 	// A 200 whose body is actually an error object is a failed attempt — fail
@@ -76,6 +100,10 @@ func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *Up
 			httpStatus: http.StatusOK,
 			message:    "upstream returned 200 with an error body: " + truncateValidUTF8(string(bytes.TrimSpace(bodyBytes)), 256),
 		}
+	}
+
+	if err := checkResponsesSyncCompletion(req, bodyBytes, resp.StatusCode); err != nil {
+		return err
 	}
 
 	// Side-channel: usage for billing. ExtractSyncUsage returns a zero value
@@ -115,6 +143,22 @@ func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *Up
 	markClientDelivery(req, domain.ClientDeliveryComplete)
 	req.HTTPStatus = resp.StatusCode
 	return nil
+}
+
+func readSyncResponseBody(dc *deadlineController, req *Request, resp *UpstreamResponse) ([]byte, error) {
+	reader := &responseBodyReader{r: resp.Body, onFirstByte: dc.syncBodyPhase}
+	limit := syncBodyLimit(req)
+	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		if cause := dc.cause(); cause != nil {
+			err = cause
+		}
+		return nil, &precommitError{cause: err, httpStatus: resp.StatusCode, message: "read upstream body: " + err.Error()}
+	}
+	if int64(len(body)) > limit {
+		return nil, &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "upstream response exceeded the size limit"}
+	}
+	return body, nil
 }
 
 // responseBodyReader keeps the first-byte timer active until body data arrives.
@@ -509,13 +553,9 @@ func applyCanonicalUsage(req *Request, u *corebridge.Usage) {
 }
 
 func (s *ExecuteStep) executeSyncConvert(dc *deadlineController, req *Request, resp *UpstreamResponse, w http.ResponseWriter) error {
-	bodyReader := &responseBodyReader{r: resp.Body, onFirstByte: dc.syncBodyPhase}
-	bodyBytes, err := io.ReadAll(io.LimitReader(bodyReader, syncBodyLimit(req)))
+	bodyBytes, err := readSyncResponseBody(dc, req, resp)
 	if err != nil {
-		if cause := dc.cause(); cause != nil {
-			err = cause
-		}
-		return &precommitError{cause: err, httpStatus: resp.StatusCode, message: "read upstream body: " + err.Error()}
+		return err
 	}
 	req.UpstreamResponseBody = bodyBytes
 	if len(bytes.TrimSpace(bodyBytes)) == 0 {
@@ -540,6 +580,10 @@ func (s *ExecuteStep) executeSyncConvert(dc *deadlineController, req *Request, r
 			httpStatus: http.StatusOK,
 			message:    "upstream returned 200 with an error body: " + truncateValidUTF8(string(bytes.TrimSpace(provBody)), 256),
 		}
+	}
+
+	if err := checkResponsesSyncCompletion(req, provBody, resp.StatusCode); err != nil {
+		return err
 	}
 
 	// Usage + audit from the provider-format body, keyed on the provider protocol.

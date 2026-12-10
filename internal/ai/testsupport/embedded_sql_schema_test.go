@@ -73,6 +73,9 @@ func TestEmbeddedSQLMatchesCanonicalSchema(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		// A literal can end mid-statement (e.g. RETURNING + a column
+		// constant). Include adjoining static text before asking PG to parse it.
+		prefixes := sqlConstantPrefixes(file)
 		formattedLiterals := map[token.Pos]bool{}
 		ast.Inspect(file, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
@@ -103,6 +106,9 @@ func TestEmbeddedSQLMatchesCanonicalSchema(t *testing.T) {
 			value, err := strconv.Unquote(literal.Value)
 			if err != nil {
 				return true
+			}
+			if prefix, ok := prefixes[literal.Pos()]; ok {
+				value = prefix
 			}
 			value = strings.TrimSpace(value)
 			if !sqlAuditStart.MatchString(value) || !strings.Contains(value, "ai_") {
@@ -141,4 +147,59 @@ func TestEmbeddedSQLMatchesCanonicalSchema(t *testing.T) {
 		t.Errorf("%s: %v\nSQL: %s", item.location, err, item.sql)
 	}
 	t.Logf("prepared %d of %d embedded SQL candidates", checked, len(candidates))
+}
+
+// Find SQL literals followed by a named string constant. Walk the left-
+// associative concatenation up to the next dynamic expression. Parameters
+// and filters supplied at runtime are exercised by the repository tests.
+func sqlConstantPrefixes(file *ast.File) map[token.Pos]string {
+	parents := map[ast.Expr]*ast.BinaryExpr{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		if b, ok := node.(*ast.BinaryExpr); ok && b.Op == token.ADD {
+			parents[b.X] = b
+		}
+		return true
+	})
+	prefixes := map[token.Pos]string{}
+	for expr, b := range parents {
+		lit, ok := expr.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			continue
+		}
+		if _, ok := b.Y.(*ast.Ident); !ok {
+			continue
+		}
+		value, _ := strconv.Unquote(lit.Value)
+		if !sqlAuditStart.MatchString(value) || !strings.Contains(value, "ai_") {
+			continue
+		}
+		for ; b != nil; b = parents[b] {
+			tail, ok := auditStringValue(b.Y)
+			if !ok {
+				break
+			}
+			value += tail
+		}
+		prefixes[lit.Pos()] = value
+	}
+	return prefixes
+}
+
+func auditStringValue(e ast.Expr) (string, bool) {
+	if id, ok := e.(*ast.Ident); ok {
+		if id.Obj == nil || id.Obj.Kind != ast.Con {
+			return "", false
+		}
+		decl, ok := id.Obj.Decl.(*ast.ValueSpec)
+		if !ok || len(decl.Values) != 1 || len(decl.Names) != 1 {
+			return "", false
+		}
+		e = decl.Values[0]
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	value, err := strconv.Unquote(lit.Value)
+	return value, err == nil
 }

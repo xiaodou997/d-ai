@@ -70,7 +70,7 @@ type tenantUsageLogDTO struct {
 	RetailBaseUSD                      float64 `json:"retail_base_usd" doc:"分组零售价格表原价USD 金额"`
 	UserPayableUSD                     float64 `json:"user_payable_usd" doc:"用户零售应收USD 金额"`
 	UserChargedUSD                     float64 `json:"user_charged_usd" doc:"用户实际扣款USD 金额"`
-	ServiceTier                        string  `json:"service_tier" doc:"服务档位：standard/fast"`
+	ServiceTier                        string  `json:"service_tier" doc:"服务档位：standard/fast/ultrafast"`
 	BillingStatus                      string  `json:"billing_status" doc:"计费状态"`
 	BillingStatusLabel                 string  `json:"billing_status_label" doc:"计费状态展示名"`
 	RefundStatus                       string  `json:"refund_status" doc:"退款状态：none/refunded"`
@@ -114,7 +114,7 @@ type userUsageLogDTO struct {
 	BillableUnitType                string  `json:"billable_unit_type" doc:"计费单位类型"`
 	BillableUnits                   int64   `json:"billable_units" doc:"计费单位数"`
 	UserChargedUSD                  float64 `json:"user_charged_usd" doc:"用户实际扣款USD 金额"`
-	ServiceTier                     string  `json:"service_tier" doc:"服务档位：standard/fast"`
+	ServiceTier                     string  `json:"service_tier" doc:"服务档位：standard/fast/ultrafast"`
 	BillingStatus                   string  `json:"billing_status" doc:"计费状态"`
 	RefundStatus                    string  `json:"refund_status" doc:"退款状态：none/refunded"`
 	BillingSource                   string  `json:"billing_source" doc:"计费来源：payg=按量 / subscription=订阅内"`

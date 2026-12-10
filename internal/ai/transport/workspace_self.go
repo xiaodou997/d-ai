@@ -89,27 +89,28 @@ type workspaceChatMessageDTO struct {
 }
 
 type workspaceImageJobDTO struct {
-	ID                   string                   `json:"id"`
-	Operation            string                   `json:"operation"`
-	ModelCode            string                   `json:"model_code"`
-	Prompt               string                   `json:"prompt"`
-	Status               string                   `json:"status"`
-	StoragePolicy        string                   `json:"storage_policy"`
-	RawImageRetained     bool                     `json:"raw_image_retained"`
-	Size                 string                   `json:"size,omitempty"`
-	Quality              string                   `json:"quality,omitempty"`
-	Style                string                   `json:"style,omitempty"`
-	ResponseFormat       string                   `json:"response_format,omitempty"`
-	RequestedOutputCount int                      `json:"requested_output_count"`
-	CallerChargeUSD      float64                  `json:"caller_charge_usd"`
-	ImageCount           int                      `json:"image_count"`
-	InlineCount          int                      `json:"inline_count"`
-	URLCount             int                      `json:"url_count"`
-	RevisedPrompts       []string                 `json:"revised_prompts,omitempty"`
-	Assets               []workspaceImageAssetDTO `json:"assets,omitempty"`
-	ErrorMessage         string                   `json:"error_message,omitempty"`
-	CreatedAt            int64                    `json:"created_at"`
-	CompletedAt          *int64                   `json:"completed_at,omitempty"`
+	ID                   string                      `json:"id"`
+	Operation            string                      `json:"operation"`
+	ModelCode            string                      `json:"model_code"`
+	Prompt               string                      `json:"prompt"`
+	Status               string                      `json:"status"`
+	StoragePolicy        string                      `json:"storage_policy"`
+	RawImageRetained     bool                        `json:"raw_image_retained"`
+	Size                 string                      `json:"size,omitempty"`
+	Quality              string                      `json:"quality,omitempty"`
+	Style                string                      `json:"style,omitempty"`
+	ResponseFormat       string                      `json:"response_format,omitempty"`
+	RequestedOutputCount int                         `json:"requested_output_count"`
+	CallerChargeUSD      float64                     `json:"caller_charge_usd"`
+	ImageCount           int                         `json:"image_count"`
+	InlineCount          int                         `json:"inline_count"`
+	URLCount             int                         `json:"url_count"`
+	RevisedPrompts       []string                    `json:"revised_prompts,omitempty"`
+	Assets               []workspaceImageAssetDTO    `json:"assets,omitempty"`
+	ErrorMessage         string                      `json:"error_message,omitempty"`
+	ErrorReason          domain.RequestFailureReason `json:"error_reason,omitempty"`
+	CreatedAt            int64                       `json:"created_at"`
+	CompletedAt          *int64                      `json:"completed_at,omitempty"`
 }
 
 type workspaceImageAssetDTO struct {
@@ -642,6 +643,7 @@ func workspaceImageJobToDTO(job workspace.ImageJob) workspaceImageJobDTO {
 		RevisedPrompts:       job.RevisedPrompts,
 		Assets:               workspaceImageAssetsToDTO(job.Assets),
 		ErrorMessage:         job.ErrorMessage,
+		ErrorReason:          job.ErrorReason,
 		CreatedAt:            job.CreatedAt.UnixMilli(),
 	}
 	if job.CompletedAt != nil {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
+	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/subscription"
 )
 
@@ -31,12 +32,8 @@ type AccountBalanceResolver interface {
 
 // BalanceGateStep refuses an unfunded caller before any upstream work starts.
 //
-// The rule is the whole rule: a request is admitted while the balance is
-// strictly positive. Settlement is free to take that balance negative — a
-// request already served must be recorded — and the next request is what stops.
-// Bounding the overshoot is not this step's job and needs no credit limit: the
-// gap is one round of in-flight requests, which is small because each request
-// is small.
+// Admission reads posted balances. Charges for in-flight requests and sealed
+// settlements awaiting posting are not yet reflected in those balances.
 //
 // The tenant always pays the platform, so tenant balance is always required. A
 // subscription-covered end user draws on plan quota rather than PAYG balance,
@@ -68,8 +65,7 @@ func (s *BalanceGateStep) Execute(ctx context.Context, req *Request) error {
 			"unable to determine account balance", err)
 	}
 	if balances.TenantMicroUSD <= 0 {
-		return apiError(http.StatusPaymentRequired, "insufficient_balance",
-			"tenant USD balance is exhausted; recharge before continuing")
+		return balanceError(domain.FailureTenantBalance, "tenant USD balance is exhausted; recharge before continuing")
 	}
 	if userID == "" {
 		return nil
@@ -83,16 +79,21 @@ func (s *BalanceGateStep) Execute(ctx context.Context, req *Request) error {
 	// debt and still has to be cleared with money.
 	if req.BillingSource == subscription.BillingSourceSubscription {
 		if balances.UserMicroUSD < 0 {
-			return apiError(http.StatusPaymentRequired, "insufficient_balance",
-				"user account has outstanding debt; recharge before continuing")
+			return balanceError(domain.FailureUserDebt, "user account has outstanding debt; recharge before continuing")
 		}
 		return nil
 	}
 	if balances.UserMicroUSD <= 0 {
-		return apiError(http.StatusPaymentRequired, "insufficient_balance",
-			"user USD balance is exhausted; recharge before continuing")
+		if balances.UserMicroUSD < 0 {
+			return balanceError(domain.FailureUserDebt, "user account has outstanding debt; recharge before continuing")
+		}
+		return balanceError(domain.FailureUserBalance, "user USD balance is exhausted; recharge before continuing")
 	}
 	return nil
+}
+
+func balanceError(reason domain.RequestFailureReason, message string) *APIError {
+	return &APIError{Status: http.StatusPaymentRequired, Code: "insufficient_balance", Message: message, Reason: reason}
 }
 
 func (s *BalanceGateStep) Rollback(_ context.Context, _ *Request) {}

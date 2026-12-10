@@ -27,6 +27,10 @@ type CredentialCandidateLister interface {
 	ListCredentialCandidates(context.Context, string) ([]string, int64, error)
 }
 
+type CredentialModelReader interface {
+	ReadCredentialModels(context.Context, string) (map[string]domain.CredentialModelCatalog, error)
+}
+
 // Expand credential identities without decrypting secrets or occupying leases.
 // Their pricing remains the immutable group/pool snapshot prepared earlier.
 func (s *ExecuteStep) expandCredentialCandidates(ctx context.Context, req *Request) error {
@@ -89,17 +93,13 @@ func scopeOfKind(scopes []routing.FaultScope, kind string) string {
 	return ""
 }
 
-func (s *ExecuteStep) candidateAvailability(ctx context.Context, req *Request, c *domain.RouteCandidate, cred *domain.OAuthCredential) (bool, bool, error) {
-	if s.Availability == nil {
-		return true, false, nil
-	}
-	states, err := s.Availability.Read(ctx, candidateScopes(c, cred))
-	if err != nil {
-		return false, false, err
-	}
+// Each candidate only observes its own scopes, even when the read also
+// contains state for other accounts. Acquire remains authoritative at send.
+func candidateAvailability(req *Request, scopes []routing.FaultScope, states map[string]routing.AvailabilitySnapshot) (bool, bool) {
 	recovering := false
 	var blockedUntil int64
-	for _, state := range states {
+	for _, scope := range scopes {
+		state := states[scope.Key]
 		if state.Phase == routing.Cooling || state.Busy {
 			at := state.RetryAt
 			if state.Busy {
@@ -115,16 +115,51 @@ func (s *ExecuteStep) candidateAvailability(ctx context.Context, req *Request, c
 		if req.AvailabilityRetryAt == 0 || blockedUntil < req.AvailabilityRetryAt {
 			req.AvailabilityRetryAt = blockedUntil
 		}
-		return false, false, nil
+		return false, false
 	}
 
-	return true, recovering, nil
+	return true, recovering
 }
 
 // prepareEligible separates physical availability from tenant preference. It
 // never claims a recovery slot and never calls a model endpoint.
 func (s *ExecuteStep) prepareEligible(ctx context.Context, req *Request) ([]*domain.RouteCandidate, map[string]bool, error) {
 	eligible := make([]*domain.RouteCandidate, 0, len(req.Candidates))
+	models := map[string]map[string]domain.CredentialModelCatalog{}
+	if s.CredentialModels != nil {
+		for _, c := range req.Candidates {
+			if c == nil || !c.IsPoolRoute() || req.UsedCandidates[c.Key()] {
+				continue
+			}
+			if _, read := models[c.PoolID]; !read {
+				// Discovery is advisory. A failed read must not turn an unknown
+				// account capability into an unavailable gateway.
+				catalog, err := s.CredentialModels.ReadCredentialModels(ctx, c.PoolID)
+				if err != nil {
+					zap.L().Warn("account model capabilities unavailable", zap.String("pool_id", c.PoolID), zap.Error(err))
+				}
+				models[c.PoolID] = catalog
+			}
+		}
+	}
+	quotas := map[string][]domain.CredentialQuota{}
+	if reader, ok := s.OAuthPool.(interface {
+		ReadCredentialQuotas(context.Context, []string) (map[string][]domain.CredentialQuota, error)
+	}); ok {
+		ids := []string{}
+		seen := map[string]bool{}
+		for _, c := range req.Candidates {
+			if c.CredentialID != "" && !seen[c.CredentialID] {
+				ids = append(ids, c.CredentialID)
+				seen[c.CredentialID] = true
+			}
+		}
+		var err error
+		quotas, err = reader.ReadCredentialQuotas(ctx, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	recovery := map[string]bool{}
 	if req.PreparedCredentials == nil {
 		req.PreparedCredentials = map[string]*domain.OAuthCredential{}
@@ -132,7 +167,8 @@ func (s *ExecuteStep) prepareEligible(ctx context.Context, req *Request) ([]*dom
 	if req.UsedCredentials == nil {
 		req.UsedCredentials = map[string]bool{}
 	}
-	for _, c := range req.Candidates {
+	for i := 0; i < len(req.Candidates); i++ {
+		c := req.Candidates[i]
 		if c == nil || req.UsedCandidates[c.Key()] {
 			continue
 		}
@@ -187,19 +223,93 @@ func (s *ExecuteStep) prepareEligible(ctx context.Context, req *Request) ([]*dom
 			}
 			req.PreparedCredentials[c.Key()] = cred
 		}
-		ok, trial, err := s.candidateAvailability(ctx, req, c, cred)
+		if cred != nil {
+			if models[c.PoolID][cred.ID].Excludes(c.EffectiveUpstreamModel(), time.Now().UnixMilli()) {
+				req.recordSkippedCandidate(c, "credential_model_unsupported")
+				req.UsedCandidates[c.Key()] = true
+				continue
+			}
+			var until int64
+			for _, q := range quotas[cred.ID] {
+				if q.Model == "" || q.Model == c.EffectiveUpstreamModel() {
+					until = max(until, q.BlockedUntil(time.Now().UnixMilli()))
+				}
+			}
+			if until > 0 {
+				req.recordSkippedCandidate(c, "quota_exhausted")
+				req.UsedCandidates[c.Key()] = true
+				if req.AvailabilityRetryAt == 0 || until < req.AvailabilityRetryAt {
+					req.AvailabilityRetryAt = until
+				}
+				continue
+			}
+		}
+
+		if s.Availability == nil {
+			eligible = append(eligible, c)
+			recovery[c.Key()] = false
+			continue
+		}
+
+		byCandidate, states, err := s.readAvailabilityBatch(ctx, req, i, cred)
 		if err != nil {
 			return nil, nil, err
 		}
-		if !ok {
-			req.recordSkippedCandidate(c, "cooling")
-			req.UsedCandidates[c.Key()] = true
-			continue
+		batch := req.Candidates[i : i+len(byCandidate)]
+		for j, route := range batch {
+			if req.UsedCandidates[route.Key()] {
+				continue
+			}
+			ok, trial := candidateAvailability(req, byCandidate[j], states)
+			if !ok {
+				req.recordSkippedCandidate(route, "cooling")
+				req.UsedCandidates[route.Key()] = true
+				continue
+			}
+			eligible = append(eligible, route)
+			recovery[route.Key()] = trial
 		}
-		eligible = append(eligible, c)
-		recovery[c.Key()] = trial
+		i += len(batch) - 1
 	}
 	return eligible, recovery, nil
+}
+
+func (s *ExecuteStep) readAvailabilityBatch(ctx context.Context, req *Request, i int, cred *domain.OAuthCredential) ([][]routing.FaultScope, map[string]routing.AvailabilitySnapshot, error) {
+	// Only look ahead past candidates with no capacity, credential or
+	// quota selection work. Preserve the order and side effects of those
+	// checks and bound the time spent by a single Redis Lua invocation.
+	end := i + 1
+	for end < len(req.Candidates) && end-i < 16 {
+		next := req.Candidates[end]
+		if next == nil || next.IsPoolRoute() || next.CredentialID != "" || next.UpstreamConcurrencyLimit != nil || req.UsedCandidates[next.Key()] {
+			break
+		}
+		end++
+	}
+	batch := req.Candidates[i:end]
+	byCandidate := make([][]routing.FaultScope, len(batch))
+	byCandidate[0] = candidateScopes(batch[0], cred)
+	scopes := byCandidate[0]
+	if len(batch) > 1 {
+		scopes = make([]routing.FaultScope, 0, 4*len(batch))
+		seen := make(map[string]bool, 4*len(batch))
+		for j, route := range batch {
+			if j > 0 {
+				byCandidate[j] = candidateScopes(route, nil)
+			}
+			for _, scope := range byCandidate[j] {
+				if !seen[scope.Key] {
+					scopes = append(scopes, scope)
+					seen[scope.Key] = true
+				}
+			}
+		}
+	}
+	states, err := s.Availability.Read(ctx, scopes)
+	if err != nil {
+		return nil, nil, err
+	}
+	return byCandidate, states, nil
 }
 
 func (s *ExecuteStep) acquireAvailability(ctx context.Context, req *Request, c *domain.RouteCandidate) error {
@@ -260,7 +370,7 @@ func availabilityVerdict(req *Request, c *domain.RouteCandidate, out Outcome) ro
 	case ResultUnauthorized:
 		v.FailureScope = scopeOfKind(scopes, "authentication")
 		v.Authentication = true
-	case ResultRateLimited:
+	case ResultRateLimited, ResultQuotaExhausted:
 		v.FailureScope = scopeOfKind(scopes, "rate_limit")
 		v.CooldownUntil = out.RetryAt
 	case ResultModelError:
@@ -311,9 +421,12 @@ func (s *ExecuteStep) recordCompletedAttempt(ctx context.Context, req *Request, 
 		a.AvailabilityOutcome = a.Outcome.String()
 	}
 	success := a.Outcome == ResultSuccess && req.RequestStatus == domain.RequestSuccess
-	failure := a.Outcome == ResultNetwork || a.Outcome == ResultTimeout || a.Outcome == ResultServerError || a.Outcome == ResultUnauthorized || a.Outcome == ResultRateLimited || a.Outcome == ResultModelError
+	failure := a.Outcome == ResultNetwork || a.Outcome == ResultTimeout || a.Outcome == ResultServerError || a.Outcome == ResultUnauthorized || a.Outcome == ResultRateLimited || a.Outcome == ResultQuotaExhausted || a.Outcome == ResultCapacityExhausted || a.Outcome == ResultModelError
 	if stats, ok := s.Stats.(routing.OutcomeStats); ok {
 		stats.Observe(context.WithoutCancel(ctx), candidateStatsKey(c, req.IsStream), success, failure, a.FirstOutputMs, a.TotalMs)
+		if c.IsPoolRoute() && c.CredentialID != "" {
+			stats.Observe(context.WithoutCancel(ctx), candidateStatsKey(poolTarget(c), req.IsStream), success, failure, a.FirstOutputMs, a.TotalMs)
+		}
 	}
 	if recorder, ok := s.CompletionRecorder.(AttemptRecorder); ok {
 		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)

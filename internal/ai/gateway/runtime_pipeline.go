@@ -125,6 +125,12 @@ func (s *Gateway) ExecuteRuntime(
 		WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Failed to read request body.", "body_read_error")
 		return coreruntime.Result{}
 	}
+	mediaType, _, _ := mime.ParseMediaType(contentType)
+	isImageMultipart := !forceStream && clientProto == domain.ProtocolOpenAIImages && mediaType == "multipart/form-data"
+	if !isImageMultipart && !validRequestObject(body) {
+		WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, invalidRequestObject, "invalid_body")
+		return coreruntime.Result{}
+	}
 	if forceStream {
 		var payload map[string]any
 		if err := json.Unmarshal(body, &payload); err != nil {
@@ -188,6 +194,10 @@ func (s *Gateway) ExecuteRuntime(
 	serviceTier, err := parseServiceTier(body, contentType)
 	if err != nil {
 		WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, err.Error(), "invalid_service_tier")
+		return coreruntime.Result{}
+	}
+	if serviceTier == domain.ServiceTierUltraFast && (capType != domain.CapabilityChat || clientProto != domain.ProtocolOpenAIResponses) {
+		WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Ultra Fast requires a Codex Responses request.", "invalid_service_tier")
 		return coreruntime.Result{}
 	}
 	if model == "" {
@@ -309,6 +319,10 @@ func parseImageBillingMeta(body []byte, contentType string) (count int, size str
 func writePipelineErrorByProtocol(w http.ResponseWriter, clientProto domain.UpstreamProtocol, err error) {
 	var apiErr *serving.APIError
 	if errors.As(err, &apiErr) {
+		if apiErr.Reason != "" && clientProto != domain.ProtocolAnthropicMessages {
+			writeOpenAIErrorReason(w, apiErr.Status, apiErr.Message, "invalid_request_error", apiErr.Code, string(apiErr.Reason))
+			return
+		}
 		WriteRuntimeErrorByProtocol(w, clientProto, apiErr.Status, apiErr.Message, apiErr.Code)
 		return
 	}
@@ -349,13 +363,14 @@ func WriteRuntimeErrorByProtocol(w http.ResponseWriter, clientProto domain.Upstr
 // Returns the empty string when neither is present, which the pipeline treats
 // as "new conversation — go through the scorer fresh".
 // conversationIDHeaders are the request headers that carry a client-side
-// conversation identity, in priority order. Codex CLI sends session_id (and
-// conversation_id); other clients may set X-Conversation-Id explicitly.
+// conversation identity, in priority order. Codex clients use session_id,
+// conversation_id, or Session-Id. Keep existing header precedence on conflicts.
 var conversationIDHeaders = []string{
 	"X-Conversation-Id",
 	"X-Session-Id",
 	"session_id",
 	"conversation_id",
+	"Session-Id",
 }
 
 // extractConversationID resolves the sticky-routing conversation key for a

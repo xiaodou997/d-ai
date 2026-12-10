@@ -5,6 +5,10 @@ import { DsSkeleton, DsTabs } from "@/shared/ui";
 
 import {
   buildApiKeyUsageFiles,
+  DEFAULT_CODEX_MODEL,
+  CODEX_REASONING_EFFORTS,
+  CODEX_SEARCH_MODES,
+  type ApiKeyUsageConfigOptions,
   downloadApiKeyUsageFile,
   type ApiKeyUsagePlatform,
   type ApiKeyUsageTool
@@ -27,6 +31,19 @@ const emit = defineEmits<{
 
 const activeTool = shallowRef<ApiKeyUsageTool>("codex");
 const activePlatform = shallowRef<ApiKeyUsagePlatform>("macos");
+const codexModel = shallowRef(DEFAULT_CODEX_MODEL);
+const reasoningEffort = shallowRef<NonNullable<ApiKeyUsageConfigOptions["reasoningEffort"]>>("xhigh");
+const webSearch = shallowRef<NonNullable<ApiKeyUsageConfigOptions["webSearch"]>>("default");
+const serviceTier = shallowRef<ApiKeyUsageConfigOptions["serviceTier"]>();
+const searchLabels = { disabled: "关闭", cached: "缓存", live: "实时" };
+
+watch(() => props.apiKey?.id, () => {
+  codexModel.value = DEFAULT_CODEX_MODEL;
+  reasoningEffort.value = "xhigh";
+  webSearch.value = "default";
+  serviceTier.value = undefined;
+});
+
 const copiedFileID = shallowRef("");
 let copiedTimer: number | undefined;
 
@@ -46,12 +63,16 @@ const files = computed(() => {
   return buildApiKeyUsageFiles(activeTool.value, {
     baseUrl: props.baseUrl,
     apiKey: props.plaintextKey,
+    model: codexModel.value,
+    reasoningEffort: reasoningEffort.value,
+    webSearch: webSearch.value,
+    serviceTier: serviceTier.value,
     platform: activePlatform.value
   });
 });
 
 const description = computed(() => {
-  if (activeTool.value === "codex") return "将下列文件保存到 Codex 配置目录后重新启动 Codex CLI。";
+  if (activeTool.value === "codex") return "填写当前密钥可调用的模型 ID，选择上游支持的推理强度和搜索模式。保存配置文件后重新启动 Codex CLI。";
   if (activeTool.value === "claude") return "将配置文件保存到 Claude Code 用户目录后重新启动 Claude Code。";
   return "将环境变量写入项目 .env 或当前终端会话，再启动 OpenAI 兼容客户端。";
 });
@@ -132,6 +153,31 @@ onBeforeUnmount(clearCopiedState);
           @update:model-value="selectPlatform"
         />
 
+        <el-form v-if="activeTool === 'codex'" label-position="top" class="api-key-usage-dialog__codex-options">
+          <el-form-item label="模型 ID">
+            <el-input v-model="codexModel" :placeholder="DEFAULT_CODEX_MODEL" />
+          </el-form-item>
+          <el-form-item label="推理强度">
+            <el-select v-model="reasoningEffort">
+              <el-option label="模型默认" value="default" />
+              <el-option v-for="effort in CODEX_REASONING_EFFORTS" :key="effort" :label="effort" :value="effort" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="服务档位">
+            <el-select v-model="serviceTier" clearable placeholder="跟随客户端">
+              <el-option label="标准" value="default" />
+              <el-option label="Fast（优先处理）" value="priority" />
+              <el-option label="Ultra Fast（独立计价）" value="ultrafast" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="网页搜索">
+            <el-select v-model="webSearch">
+              <el-option label="跟随客户端" value="default" />
+              <el-option v-for="mode in CODEX_SEARCH_MODES" :key="mode" :label="searchLabels[mode]" :value="mode" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+
         <div class="api-key-usage-dialog__notice">
           <Info :size="16" />
           <span>含 API 密钥的文件仅供个人使用，请勿提交到代码仓库。</span>
@@ -210,6 +256,12 @@ onBeforeUnmount(clearCopiedState);
   margin: 0;
   color: var(--ds-ink-soft);
   line-height: 1.6;
+}
+
+.api-key-usage-dialog__codex-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  column-gap: 16px;
 }
 
 .api-key-usage-dialog__platform-tabs {

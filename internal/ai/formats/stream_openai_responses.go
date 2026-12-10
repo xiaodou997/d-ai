@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 )
 
 // OpenAI Responses（/v1/responses）流式两侧：Provider 把上游事件流（response.created
@@ -547,6 +548,7 @@ type responsesEmitterToolResultState struct {
 }
 
 type responsesEmitter struct {
+	createdAt       int64
 	seenID          string
 	seenModel       string
 	messageItemID   string
@@ -640,7 +642,8 @@ func (e *responsesEmitter) event(eventType string, payload map[string]any) []byt
 func (e *responsesEmitter) inProgressResponse() map[string]any {
 	return map[string]any{
 		"id": e.responseID(), "object": "response", "model": e.model(),
-		"status": "in_progress", "output": []any{}}
+		"created_at": e.createdAt,
+		"status":     "in_progress", "output": []any{}}
 }
 
 func (e *responsesEmitter) ensureStarted() []byte {
@@ -648,6 +651,7 @@ func (e *responsesEmitter) ensureStarted() []byte {
 		return nil
 	}
 	e.started = true
+	e.createdAt = time.Now().Unix()
 	out := e.event("response.created", map[string]any{
 		"type": "response.created", "response": e.inProgressResponse()})
 	out = append(out, e.event("response.in_progress", map[string]any{
@@ -807,12 +811,17 @@ func (e *responsesEmitter) Emit(frame StreamFrame) ([]byte, error) {
 			return nil, nil
 		}
 		out := e.ensureStarted()
+		status, reason := responsesFinishStatus(openaiFinishReasonToCanonical(frame.FinishReason))
 		out = append(out, e.finishReasoningItem()...)
-		out = append(out, e.finishTextItem()...)
-		out = append(out, e.finishToolItems()...)
+		out = append(out, e.finishTextItem(status)...)
+		out = append(out, e.finishToolItems(status)...)
 		out = append(out, e.finishToolResultItems()...)
-		out = append(out, e.event("response.completed", map[string]any{
-			"type": "response.completed", "response": e.completedResponse(frame.Usage)})...)
+		response := e.terminalResponse(frame.Usage, status)
+		if reason != "" {
+			response["incomplete_details"] = map[string]any{"reason": reason}
+		}
+		event := "response." + status
+		out = append(out, e.event(event, map[string]any{"type": event, "response": response})...)
 		e.finished = true
 		return out, nil
 	default:
@@ -855,7 +864,7 @@ func (e *responsesEmitter) emitToolResult(frame StreamFrame) []byte {
 	return out
 }
 
-func (e *responsesEmitter) finishTextItem() []byte {
+func (e *responsesEmitter) finishTextItem(status string) []byte {
 	if !e.textItemStarted {
 		return nil
 	}
@@ -875,7 +884,7 @@ func (e *responsesEmitter) finishTextItem() []byte {
 	out = append(out, e.event("response.output_item.done", map[string]any{
 		"type": "response.output_item.done", "response_id": e.responseID(),
 		"output_index": outputIndex,
-		"item": map[string]any{"type": "message", "id": itemID, "status": "completed",
+		"item": map[string]any{"type": "message", "id": itemID, "status": status,
 			"role": "assistant", "content": []any{map[string]any{
 				"type": "output_text", "text": e.text, "annotations": []any{}}}}})...)
 	return out
@@ -906,7 +915,7 @@ func (e *responsesEmitter) finishReasoningItem() []byte {
 	return out
 }
 
-func (e *responsesEmitter) finishToolItems() []byte {
+func (e *responsesEmitter) finishToolItems(status string) []byte {
 	var out []byte
 	for _, index := range sortedIntKeys(e.tools) {
 		outputIndex := e.ensureToolOutputIndex(index)
@@ -927,7 +936,7 @@ func (e *responsesEmitter) finishToolItems() []byte {
 			"type": "response.output_item.done", "response_id": e.responseID(),
 			"output_index": outputIndex,
 			"item": map[string]any{"type": "function_call", "id": itemID, "call_id": itemID,
-				"name": name, "arguments": st.arguments, "status": "completed"}})...)
+				"name": name, "arguments": st.arguments, "status": status}})...)
 	}
 	return out
 }
@@ -953,7 +962,7 @@ func (e *responsesEmitter) finishToolResultItems() []byte {
 	return out
 }
 
-func (e *responsesEmitter) completedResponse(usage *Usage) map[string]any {
+func (e *responsesEmitter) terminalResponse(usage *Usage, status string) map[string]any {
 	type ordered struct {
 		idx  int
 		item map[string]any
@@ -966,7 +975,7 @@ func (e *responsesEmitter) completedResponse(usage *Usage) map[string]any {
 	}
 	if e.textItemStarted || e.text != "" {
 		items = append(items, ordered{e.messageOutputIndex, map[string]any{
-			"type": "message", "id": e.messageID(), "role": "assistant", "status": "completed",
+			"type": "message", "id": e.messageID(), "role": "assistant", "status": status,
 			"content": []any{map[string]any{"type": "output_text", "text": e.text, "annotations": []any{}}}}})
 	}
 	for _, index := range sortedIntKeys(e.tools) {
@@ -984,7 +993,7 @@ func (e *responsesEmitter) completedResponse(usage *Usage) map[string]any {
 		}
 		items = append(items, ordered{st.outputIndex, map[string]any{
 			"type": "function_call", "id": callID, "call_id": callID, "name": name,
-			"arguments": st.arguments, "status": "completed"}})
+			"arguments": st.arguments, "status": status}})
 	}
 	for _, index := range sortedIntKeys(e.results) {
 		st := e.results[index]
@@ -1011,18 +1020,10 @@ func (e *responsesEmitter) completedResponse(usage *Usage) map[string]any {
 	if u == nil {
 		u = &Usage{}
 	}
-	total := u.TotalTokens
-	if total == 0 {
-		total = u.InputTokens + u.OutputTokens
-	}
-	usagePayload := map[string]any{
-		"input_tokens": u.InputTokens, "output_tokens": u.OutputTokens, "total_tokens": total}
-	if u.ReasoningTokens > 0 {
-		usagePayload["output_tokens_details"] = map[string]any{"reasoning_tokens": u.ReasoningTokens}
-	}
 	return map[string]any{
-		"id": e.responseID(), "object": "response", "status": "completed",
-		"model": e.model(), "output": output, "usage": usagePayload}
+		"id": e.responseID(), "object": "response", "status": status,
+		"created_at": e.createdAt,
+		"model":      e.model(), "output": output, "usage": canonicalUsageToResponsesUsage(u)}
 }
 
 func (e *responsesEmitter) Finish() ([]byte, error) {

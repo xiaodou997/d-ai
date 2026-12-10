@@ -2,7 +2,7 @@
 
 ## 当前基线
 
-- `internal/db/init.sql` 是当前唯一完整结构，schema 版本为 `31`。
+- `internal/db/init.sql` 是当前唯一完整结构，schema 版本为 `56`。
 - 初始化脚本只允许在空 PostgreSQL schema 中执行，不能用于覆盖或修复已有数据库。
 - 应用启动只校验 `dai_schema_metadata.version`，不会执行 DDL 或升级 SQL。
 - `internal/db/changes/` 存放首次发布后的人工升级 SQL。
@@ -12,6 +12,68 @@
 已有数据库必须从当前版本开始，按编号连续执行 `internal/db/changes/` 中的升级脚本；
 不能通过直接修改版本号跳过升级。不需要保留数据的本地开发库可以使用
 `make db-recreate` 按最新基线重建。
+
+## 蓝喵助手数据（schema 48–50）
+
+`ai_assistants` 保存归属、生命周期和有效版本指针；`ai_assistant_drafts` 保存可编辑内容；
+`ai_assistant_versions` 保存不可变发布快照。`ai_workspace_mutations` 将操作结果与业务写入同事务保存，
+用于请求重试。私人所有者通过租户、账号及用户类型复合外键约束，版本指针不能引用另一助手。
+六个官方助手只在初始化或 47→48 迁移时写入，应用启动不覆盖配置。官方发布不代表租户已启用。
+
+schema 49 增加 `ai_assistant_tenant_grants`（官方授权范围）、`ai_assistant_tenant_settings`（租户启用和接受版本）及
+`ai_assistant_submissions`（不可变提交快照与最终审核结果）。授权撤回会关闭受影响租户的启用开关；重新授权仍需重新启用。
+提交来源必须属于同租户的提交用户；批准结果必须是同租户拥有的助手。批准、创建和发布副本、记录幂等结果在同一事务内完成。
+源助手或账号物理删除会清理提交记录，已批准的租户副本保持独立；租户删除沿用先清理账号的既有顺序。
+
+schema 50 在既有线程上保存助手绑定、固定版本和校验后的输入；触发器阻止绑定、归属和模型被更换。
+删除模板会清空外键，但保留 `assistant_bound`，避免旧接口将其当作普通对话继续执行。
+`ai_workspace_assistant_runs` 关联线程、消息、异步任务、RequestID 和助手版本；每个线程同时最多一条运行记录。
+任务清理后保留会话历史及 RequestID，模板删除后保留运行来源 ID；删除会话会清理运行记录。
+`ai_async_tasks.owner_only` 为助手任务收紧读取、分页、取消和删除权限，旧任务默认行为保持兼容。
+
+已有库按顺序执行 `0048_20261018_workspace_assistants.sql`、`0049_20261018_assistant_sharing.sql`、
+`0050_20261018_assistant_runtime.sql`（均在 `internal/db/changes/`）；应用不会自动升级。
+完成迁移后按发布流程重新应用 `ownership.sql`，将新表的 DML 权限授予 runtime role；billing role 不获得助手正文权限。
+
+## 蓝喵受控文件与成果（schema 51）
+
+`ai_workspace_files` 保存 tenant/user 归属、不可变内容摘要、处理状态、幂等键及后台租约；
+`ai_workspace_artifacts` 通过同归属复合外键绑定一个文件快照，并保存仅所有者可见的消息/图片任务来源。
+内容位于 `storage.data_dir/workspace`，不是 `file_access_links` 公共能力链接。拆分运行角色须共享持久目录。
+
+`ai_workspace_file_garbage` 独立保存物理删除工作，不关联账号外键；用户软删除、用户/租户物理删除均不会丢失清理任务。
+文件/成果软删除默认保留 30 天，失败或未完成上传满一天可清理。物理删除队列默认等待一小时，避开在途写入。
+`ai_workspace_private_legacy_media` 阻止已归属网页图片使用旧 key URL 旁路读取。
+
+`file_assets.private_web/web_task_id` 绑定网页任务临时图片，禁止签发或使用公开文件链接。
+50→51 迁移仅在任务主体、资产引用、创建时间和已签发令牌哈希匹配时回填；普通外部 API 文件保持原 TTL 契约，
+无法证明归属的文件不导入私人库，历史临时图片不会自动转为长期成果。
+升级脚本为 `0051_20261018_workspace_assets.sql`，之后按发布流程重新应用 ownership 契约。
+实现与验收范围见 [LM-05](implementation/lanmiao-phase1.md#lm-05-受控文件与成果)。
+
+## 生成图片保留策略（schema 52）
+
+`sys_settings.generated_image_retention` 保存平台配置，默认 24 小时，范围 1–720 小时，后台位于“系统模块”。
+新网页/API 生图任务固化到期时间；任务生成的临时文件和已保存成果继承同一期限。
+`ai_workspace_files.expires_at` 仅用于生成图片，触发器禁止续期；文字和用户上传文件为 NULL。
+到期访问即时拒绝，原图和缩略图经有租约的队列物理回收，已保存成果不享有额外三十天保留。
+
+51→52 升级会把历史生图任务、本站生成文件及图片成果的期限限制为不超过创建后 24 小时，保留更早的期限。
+**升级前须通知用户下载历史图片；超过期限的图片升级后不可访问并将自动回收。**
+迁移不会清理财务记录、文字成果或用户上传文件。当前保留策略改变只影响新任务；应用不自动执行升级。
+
+## 个人项目与成果分享（schema 53）
+
+`ai_workspace_projects` 仅属于终端用户；`ai_workspace_project_items` 通过三个排他的引用列关联本人线程、成果或资料。
+复合外键保证项目和被关联资源的租户、用户一致。删除项目不删除独立资源；三十天后只清理项目记录和关联。
+`ai_workspace_artifact_grants` 固定授权一个成果及其文件、同租户接收者和可选项目来源；撤回与到期均不能被更新复活。
+图片分享不能超过文件期限。恢复不恢复旧分享；续期由所有者重新确认后新建授权。
+`ai_workspace_content_mutations` 原子记录内容写操作结果，保留三十天；账号删除清理其操作结果。
+
+`ai_workspace_assistant_runs.project_id` 是不可变历史来源，不授予内容权限，项目物理清理后保留 ID。
+任务开始和每次模型调用前检查当前项目及会话关联；项目删除后仍允许已产生费用的运行完成结算。
+文件 worker 同时回收过期项目和操作记录。图片期限优先于任何项目、回收站或分享引用；
+普通成果回收时，被项目直接引用的底层资料继续保留。升级至 `0053_20261018_workspace_projects.sql` 后重新应用 ownership 契约。
 
 ## 余额模型
 
@@ -55,24 +117,20 @@
   自动建 `bill_accounts` 行。准入读不到账户会 fail-closed，所以这个不变量做成结构性
   约束，而不是依赖 6 处创建代码各自记得。
 
-AI 运行时的扣费不直接改余额：请求结束时把扣费意图和 `ai_usage_logs` 写在**同一个
-事务**里（`bill_charge_outbox`），由 `internal/billing/outbox` 的后台消费者用
-`FOR UPDATE SKIP LOCKED` 落账。用量记录存在就意味着这笔钱一定会被扣到，同时同一租户
-的并发请求不再因为账户行锁而串行结算。积压和 parked row 的处理边界见
-`docs/BILLING_OUTBOX_RUNBOOK.md`，禁止删除队列行或绕过原始 `request_id` 重放。
+AI 请求封账时，在同一事务内记录请求结果与 `bill_settlements`。后台消费者对
+`pending` 工作使用 `FOR UPDATE SKIP LOCKED`，在一次事务内写余额、流水和
+`posted` 状态。投递更新、故障恢复和退款仍使用原始请求标识。
 
-### 透支的边界
+### 后付费与结算积压
 
-结算是后付费的，所以准入拦得住「下一个请求」，拦不住「已经在跑的请求」。最坏透支是：
+准入读取已过账余额。在途并发上限（默认 32，显式 scope 策略优先，0 关闭默认值）
+约束正在执行的请求。完成投递后并发名额释放，已封账的费用可能仍在等待过账，
+所以不能仅由并发数推算账户的最大透支金额。
 
-```text
-最大透支 ≈ 单账户在途并发上限 × 单请求最高成本
-```
-
-因此 `runtime.default_in_flight_per_account`（默认 32，可用
-`DAI_RUNTIME_DEFAULT_IN_FLIGHT_PER_ACCOUNT` 覆盖）不是流量整形，而是**让这个乘积有限**。
-在 `ai_runtime_limit_policies` 里为某个 scope 显式配置了 `concurrency_limit` 时，
-该 scope 使用配置值而不再叠加默认值。设为 `0` 会关掉默认上限，透支随之重新变得无界。
+使用 `scripts/performance_baseline.sql` 分别检查租户和用户的未过账金额及余额可覆盖的部分。
+查询按账户先归集 `pending` 与 `review`，再汇总，避免账户间余额互抵。缺失账户单列，
+不猜测其余额。数据不含尚在运行的请求、API Key 额度或订阅用量，两种账户口径不可相加。
+保持现有积压保护和对账流程，不用该报表代替准入或入账。
 
 ### 失败请求的计费口径
 
@@ -185,3 +243,17 @@ schema 版本号跳过脚本。
 - `username` 去除首尾空白后按小写全局唯一。
 - 终端用户固定使用 `u_` 命名空间。
 - 管理员和租户用户不能占用 `u_` 命名空间。
+
+## 内容调试授权（schema 54）
+
+`ai_workspace_diagnostic_grants` 绑定内容所有者、指定平台管理员和一个会话、任务、文件或成果，默认 30 分钟、最长 60 分钟。服务在每次内容读取、文件读取完成和请求调试采集前复核授权、账户状态及内容期限；删除内容撤销相关授权，恢复内容不会恢复授权。生成图片的授权到期时间不得晚于图片清理时间。
+
+新采集内容压缩存入 `ai_workspace_diagnostic_payloads`，由 `ai_workspace_diagnostic_captures` 关联执行开始前已经生效的具体授权；新授权不会继承旧采集内容。工作台会话使用服务端校验的 `ai_request_keys.workspace_thread_id`，不信任客户端的会话标识。凭据、系统指令、媒体数据及媒体 URL 不进入快照；最多 1 MiB，最多保留 1 小时，无有效授权的快照由现有 workspace worker 分批清理。
+
+`ai_workspace_content_access_events` 只记录对象授权 ID、操作者、动作、结果和时间，保留 90 天，不保存正文。创建和撤回通过 `ai_workspace_diagnostic_mutations` 保持幂等；读取成功必须先写入访问审计。旧 `ai_request_debug_payloads` 不再通过 API 开放，仍由原七天保留策略清理，迁移不会为历史正文创建授权。
+
+从 `0054_20261018_workspace_diagnostics.sql` 升级后重新应用 ownership 契约。原按租户、Key、模型开启的调试接口返回 410；请求正文读取需要具体 `grant_id` 和近期认证。普通请求、费用、上游统计和重试详情仅返回运营元数据，异步任务的跨所有者运营视图不返回输入、输出、附加数据或原始错误。
+
+## 演示文稿（schema 55）
+
+`ai_workspace_presentations` 保存本人当前工程，`ai_workspace_presentation_versions` 保存最近 20 次云端版本，`ai_workspace_presentation_mutations` 记录幂等结果。每次保存按 expected revision 比较，历史回滚通过再次保存创建新版本。用户删除时一并清理；管理员和租户没有读取个人文稿的旁路。工程最多 8 MiB、30 页，仅接纳文字、基础形状和嵌入图片。

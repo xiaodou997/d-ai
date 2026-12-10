@@ -156,16 +156,18 @@ type Request struct {
 	AuditPayload *audit.Payload
 
 	// Filled by Execute step
-	MediaUsageConfirmed  bool
-	TokenUsage           domain.TokenUsage
-	UsageEvidence        domain.UsageEvidence
-	UpstreamErrorCode    string
-	TokenCountSource     string // domain.TokenUsageSource* — set by Execute, read by UsageLogger
-	ClientPath           string
-	UpstreamBodySize     int    // byte length of the serialised upstream request body; used for token estimation
-	UpstreamResponseBody []byte // raw sync response body (nil for streams; used for replay)
-	BillingSnapshots     map[string]domain.BillingSnapshot
-	BillingResult        domain.BillingResult
+	MediaUsageConfirmed   bool
+	TokenUsage            domain.TokenUsage
+	UsageEvidence         domain.UsageEvidence
+	UpstreamErrorCode     string
+	TokenCountSource      string // domain.TokenUsageSource* — set by Execute, read by UsageLogger
+	ClientPath            string
+	UpstreamBodySize      int    // byte length of the serialised upstream request body; used for token estimation
+	UpstreamResponseBody  []byte // raw sync response body (nil for streams; used for replay)
+	responsesAnchorID     string
+	responsesContinuation bool
+	BillingSnapshots      map[string]domain.BillingSnapshot
+	BillingResult         domain.BillingResult
 
 	// Billing source decided by SubscriptionGateStep (post QuotaCheck, before
 	// routing). "payg" (按量) or "subscription" (订阅覆盖). Empty ⇒ never gated;
@@ -204,6 +206,8 @@ type Request struct {
 	UpstreamStatus    int
 	ErrorCode         string
 	ErrorMessage      string
+	FailureReason     domain.RequestFailureReason
+	UpstreamAttempted bool
 	LatencyMs         int
 	FirstTokenMs      int
 	Timing            RequestTiming
@@ -219,13 +223,15 @@ type Request struct {
 
 	// Internal timestamps
 	RecordRegistrationRejected bool
-	RecordLeaseContext         context.Context
-	RecordDebugSessionID       string
-	CaptureBody                bool
-	RecordLeaseStop            context.CancelFunc
-	StartedAt                  time.Time
-	RequestID                  string
-	TraceID                    string
+	// Set after this request has committed its own frozen BillingResult.
+	RecordedBillingRequestID string
+	RecordLeaseContext       context.Context
+	RecordDebugSessionID     string
+	CaptureBody              bool
+	RecordLeaseStop          context.CancelFunc
+	StartedAt                time.Time
+	RequestID                string
+	TraceID                  string
 }
 
 func (r *Request) RuntimeSubject() *coreidentity.Subject {
@@ -441,6 +447,7 @@ func normalizePipelineError(req *Request, err error) {
 
 	var apiErr *APIError
 	if errors.As(cause, &apiErr) {
+		req.FailureReason = apiErr.Reason
 		if req.HTTPStatus == 0 {
 			req.HTTPStatus = apiErr.Status
 		}

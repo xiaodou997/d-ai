@@ -97,6 +97,9 @@ describe('UpstreamAccountsWorkspace', () => {
     expect(table.text()).toContain('样本较少')
     expect(table.text()).toContain('部分受限')
     expect(table.text()).toContain('1×')
+    expect(table.text()).toContain('实际调用')
+    expect(table.text()).toContain('手动探测')
+    expect(table.findAll('thead th').map(cell => cell.text())).toContain('API 格式')
     expect(table.findAll('thead th').map(cell => cell.text())).toContain('描述')
     expect(table.findAll('thead th').map(cell => cell.text())).not.toContain('端点')
     expect(table.find('.description-cell').attributes('title')).toBe('Description 1')
@@ -105,6 +108,10 @@ describe('UpstreamAccountsWorkspace', () => {
 
   it('filters by name and persists filters in the URL', async () => {
     const { wrapper, router } = await mountPage()
+    await wrapper.get('input').setValue('api-2.example.com')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Account 1')
+    expect(wrapper.text()).toContain('Account 2')
     await wrapper.get('input').setValue('Description 2')
     await flushPromises()
     expect(wrapper.text()).not.toContain('Account 1')

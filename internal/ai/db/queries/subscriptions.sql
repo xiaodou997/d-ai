@@ -27,7 +27,9 @@ UPDATE ai_sub_subscriptions SET
   total_used_micro = total_used_micro + $2,
   updated_at = now()
 WHERE id = $1
-RETURNING total_used_micro;
+RETURNING total_used_micro, win5h_start, win7d_start,
+  (CASE WHEN window_5h_limit_micro IS NULL THEN 0 ELSE $2 END)::bigint AS win5h_debit,
+  (CASE WHEN window_7d_limit_micro IS NULL THEN 0 ELSE $2 END)::bigint AS win7d_debit;
 
 -- ============================================================================
 -- 套餐 ai_sub_plans

@@ -273,7 +273,14 @@ func validateEntry(e domain.PriceBookEntry) error {
 			return domain.NewValidationError("token_price_tiers", err.Error())
 		}
 		for _, tier := range e.TokenPriceTiers {
-			for _, price := range []float64{tier.InputPerToken, tier.OutputPerToken, tier.CacheWritePerToken, tier.CacheReadPerToken} {
+			prices := []float64{tier.InputPerToken, tier.OutputPerToken, tier.CacheWritePerToken, tier.CacheReadPerToken}
+			if r := tier.UltraFast; r != nil {
+				if e.CapabilityType != "chat" {
+					return domain.NewValidationError("token_price_tiers", "Ultra Fast is available only for chat models")
+				}
+				prices = append(prices, r.InputPerToken, r.OutputPerToken, r.CacheWritePerToken, r.CacheReadPerToken)
+			}
+			for _, price := range prices {
 				if price > maxPricePerToken {
 					return domain.NewValidationError("token_price_tiers", "price exceeds maximum")
 				}

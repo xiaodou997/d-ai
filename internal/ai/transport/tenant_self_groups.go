@@ -47,11 +47,12 @@ type tenantGroupEffectivePriceDTO struct {
 }
 
 type effectiveTokenPriceTierDTO struct {
-	UpToInputTokens    *int    `json:"up_to_input_tokens"`
-	InputPer1MUSD      float64 `json:"input_per_1m_usd"`
-	OutputPer1MUSD     float64 `json:"output_per_1m_usd"`
-	CacheWritePer1MUSD float64 `json:"cache_write_per_1m_usd"`
-	CacheReadPer1MUSD  float64 `json:"cache_read_per_1m_usd"`
+	UltraFast          *ultraFastTokenRatesDTO `json:"ultra_fast,omitempty"`
+	UpToInputTokens    *int                    `json:"up_to_input_tokens"`
+	InputPer1MUSD      float64                 `json:"input_per_1m_usd"`
+	OutputPer1MUSD     float64                 `json:"output_per_1m_usd"`
+	CacheWritePer1MUSD float64                 `json:"cache_write_per_1m_usd"`
+	CacheReadPer1MUSD  float64                 `json:"cache_read_per_1m_usd"`
 }
 
 type tenantResolutionUSDPriceDTO struct {
@@ -90,6 +91,7 @@ func effectiveTokenPriceTiers(tiers []domain.TokenPriceTier, factor float64) []e
 	out := make([]effectiveTokenPriceTierDTO, 0, len(tiers))
 	for _, tier := range tiers {
 		out = append(out, effectiveTokenPriceTierDTO{
+			UltraFast:          ultraFastRatesDTO(tier.UltraFast, factor),
 			UpToInputTokens:    tier.UpToInputTokens,
 			InputPer1MUSD:      tier.InputPerToken * pricebookPerMillion * factor,
 			OutputPer1MUSD:     tier.OutputPerToken * pricebookPerMillion * factor,

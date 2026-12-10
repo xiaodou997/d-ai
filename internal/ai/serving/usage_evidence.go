@@ -42,6 +42,7 @@ func resetAttemptUsage(req *Request) {
 	req.CancellationOrigin = domain.CancellationNone
 	req.ResponseSummaryState = domain.ResponseSummaryUnavailable
 	req.AuditResponseMessage = nil
+	req.responsesAnchorID = ""
 	req.UpstreamErrorCode = ""
 	req.ErrorCode, req.ErrorMessage, req.InternalErrorDetail, req.FailedStep, req.BillingReason = "", "", "", "", ""
 }

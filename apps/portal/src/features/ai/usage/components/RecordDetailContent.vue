@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { DsTable, DsTag, type DsTableColumn } from "@/shared/ui";
+import { balanceFailureNotice, customerRechargePath } from "@/platform/ai/requestFailure";
 import { chargeLabel, chargeReason, microUSD, tokenCount, type RequestRecord } from "../recordsApi";
 import { deliveryLabel, ms, multiplier, object, receiptFacts, sourceLabel, timestamp, type RecordRole } from "../recordPresentation";
 import RecordFacts from "./RecordFacts.vue";
 const props = defineProps<{ record: RequestRecord; role: RecordRole }>();
+const balanceNotice = computed(() => balanceFailureNotice(props.record.error?.reason, props.role === "customer"));
 const fact = (label: string, value: unknown, copy = false) => ({ label, value: value == null || value === "" ? "—" : String(value), copy: copy && value ? String(value) : undefined });
 const overview = computed(() => {
   const r = props.record;
@@ -45,13 +47,24 @@ const routeFacts = computed(() => {
   const a = props.record.admin_context;
   return [fact("逻辑模型", a?.resolved_logical_model || props.record.model), fact("上游模型", a?.upstream_model), fact("响应模型", a?.public_response_model), fact("上游账号", a?.upstream_account_name || a?.upstream_account_id), fact("供应商", a?.provider_code), fact("端点 ID", a?.endpoint_id, true), fact("调度规则", a?.matched_dispatch_rule_summary), fact("入口 / 上游协议", `${a?.client_protocol || '—'} / ${a?.provider_format || '—'}`), fact("协议转换", a?.protocol_conversion_enabled ? "已启用" : "未启用"), fact("上游终态", a?.provider_terminal_state), fact("取消来源", a?.cancellation_origin), fact("User-Agent", a?.client_user_agent)];
 });
+const skippedAttemptReasons: Record<string, string> = { credential_model_unsupported: '该账号模型目录未包含当前上游模型' };
 const attempts = computed(() => (props.record.attempts || []).map((raw, index) => {
   const a = object(raw);
   const outcome = String(a.outcome || a.AvailabilityOutcome || "unknown");
-  return { id: index, ordinal: a.ordinal ?? index + 1, account: a.account_name || a.AccountID || a.PoolID || "—", model: a.UpstreamModel || a.ModelCode || "—", priority: a.TargetPriority ?? "—", result: ({ success: "成功", failed: "失败", canceled: "取消", rejected: "计划拒绝", circuit_open: "熔断跳过", unknown: "未知" } as Record<string, string>)[outcome] || outcome, skipped: Number(a.ordinal) < 0, http: a.HTTPStatus || "—", timing: ms(typeof a.TotalMs === "number" ? a.TotalMs : null), reason: a.ErrorMsg || a.SelectionReason || "—" };
+  return { id: index, ordinal: a.ordinal ?? index + 1, account: a.account_name || a.CredentialID || a.AccountID || a.PoolID || "—", model: a.UpstreamModel || a.ModelCode || "—", priority: a.TargetPriority ?? "—", result: ({ success: "成功", failed: "失败", canceled: "取消", rejected: "计划拒绝", circuit_open: "熔断跳过", unknown: "未知" } as Record<string, string>)[outcome] || outcome, skipped: Number(a.ordinal) < 0, http: a.HTTPStatus || "—", timing: ms(typeof a.TotalMs === "number" ? a.TotalMs : null), reason: skippedAttemptReasons[String(a.ErrorMsg || '')] || a.ErrorMsg || a.SelectionReason || "—" };
 }));
 const attemptColumns: DsTableColumn[] = [{ key: "ordinal", title: "顺序", width: 60 }, { key: "account", title: "账号 / 资源", width: 180, wrap: true }, { key: "model", title: "模型", width: 140 }, { key: "priority", title: "优先级", width: 65 }, { key: "result", title: "尝试结果", width: 100 }, { key: "http", title: "HTTP", width: 65 }, { key: "timing", title: "耗时", width: 110 }, { key: "reason", title: "说明", width: 230, wrap: true }];
-const errorFacts = computed(() => { const r = props.record; return [fact("错误说明", r.error?.message || "诊断未采集或已过保留期"), fact("错误码", r.error?.code), fact("错误来源", r.error?.origin), fact("错误阶段", r.error?.stage), fact("HTTP 状态", r.http_status), ...(props.role === "admin" ? [fact("内部诊断", r.internal_detail), fact("结算诊断", r.charge.processing_detail)] : [])]; });
+const errorFacts = computed(() => { const r = props.record; return [fact("错误说明", balanceNotice.value?.message || r.error?.message || "诊断未采集或已过保留期"), fact("错误码", r.error?.code), fact("错误来源", r.error?.origin), fact("错误阶段", r.error?.stage), fact("HTTP 状态", r.http_status), ...(props.role === "admin" ? [fact("内部诊断", r.internal_detail), fact("结算诊断", r.charge.processing_detail)] : [])]; });
+const requestStages = computed(() => {
+  const r = props.record;
+  const beforeRouting = r.error?.stage === "balance_gate";
+  return [
+    fact("余额校验", beforeRouting ? (r.error?.code === "insufficient_balance" ? "余额不足，已拦截" : "校验失败") : r.upstream_attempted === true ? "通过" : "未确认"),
+    fact("路由选择", beforeRouting ? "未执行" : r.error?.stage === "route_candidates" ? "失败" : r.upstream_attempted === true ? "已选择路由" : "未确认"),
+    fact("上游调用", r.upstream_attempted == null ? "未确认" : r.upstream_attempted ? "已尝试调用上游" : "未发往上游"),
+    fact("结算", chargeLabel(r))
+  ];
+});
 const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.charge.refunded_at)), fact("退款原因", props.record.charge.refund_reason), ...(props.role === "admin" ? [fact("操作人 ID", props.record.charge.refund_operator, true)] : [])]);
 </script>
 <template>
@@ -66,7 +79,10 @@ const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.
     <RecordFacts title="费用与额度" :note="`金额单位 USD。实扣、退款与额度分别展示；Key 和订阅额度不能与账户扣款相加。${role === 'admin' ? '参考成本不代表实际采购成本。' : ''}`" :facts="amounts" />
     <RecordFacts title="性能" note="未记录的时间节点显示为 —。" :facts="timing" />
     <RecordFacts class="record-detail-wide" title="请求时计价依据" featured :note="hasMatchedPricing ? '仅展示本次请求实际命中的档位、用量和单价。' : '该请求未保存命中档位明细。'" :facts="prices" />
-    <RecordFacts v-if="record.is_error || record.error || (role === 'admin' && record.charge.processing_detail)" class="record-detail-wide" title="错误与诊断" :facts="errorFacts" />
+    <RecordFacts v-if="record.is_error || record.error || (role === 'admin' && record.charge.processing_detail)" class="record-detail-wide" title="错误与诊断" :facts="errorFacts">
+      <RouterLink v-if="balanceNotice?.recharge" :to="customerRechargePath">去充值</RouterLink>
+    </RecordFacts>
+    <RecordFacts v-if="role === 'admin' || record.error?.stage === 'balance_gate'" class="record-detail-wide" title="请求处理过程" :facts="requestStages" />
     <RecordFacts v-if="role === 'admin'" class="record-detail-wide" title="路由与尝试" :facts="routeFacts">
       <details class="detail-expand"><summary>上游尝试（{{ attempts.length }}）</summary><DsTable v-if="attempts.length" :columns="attemptColumns" :rows="attempts" row-key="id" :frame="false"><template #cell-result="{ row }">{{ row.skipped ? '跳过 · ' : '' }}{{ row.result }}</template></DsTable><p v-else>未记录上游尝试，或尝试详情已过保留期。</p></details>
     </RecordFacts>

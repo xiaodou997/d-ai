@@ -214,17 +214,8 @@ func openaiChatFinishChunk(id, model, finishReason string) map[string]any {
 }
 
 func openaiChatUsageChunk(id, model string, u *Usage) map[string]any {
-	total := u.TotalTokens
-	if total == 0 {
-		total = u.InputTokens + u.OutputTokens
-	}
-	usage := map[string]any{
-		"prompt_tokens": u.InputTokens, "completion_tokens": u.OutputTokens, "total_tokens": total}
-	if u.ReasoningTokens > 0 {
-		usage["completion_tokens_details"] = map[string]any{"reasoning_tokens": u.ReasoningTokens}
-	}
 	return map[string]any{
 		"id": id, "object": "chat.completion.chunk", "model": model,
-		"choices": []any{}, "usage": usage,
+		"choices": []any{}, "usage": canonicalUsageToOpenAI(u),
 	}
 }

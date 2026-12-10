@@ -37,6 +37,11 @@ const (
 // Invocation is already converted to the provider's semantic protocol. The
 // runtime applies only the selected official-client profile.
 type Invocation struct {
+	ServiceTier domain.ServiceTier
+	// Namespace client-supplied identifiers to the D-AI caller sharing this pool.
+	CallerScope string
+	WindowID    string
+	ThreadID    string // Optional client thread, distinct from session/cache affinity.
 	Provider    domain.FixedProviderType
 	Operation   OperationKind
 	Protocol    domain.UpstreamProtocol
@@ -169,8 +174,12 @@ type ModelCard struct {
 }
 
 type InspectionSnapshot struct {
+	// Only populated from the authenticated Codex subscription endpoint.
+	CodexPlan       string
 	ProfileRevision string
+	TokenVersion    int64
 	Models          []ModelCard
+	Quotas          []domain.CredentialQuota
 	ETag            string
 	NotModified     bool
 	Source          string

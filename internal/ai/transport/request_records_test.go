@@ -39,6 +39,21 @@ func TestRecordScopesCannotBeOverriddenByQuery(t *testing.T) {
 		t.Fatal("anonymous records scope accepted")
 	}
 }
+
+func TestDiagnosticRecordFiltersRequirePlatformRole(t *testing.T) {
+	in := &recordListInput{ErrorCode: "insufficient_balance", ErrorStage: "balance_gate", UpstreamAttempt: "not_attempted"}
+	for _, role := range []int{1, 3, 4} {
+		ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{UserType: role, TenantID: "tenant", UserID: "user"})
+		got, err := recordQuery(ctx, in, "errors")
+		if role == 1 {
+			if err != nil || got.ErrorCode != in.ErrorCode || got.ErrorStage != in.ErrorStage || got.UpstreamAttempt != in.UpstreamAttempt {
+				t.Fatalf("missing platform filters: %+v, %v", got, err)
+			}
+		} else if err == nil {
+			t.Fatalf("role %d can filter platform diagnostics", role)
+		}
+	}
+}
 func TestLegacyRequestListRoutesAreRemoved(t *testing.T) {
 	router, api := server.New(server.Options{Title: "test", Version: "test"})
 	RegisterUsage(api, UsageHTTPDeps{})

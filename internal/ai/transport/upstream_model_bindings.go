@@ -15,6 +15,8 @@ import (
 )
 
 type upstreamModelBindingDTO struct {
+	CodexContextWindow          int64  `json:"codex_context_window,omitempty" doc:"Codex 声明的上下文窗口；0 表示自动"`
+	CodexImageInput             string `json:"codex_image_input,omitempty" enum:"auto,text,text_image" doc:"Codex 图片输入声明"`
 	ID                          string `json:"id" doc:"显式上游模型绑定 ID"`
 	ModelCode                   string `json:"model_code" doc:"模型标识"`
 	CapabilityType              string `json:"capability_type" doc:"能力类型"`
@@ -41,6 +43,8 @@ type upstreamModelBindingOutput struct {
 }
 
 type upstreamModelBindingWriteRequest struct {
+	CodexContextWindow          *int64  `json:"codex_context_window,omitempty" minimum:"0" maximum:"2147483647" doc:"声明上下文窗口，0 恢复自动"`
+	CodexImageInput             string  `json:"codex_image_input,omitempty" enum:"auto,text,text_image" doc:"声明输入模态；auto 恢复自动"`
 	ModelCode                   string  `json:"model_code,omitempty" doc:"模型标识"`
 	CapabilityType              string  `json:"capability_type,omitempty" enum:"chat,image,video,embedding,audio_tts,audio_stt,rerank" doc:"能力类型；为空时按 model_code 推断"`
 	UpstreamModelName           string  `json:"upstream_model_name,omitempty" doc:"上游模型 ID；为空默认同 model_code"`
@@ -334,13 +338,18 @@ func bindingListOutput(items []domain.UpstreamModelBinding) *upstreamModelBindin
 }
 
 func bindingRecordToDTO(item domain.UpstreamModelBinding) upstreamModelBindingDTO {
+	var config struct {
+		Codex domain.CodexBindingPolicy `json:"codex"`
+	}
+	_ = json.Unmarshal(item.ConfigJSON, &config)
 	imagePolicy := parseImageGenerationBindingPolicy(item.ConfigJSON)
 	return upstreamModelBindingDTO{
-		ID:                          item.ID,
-		ModelCode:                   item.ModelCode,
-		CapabilityType:              item.CapabilityType,
-		UpstreamModelName:           item.UpstreamModelName,
-		Status:                      item.Status,
+		ID:                 item.ID,
+		ModelCode:          item.ModelCode,
+		CapabilityType:     item.CapabilityType,
+		UpstreamModelName:  item.UpstreamModelName,
+		Status:             item.Status,
+		CodexContextWindow: config.Codex.ContextWindow, CodexImageInput: config.Codex.ImageInput,
 		ImageStreamMode:             imagePolicy.StreamMode,
 		ImageEditTransport:          imagePolicy.EditTransport,
 		ImageUpstreamResponseFormat: imagePolicy.UpstreamResponseFormat,
@@ -602,6 +611,39 @@ func mergeImageGenerationBindingPolicy(current []byte, req upstreamModelBindingW
 	cfg := map[string]any{}
 	if len(current) > 0 {
 		_ = json.Unmarshal(current, &cfg)
+	}
+	if req.CodexContextWindow != nil || req.CodexImageInput != "" {
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		codex, _ := cfg["codex"].(map[string]any)
+		if codex == nil {
+			codex = map[string]any{}
+		}
+		if n := req.CodexContextWindow; n != nil {
+			if *n < 0 || *n > 2147483647 {
+				return nil, domain.NewValidationError("codex_context_window", "invalid context window")
+			}
+			if *n == 0 {
+				delete(codex, "context_window")
+			} else {
+				codex["context_window"] = *n
+			}
+		}
+		switch req.CodexImageInput {
+		case "":
+		case "auto":
+			delete(codex, "image_input")
+		case "text", "text_image":
+			codex["image_input"] = req.CodexImageInput
+		default:
+			return nil, domain.NewValidationError("codex_image_input", "invalid input modality")
+		}
+		if len(codex) == 0 {
+			delete(cfg, "codex")
+		} else {
+			cfg["codex"] = codex
+		}
 	}
 	policy := parseImageGenerationBindingPolicy(current)
 	if req.ImageStreamMode != "" {

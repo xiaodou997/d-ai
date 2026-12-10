@@ -1031,8 +1031,8 @@ CREATE INDEX idx_ledger_credit_leases_account
 
   -- ============================================================================
   -- AI Upstream Account Endpoints（直连账号支持的真实请求端点）
-  -- Endpoint 是 API 格式、URL、认证形态和附加请求头的事实源。一个账号可以支持
-  -- 多种格式，但同一格式只能配置一次；模型属于账号，不按 Endpoint 重复维护。
+  -- Endpoint 是 API 格式、URL、认证形态和附加请求头的事实源。
+  -- 一个账号只对应一个 Endpoint；模型属于账号。
   -- ============================================================================
   CREATE TABLE IF NOT EXISTS ai_upstream_account_endpoints (
     id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1051,7 +1051,7 @@ CREATE INDEX idx_ledger_credit_leases_account
     last_checked_at TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-	UNIQUE (account_id, api_format),
+	UNIQUE (account_id),
 	CHECK (auth_scheme <> 'custom_header' OR btrim(auth_header) <> '')
   );
 
@@ -2920,7 +2920,7 @@ CREATE TABLE bill_settlements (
  CHECK(state NOT IN ('posted','refunded') OR (tenant_charged=tenant_due AND user_charged=user_due)),
  CHECK(state <> 'refunded' OR refunded_at IS NOT NULL)
 ) PARTITION BY RANGE(created_at);
-CREATE INDEX bill_settlements_work ON bill_settlements(available_at,created_at) WHERE state='pending';
+CREATE INDEX bill_settlements_work ON bill_settlements(available_at,created_at) WHERE state IN ('pending','review');
 CREATE INDEX bill_settlements_tenant_page ON bill_settlements(tenant_id,created_at DESC,request_id DESC);
 CREATE INDEX bill_settlements_user_page ON bill_settlements(user_id,created_at DESC,request_id DESC);
 
@@ -3214,6 +3214,571 @@ DROP TABLE ai_audit_blobs RESTRICT;
 DROP TABLE ai_usage_rollups_hourly RESTRICT;
 DROP TABLE ai_usage_logs RESTRICT;
 
+-- Assistant schema and initial content (also present in the full baseline).
+ALTER TABLE iam_accounts ADD CONSTRAINT iam_accounts_workspace_owner_key UNIQUE (user_id, tenant_id, user_type);
+
+CREATE TABLE ai_assistants (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_scope TEXT NOT NULL CHECK (owner_scope IN ('platform','tenant','user')),
+    tenant_id TEXT REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+    owner_user_id TEXT,
+    owner_user_type INTEGER GENERATED ALWAYS AS (CASE WHEN owner_scope = 'user' THEN 4 ELSE NULL END) STORED,
+    lifecycle TEXT NOT NULL DEFAULT 'active' CHECK (lifecycle IN ('active','disabled','archived')),
+    audience TEXT NOT NULL CHECK (audience IN ('private','tenant','all_tenants','selected_tenants')),
+    allow_copy BOOLEAN NOT NULL DEFAULT false,
+    revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+    current_version_id UUID,
+    published_draft_revision BIGINT NOT NULL DEFAULT 0 CHECK (published_draft_revision >= 0),
+    created_by TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ai_assistants_owner_check CHECK (
+        (owner_scope = 'platform' AND tenant_id IS NULL AND owner_user_id IS NULL AND audience IN ('all_tenants','selected_tenants')) OR
+        (owner_scope = 'tenant' AND tenant_id IS NOT NULL AND owner_user_id IS NULL AND audience = 'tenant') OR
+        (owner_scope = 'user' AND tenant_id IS NOT NULL AND owner_user_id IS NOT NULL AND audience = 'private')
+    ),
+    CONSTRAINT ai_assistants_user_owner_fk FOREIGN KEY (owner_user_id,tenant_id,owner_user_type)
+        REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE
+);
+CREATE INDEX ai_assistants_owner_page ON ai_assistants(owner_scope,tenant_id,owner_user_id,created_at DESC,id DESC);
+
+CREATE TABLE ai_assistant_drafts (
+    assistant_id UUID PRIMARY KEY REFERENCES ai_assistants(id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+    definition JSONB NOT NULL CHECK (jsonb_typeof(definition) = 'object')
+);
+
+CREATE TABLE ai_assistant_versions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    assistant_id UUID NOT NULL REFERENCES ai_assistants(id) ON DELETE CASCADE,
+    version_no BIGINT NOT NULL CHECK (version_no > 0),
+    draft_revision BIGINT NOT NULL CHECK (draft_revision > 0),
+    definition JSONB NOT NULL CHECK (jsonb_typeof(definition) = 'object'),
+    change_note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    revoked_at TIMESTAMPTZ,
+    UNIQUE(assistant_id,id),
+    UNIQUE(assistant_id,version_no),
+    UNIQUE(assistant_id,draft_revision)
+);
+CREATE INDEX ai_assistant_versions_page ON ai_assistant_versions(assistant_id,created_at DESC,id DESC);
+ALTER TABLE ai_assistants ADD CONSTRAINT ai_assistants_current_version_fk
+    FOREIGN KEY (id,current_version_id) REFERENCES ai_assistant_versions(assistant_id,id)
+    DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION ai_assistant_version_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF ROW(NEW.id,NEW.assistant_id,NEW.version_no,NEW.draft_revision,NEW.definition,NEW.change_note,NEW.created_by,NEW.created_at)
+        IS DISTINCT FROM ROW(OLD.id,OLD.assistant_id,OLD.version_no,OLD.draft_revision,OLD.definition,OLD.change_note,OLD.created_by,OLD.created_at)
+        OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at) THEN
+        RAISE EXCEPTION 'assistant version content is immutable' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER ai_assistant_version_immutable_trigger BEFORE UPDATE ON ai_assistant_versions
+    FOR EACH ROW EXECUTE FUNCTION ai_assistant_version_immutable();
+
+CREATE TABLE ai_workspace_mutations (
+    scope TEXT NOT NULL CHECK (length(scope) = 64),
+    request_key TEXT NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+    fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64),
+    actor_user_id TEXT NOT NULL REFERENCES iam_accounts(user_id) ON DELETE CASCADE,
+    tenant_id TEXT REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+    resource_id UUID NOT NULL REFERENCES ai_assistants(id) ON DELETE CASCADE,
+    result JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY(scope,request_key)
+);
+
+-- Assistant sharing schema.
+ALTER TABLE ai_assistants
+    ADD CONSTRAINT ai_assistants_id_scope_key UNIQUE (id,owner_scope),
+    ADD CONSTRAINT ai_assistants_id_tenant_scope_key UNIQUE (id,tenant_id,owner_scope),
+    ADD CONSTRAINT ai_assistants_submission_owner_key UNIQUE (id,tenant_id,owner_scope,owner_user_id);
+
+CREATE TABLE ai_assistant_tenant_grants (
+    assistant_id UUID NOT NULL,
+    owner_scope TEXT GENERATED ALWAYS AS ('platform'::text) STORED,
+    tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+    PRIMARY KEY(assistant_id,tenant_id),
+    FOREIGN KEY(assistant_id,owner_scope) REFERENCES ai_assistants(id,owner_scope) ON DELETE CASCADE
+);
+
+CREATE TABLE ai_assistant_tenant_settings (
+    assistant_id UUID NOT NULL,
+    owner_scope TEXT GENERATED ALWAYS AS ('platform'::text) STORED,
+    tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+    enabled BOOLEAN NOT NULL DEFAULT false,
+    accepted_version_id UUID,
+    revision BIGINT NOT NULL CHECK(revision > 0),
+    PRIMARY KEY(assistant_id,tenant_id),
+    CHECK (NOT enabled OR accepted_version_id IS NOT NULL),
+    FOREIGN KEY(assistant_id,owner_scope) REFERENCES ai_assistants(id,owner_scope) ON DELETE CASCADE,
+    FOREIGN KEY(assistant_id,accepted_version_id) REFERENCES ai_assistant_versions(assistant_id,id)
+        DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE TABLE ai_assistant_submissions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_assistant_id UUID NOT NULL,
+    source_scope TEXT GENERATED ALWAYS AS ('user'::text) STORED,
+    tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+    submitter_id TEXT NOT NULL,
+    submitter_type INTEGER GENERATED ALWAYS AS (4) STORED,
+    source_revision BIGINT NOT NULL CHECK(source_revision > 0),
+    definition_snapshot JSONB NOT NULL CHECK(jsonb_typeof(definition_snapshot) = 'object'),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','withdrawn')),
+    revision BIGINT NOT NULL DEFAULT 1 CHECK(revision > 0),
+    reviewer_id TEXT,
+    review_note TEXT NOT NULL DEFAULT '',
+    resulting_assistant_id UUID,
+    result_scope TEXT GENERATED ALWAYS AS ('tenant'::text) STORED,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((status = 'approved') = (resulting_assistant_id IS NOT NULL)),
+    FOREIGN KEY(source_assistant_id,tenant_id,source_scope,submitter_id)
+        REFERENCES ai_assistants(id,tenant_id,owner_scope,owner_user_id) ON DELETE CASCADE,
+    FOREIGN KEY(submitter_id,tenant_id,submitter_type)
+        REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+    FOREIGN KEY(resulting_assistant_id,tenant_id,result_scope)
+        REFERENCES ai_assistants(id,tenant_id,owner_scope) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX ai_assistant_submissions_tenant_page ON ai_assistant_submissions(tenant_id,created_at DESC,id DESC);
+CREATE INDEX ai_assistant_submissions_user_page ON ai_assistant_submissions(tenant_id,submitter_id,created_at DESC,id DESC);
+
+CREATE FUNCTION ai_assistant_submission_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF ROW(NEW.id,NEW.source_assistant_id,NEW.tenant_id,NEW.submitter_id,NEW.source_revision,NEW.definition_snapshot,NEW.created_at)
+        IS DISTINCT FROM ROW(OLD.id,OLD.source_assistant_id,OLD.tenant_id,OLD.submitter_id,OLD.source_revision,OLD.definition_snapshot,OLD.created_at)
+        OR OLD.status <> 'pending'
+        OR NEW.status NOT IN ('approved','rejected','withdrawn')
+        OR NEW.revision <> OLD.revision + 1 THEN
+        RAISE EXCEPTION 'assistant submission snapshot or final decision is immutable' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER ai_assistant_submission_immutable_trigger BEFORE UPDATE ON ai_assistant_submissions
+    FOR EACH ROW EXECUTE FUNCTION ai_assistant_submission_immutable();
+-- END assistant sharing schema.
+
+-- Assistant runtime schema.
+ALTER TABLE ai_workspace_threads
+    ADD COLUMN assistant_bound BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN assistant_id UUID,
+    ADD COLUMN assistant_version_id UUID,
+    ADD COLUMN assistant_values JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(assistant_values) = 'object'),
+    ADD CONSTRAINT ai_workspace_assistant_binding_check CHECK (
+        (assistant_id IS NULL) = (assistant_version_id IS NULL)
+        AND (assistant_bound OR (assistant_id IS NULL AND assistant_values = '{}'::jsonb))
+    ),
+    ADD CONSTRAINT ai_workspace_assistant_version_fk FOREIGN KEY(assistant_id,assistant_version_id)
+        REFERENCES ai_assistant_versions(assistant_id,id) ON DELETE SET NULL;
+
+CREATE FUNCTION ai_workspace_assistant_binding_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.assistant_bound <> OLD.assistant_bound OR (OLD.assistant_bound AND (
+        ROW(NEW.owner_scope,NEW.tenant_id,NEW.user_id,NEW.target_model_code,NEW.selected_group_id,NEW.assistant_values)
+        IS DISTINCT FROM ROW(OLD.owner_scope,OLD.tenant_id,OLD.user_id,OLD.target_model_code,OLD.selected_group_id,OLD.assistant_values)
+        OR (NEW.assistant_id IS NOT NULL AND ROW(NEW.assistant_id,NEW.assistant_version_id)
+            IS DISTINCT FROM ROW(OLD.assistant_id,OLD.assistant_version_id))
+    )) THEN
+        RAISE EXCEPTION 'assistant session binding is immutable; create a new session' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER ai_workspace_assistant_binding_immutable_trigger BEFORE UPDATE ON ai_workspace_threads
+    FOR EACH ROW EXECUTE FUNCTION ai_workspace_assistant_binding_immutable();
+
+ALTER TABLE ai_async_tasks ADD COLUMN owner_only BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ai_workspace_messages ADD CONSTRAINT ai_workspace_messages_thread_id_key UNIQUE(thread_id,id);
+
+CREATE TABLE ai_workspace_assistant_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    thread_id UUID NOT NULL REFERENCES ai_workspace_threads(id) ON DELETE CASCADE,
+    task_id UUID UNIQUE REFERENCES ai_async_tasks(id) ON DELETE SET NULL,
+    request_id TEXT NOT NULL UNIQUE,
+    -- Historical source IDs survive template deletion; they are never an access grant.
+    assistant_id UUID NOT NULL,
+    assistant_version_id UUID NOT NULL,
+    user_message_id UUID NOT NULL,
+    assistant_message_id UUID NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled','interrupted')),
+    caller_charge_micro BIGINT NOT NULL DEFAULT 0 CHECK(caller_charge_micro >= 0),
+    error_code TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    FOREIGN KEY(thread_id,user_message_id) REFERENCES ai_workspace_messages(thread_id,id) ON DELETE CASCADE,
+    FOREIGN KEY(thread_id,assistant_message_id) REFERENCES ai_workspace_messages(thread_id,id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX ai_workspace_assistant_runs_one_active ON ai_workspace_assistant_runs(thread_id) WHERE status='running';
+CREATE INDEX ai_workspace_assistant_runs_history ON ai_workspace_assistant_runs(thread_id,created_at DESC,id DESC);
+-- END assistant runtime schema.
+
+-- Workspace persistent assets.
+CREATE TABLE ai_workspace_files (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ owner_scope TEXT NOT NULL CHECK(owner_scope IN ('tenant','user')),
+ tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+ owner_user_id TEXT,
+ owner_user_type INTEGER GENERATED ALWAYS AS (CASE WHEN owner_scope='user' THEN 4 ELSE NULL END) STORED,
+ owner_key TEXT GENERATED ALWAYS AS (COALESCE(owner_user_id,'')) STORED,
+ name TEXT NOT NULL, content_type TEXT NOT NULL, size_bytes BIGINT NOT NULL CHECK(size_bytes>0),
+ checksum TEXT NOT NULL CHECK(checksum ~ '^[a-f0-9]{64}$'),
+ state TEXT NOT NULL DEFAULT 'uploading' CHECK(state IN ('uploading','pending','processing','ready','failed')),
+ width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,
+ mutation_scope TEXT NOT NULL, mutation_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ lease_id UUID, lease_until TIMESTAMPTZ, attempts INTEGER NOT NULL DEFAULT 0,
+ available_at TIMESTAMPTZ NOT NULL DEFAULT now(), created_at TIMESTAMPTZ NOT NULL DEFAULT now(), deleted_at TIMESTAMPTZ,
+ CHECK((owner_scope='tenant' AND owner_user_id IS NULL) OR (owner_scope='user' AND owner_user_id IS NOT NULL)),
+ FOREIGN KEY(owner_user_id,tenant_id,owner_user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+ UNIQUE(mutation_scope,mutation_key), UNIQUE(id,owner_scope,tenant_id,owner_key)
+);
+CREATE INDEX ai_workspace_files_owner_page ON ai_workspace_files(owner_scope,tenant_id,owner_key,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_files_work ON ai_workspace_files(available_at,lease_until) WHERE state<>'ready' AND deleted_at IS NULL;
+CREATE TABLE ai_workspace_artifacts (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ file_id UUID NOT NULL UNIQUE,
+ owner_scope TEXT NOT NULL, tenant_id TEXT NOT NULL, owner_key TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('text','image')),
+ source_kind TEXT NOT NULL CHECK(source_kind IN ('message','image_task')),source_id UUID NOT NULL,output_index INTEGER NOT NULL CHECK(output_index>=0),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),deleted_at TIMESTAMPTZ,
+ FOREIGN KEY(file_id,owner_scope,tenant_id,owner_key) REFERENCES ai_workspace_files(id,owner_scope,tenant_id,owner_key) ON DELETE CASCADE
+);
+CREATE INDEX ai_workspace_artifacts_owner_page ON ai_workspace_artifacts(owner_scope,tenant_id,owner_key,created_at DESC,id DESC);
+CREATE FUNCTION ai_workspace_file_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF ROW(NEW.id,NEW.owner_scope,NEW.tenant_id,NEW.owner_user_id,NEW.name,NEW.content_type,NEW.size_bytes,NEW.checksum,NEW.mutation_scope,NEW.mutation_key,NEW.fingerprint)
+ IS DISTINCT FROM ROW(OLD.id,OLD.owner_scope,OLD.tenant_id,OLD.owner_user_id,OLD.name,OLD.content_type,OLD.size_bytes,OLD.checksum,OLD.mutation_scope,OLD.mutation_key,OLD.fingerprint) THEN
+ RAISE EXCEPTION 'file contents and ownership are immutable' USING ERRCODE='23514'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_file_immutable_trigger BEFORE UPDATE ON ai_workspace_files FOR EACH ROW EXECUTE FUNCTION ai_workspace_file_immutable();
+CREATE FUNCTION ai_workspace_artifact_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF ROW(NEW.id,NEW.file_id,NEW.owner_scope,NEW.tenant_id,NEW.owner_key,NEW.kind,NEW.source_kind,NEW.source_id,NEW.output_index)
+ IS DISTINCT FROM ROW(OLD.id,OLD.file_id,OLD.owner_scope,OLD.tenant_id,OLD.owner_key,OLD.kind,OLD.source_kind,OLD.source_id,OLD.output_index) THEN
+ RAISE EXCEPTION 'saved artifact version is immutable' USING ERRCODE='23514'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_artifact_immutable_trigger BEFORE UPDATE ON ai_workspace_artifacts FOR EACH ROW EXECUTE FUNCTION ai_workspace_artifact_immutable();
+-- No owner FK: deletion of an account must leave durable work to remove its bytes.
+CREATE TABLE ai_workspace_file_garbage (file_id UUID PRIMARY KEY,available_at TIMESTAMPTZ NOT NULL DEFAULT now()+interval '1 hour',lease_id UUID,lease_until TIMESTAMPTZ);
+CREATE FUNCTION ai_workspace_queue_file_garbage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ INSERT INTO ai_workspace_file_garbage(file_id) VALUES(OLD.id) ON CONFLICT DO NOTHING; RETURN OLD; END $$;
+CREATE TRIGGER ai_workspace_queue_file_garbage_trigger AFTER DELETE ON ai_workspace_files FOR EACH ROW EXECUTE FUNCTION ai_workspace_queue_file_garbage();
+ALTER TABLE file_assets ADD COLUMN private_web BOOLEAN NOT NULL DEFAULT false, ADD COLUMN web_task_id UUID REFERENCES ai_async_tasks(id) ON DELETE SET NULL;
+CREATE INDEX file_assets_web_task ON file_assets(web_task_id) WHERE private_web;
+CREATE TABLE ai_workspace_private_legacy_media (asset_id TEXT PRIMARY KEY);
+CREATE INDEX ai_workspace_files_deleted ON ai_workspace_files(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX ai_workspace_artifacts_deleted ON ai_workspace_artifacts(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE FUNCTION ai_workspace_deleted_user_files() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.status='deleted' AND OLD.status IS DISTINCT FROM NEW.status AND NEW.user_type=4 THEN
+ DELETE FROM ai_workspace_files WHERE owner_scope='user' AND owner_user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_deleted_user_files_trigger AFTER UPDATE OF status ON iam_accounts FOR EACH ROW EXECUTE FUNCTION ai_workspace_deleted_user_files();
+-- END workspace persistent assets.
+
+-- Generated image retention structure.
+ALTER TABLE ai_workspace_files ADD COLUMN expires_at TIMESTAMPTZ;
+CREATE INDEX ai_workspace_files_expiry ON ai_workspace_files(expires_at) WHERE expires_at IS NOT NULL;
+INSERT INTO sys_settings(key,value) VALUES('generated_image_retention','{"hours":24}') ON CONFLICT DO NOTHING;
+-- END generated image retention structure.
+
+-- Generated image retention constraints.
+CREATE FUNCTION ai_workspace_file_expiry_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.expires_at IS DISTINCT FROM OLD.expires_at THEN RAISE EXCEPTION 'file expiration is immutable' USING ERRCODE='23514'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_file_expiry_immutable_trigger BEFORE UPDATE ON ai_workspace_files FOR EACH ROW EXECUTE FUNCTION ai_workspace_file_expiry_immutable();
+CREATE FUNCTION ai_workspace_artifact_expiry_required() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.source_kind='image_task' AND NOT EXISTS(SELECT 1 FROM ai_workspace_files f WHERE f.id=NEW.file_id AND f.expires_at IS NOT NULL) THEN
+ RAISE EXCEPTION 'generated image requires an expiration' USING ERRCODE='23514'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_artifact_expiry_required_trigger BEFORE INSERT ON ai_workspace_artifacts FOR EACH ROW EXECUTE FUNCTION ai_workspace_artifact_expiry_required();
+CREATE OR REPLACE FUNCTION ai_workspace_queue_file_garbage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ INSERT INTO ai_workspace_file_garbage(file_id,available_at) VALUES(OLD.id,CASE WHEN OLD.expires_at IS NOT NULL THEN GREATEST(now()+interval '1 minute',COALESCE(OLD.lease_until,now())) ELSE now()+interval '1 hour' END) ON CONFLICT DO NOTHING; RETURN OLD; END $$;
+-- END generated image retention constraints.
+
+-- Workspace projects and grants.
+CREATE TABLE ai_workspace_projects (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL, user_type INTEGER GENERATED ALWAYS AS (4) STORED,
+ title TEXT NOT NULL CHECK(length(btrim(title)) BETWEEN 1 AND 120),
+ state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','archived','deleted')),
+ revision BIGINT NOT NULL DEFAULT 1 CHECK(revision>0),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), deleted_at TIMESTAMPTZ,
+ CHECK((state='deleted')=(deleted_at IS NOT NULL)),
+ FOREIGN KEY(user_id,tenant_id,user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+ UNIQUE(id,tenant_id,user_id)
+);
+CREATE INDEX ai_workspace_projects_trash ON ai_workspace_projects(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX ai_workspace_projects_owner_page ON ai_workspace_projects(tenant_id,user_id,state,created_at DESC,id DESC);
+ALTER TABLE ai_workspace_threads ADD CONSTRAINT ai_workspace_threads_project_owner_key UNIQUE(id,owner_scope,tenant_id,user_id);
+ALTER TABLE ai_workspace_artifacts ADD CONSTRAINT ai_workspace_artifacts_project_owner_key UNIQUE(id,owner_scope,tenant_id,owner_key);
+ALTER TABLE ai_workspace_artifacts ADD CONSTRAINT ai_workspace_artifacts_grant_file_key UNIQUE(id,file_id,owner_scope,tenant_id,owner_key);
+CREATE TABLE ai_workspace_project_items (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), project_id UUID NOT NULL,
+ tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, owner_scope TEXT NOT NULL DEFAULT 'user' CHECK(owner_scope='user'),
+ thread_id UUID, artifact_id UUID, file_id UUID, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ CHECK(num_nonnulls(thread_id,artifact_id,file_id)=1),
+ FOREIGN KEY(project_id,tenant_id,user_id) REFERENCES ai_workspace_projects(id,tenant_id,user_id) ON DELETE CASCADE,
+ FOREIGN KEY(thread_id,owner_scope,tenant_id,user_id) REFERENCES ai_workspace_threads(id,owner_scope,tenant_id,user_id) ON DELETE CASCADE,
+ FOREIGN KEY(artifact_id,owner_scope,tenant_id,user_id) REFERENCES ai_workspace_artifacts(id,owner_scope,tenant_id,owner_key) ON DELETE CASCADE,
+ FOREIGN KEY(file_id,owner_scope,tenant_id,user_id) REFERENCES ai_workspace_files(id,owner_scope,tenant_id,owner_key) ON DELETE CASCADE,
+ UNIQUE(project_id,thread_id), UNIQUE(project_id,artifact_id), UNIQUE(project_id,file_id)
+);
+CREATE INDEX ai_workspace_project_items_page ON ai_workspace_project_items(project_id,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_project_items_thread ON ai_workspace_project_items(thread_id) WHERE thread_id IS NOT NULL;
+CREATE INDEX ai_workspace_project_items_artifact ON ai_workspace_project_items(artifact_id) WHERE artifact_id IS NOT NULL;
+CREATE INDEX ai_workspace_project_items_file ON ai_workspace_project_items(file_id) WHERE file_id IS NOT NULL;
+CREATE TABLE ai_workspace_artifact_grants (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), artifact_id UUID NOT NULL, file_id UUID NOT NULL,
+ owner_scope TEXT NOT NULL DEFAULT 'user' CHECK(owner_scope='user'), tenant_id TEXT NOT NULL,
+ grantor_user_id TEXT NOT NULL, grantee_user_id TEXT NOT NULL, grantee_user_type INTEGER GENERATED ALWAYS AS (4) STORED,
+ origin_project_id UUID, revision BIGINT NOT NULL DEFAULT 1 CHECK(revision>0),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ,
+ CHECK(grantor_user_id<>grantee_user_id), CHECK(expires_at>created_at),
+ FOREIGN KEY(artifact_id,file_id,owner_scope,tenant_id,grantor_user_id) REFERENCES ai_workspace_artifacts(id,file_id,owner_scope,tenant_id,owner_key) ON DELETE CASCADE,
+ FOREIGN KEY(grantee_user_id,tenant_id,grantee_user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+ FOREIGN KEY(origin_project_id,tenant_id,grantor_user_id) REFERENCES ai_workspace_projects(id,tenant_id,user_id) ON DELETE CASCADE
+);
+CREATE INDEX ai_workspace_artifact_grants_received ON ai_workspace_artifact_grants(tenant_id,grantee_user_id,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_artifact_grants_sent ON ai_workspace_artifact_grants(tenant_id,grantor_user_id,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_artifact_grants_artifact ON ai_workspace_artifact_grants(artifact_id);
+CREATE INDEX ai_workspace_artifact_grants_project ON ai_workspace_artifact_grants(origin_project_id) WHERE origin_project_id IS NOT NULL;
+CREATE TABLE ai_workspace_content_mutations (
+ scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, user_type INTEGER GENERATED ALWAYS AS (4) STORED,
+ result JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(scope,key),
+ FOREIGN KEY(user_id,tenant_id,user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE
+);
+CREATE INDEX ai_workspace_content_mutations_owner ON ai_workspace_content_mutations(tenant_id,user_id);
+CREATE INDEX ai_workspace_content_mutations_expiry ON ai_workspace_content_mutations(created_at);
+CREATE FUNCTION ai_workspace_project_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF ROW(NEW.id,NEW.tenant_id,NEW.user_id,NEW.created_at) IS DISTINCT FROM ROW(OLD.id,OLD.tenant_id,OLD.user_id,OLD.created_at) THEN
+ RAISE EXCEPTION 'project ownership is immutable' USING ERRCODE='23514'; END IF;
+ RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_project_immutable_trigger BEFORE UPDATE ON ai_workspace_projects FOR EACH ROW EXECUTE FUNCTION ai_workspace_project_immutable();
+CREATE FUNCTION ai_workspace_grant_validate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF ROW(NEW.id,NEW.artifact_id,NEW.file_id,NEW.owner_scope,NEW.tenant_id,NEW.grantor_user_id,NEW.grantee_user_id,NEW.origin_project_id,NEW.created_at,NEW.expires_at)
+   IS DISTINCT FROM ROW(OLD.id,OLD.artifact_id,OLD.file_id,OLD.owner_scope,OLD.tenant_id,OLD.grantor_user_id,OLD.grantee_user_id,OLD.origin_project_id,OLD.created_at,OLD.expires_at)
+   OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at) THEN
+   RAISE EXCEPTION 'grant bindings are immutable; issue a new grant' USING ERRCODE='23514'; END IF;
+ ELSE
+  IF NOT EXISTS(SELECT 1 FROM ai_workspace_files f JOIN ai_workspace_artifacts a ON a.file_id=f.id
+   WHERE a.id=NEW.artifact_id AND f.id=NEW.file_id AND a.deleted_at IS NULL AND f.deleted_at IS NULL AND f.state='ready'
+   AND (f.expires_at IS NULL OR NEW.expires_at<=f.expires_at)) THEN
+   RAISE EXCEPTION 'grant requires a ready artifact within its deadline' USING ERRCODE='23514'; END IF;
+  IF NEW.origin_project_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ai_workspace_projects p JOIN ai_workspace_project_items i ON i.project_id=p.id
+   WHERE p.id=NEW.origin_project_id AND p.state<>'deleted' AND i.artifact_id=NEW.artifact_id) THEN
+   RAISE EXCEPTION 'grant requires an explicit project artifact' USING ERRCODE='23514'; END IF;
+ END IF;
+ RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_grant_validate_trigger BEFORE INSERT OR UPDATE ON ai_workspace_artifact_grants FOR EACH ROW EXECUTE FUNCTION ai_workspace_grant_validate();
+CREATE FUNCTION ai_workspace_revoke_deleted_content() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL THEN
+  IF TG_TABLE_NAME='ai_workspace_projects' THEN
+   UPDATE ai_workspace_artifact_grants SET revoked_at=now(),revision=revision+1 WHERE origin_project_id=NEW.id AND revoked_at IS NULL;
+  ELSIF TG_TABLE_NAME='ai_workspace_artifacts' THEN
+   UPDATE ai_workspace_artifact_grants SET revoked_at=now(),revision=revision+1 WHERE artifact_id=NEW.id AND revoked_at IS NULL;
+  ELSE
+   UPDATE ai_workspace_artifact_grants SET revoked_at=now(),revision=revision+1 WHERE file_id=NEW.id AND revoked_at IS NULL;
+  END IF;
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_project_revoke_trigger AFTER UPDATE OF deleted_at ON ai_workspace_projects FOR EACH ROW EXECUTE FUNCTION ai_workspace_revoke_deleted_content();
+CREATE TRIGGER ai_workspace_artifact_revoke_trigger AFTER UPDATE OF deleted_at ON ai_workspace_artifacts FOR EACH ROW EXECUTE FUNCTION ai_workspace_revoke_deleted_content();
+CREATE TRIGGER ai_workspace_file_revoke_trigger AFTER UPDATE OF deleted_at ON ai_workspace_files FOR EACH ROW EXECUTE FUNCTION ai_workspace_revoke_deleted_content();
+CREATE OR REPLACE FUNCTION ai_workspace_deleted_user_files() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.status='deleted' AND OLD.status IS DISTINCT FROM NEW.status AND NEW.user_type=4 THEN
+ DELETE FROM ai_workspace_projects WHERE user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ DELETE FROM ai_workspace_files WHERE owner_scope='user' AND owner_user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ DELETE FROM ai_workspace_artifact_grants WHERE grantee_user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ DELETE FROM ai_workspace_content_mutations WHERE user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ END IF; RETURN NEW; END $$;
+-- A historical origin is not an authorization grant and survives project purge.
+ALTER TABLE ai_workspace_assistant_runs ADD COLUMN project_id UUID;
+CREATE FUNCTION ai_workspace_run_project_validate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF NEW.project_id IS DISTINCT FROM OLD.project_id THEN RAISE EXCEPTION 'run project is immutable' USING ERRCODE='23514'; END IF;
+ ELSIF NEW.project_id IS NOT NULL AND NOT EXISTS(
+  SELECT 1 FROM ai_workspace_projects p JOIN ai_workspace_project_items i ON i.project_id=p.id
+  JOIN ai_workspace_threads t ON t.id=i.thread_id
+  WHERE p.id=NEW.project_id AND p.state='active' AND t.id=NEW.thread_id AND t.status='active'
+ ) THEN RAISE EXCEPTION 'run requires an active owned project session' USING ERRCODE='23514';
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_run_project_validate_trigger BEFORE INSERT OR UPDATE ON ai_workspace_assistant_runs FOR EACH ROW EXECUTE FUNCTION ai_workspace_run_project_validate();
+-- END workspace projects and grants.
+
+-- Workspace diagnostic consent.
+ALTER TABLE ai_request_keys ADD COLUMN workspace_thread_id UUID REFERENCES ai_workspace_threads(id) ON DELETE SET NULL;
+CREATE INDEX ai_request_keys_workspace_thread ON ai_request_keys(workspace_thread_id) WHERE workspace_thread_id IS NOT NULL;
+CREATE FUNCTION ai_workspace_diagnostic_target_live(scope text, tenant text, owner_value text, kind text, target text) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT CASE kind
+ WHEN 'thread' THEN EXISTS(SELECT 1 FROM ai_workspace_threads t WHERE t.id::text=target AND t.owner_scope=scope AND t.tenant_id=tenant AND COALESCE(t.user_id,'')=owner_value AND t.status='active')
+ WHEN 'task' THEN EXISTS(SELECT 1 FROM ai_async_tasks t WHERE t.id::text=target AND t.tenant_id=tenant AND COALESCE(t.user_id,'')=owner_value AND (t.expires_at IS NULL OR t.expires_at>clock_timestamp()))
+ WHEN 'file' THEN EXISTS(SELECT 1 FROM ai_workspace_files f WHERE f.id::text=target AND f.owner_scope=scope AND f.tenant_id=tenant AND f.owner_key=owner_value AND f.deleted_at IS NULL AND f.state='ready' AND (f.expires_at IS NULL OR f.expires_at>clock_timestamp()))
+ WHEN 'artifact' THEN EXISTS(SELECT 1 FROM ai_workspace_artifacts a JOIN ai_workspace_files f ON f.id=a.file_id WHERE a.id::text=target AND a.owner_scope=scope AND a.tenant_id=tenant AND a.owner_key=owner_value AND a.deleted_at IS NULL AND f.deleted_at IS NULL AND f.state='ready' AND (f.expires_at IS NULL OR f.expires_at>clock_timestamp()))
+ ELSE false END
+$$;
+CREATE TABLE ai_workspace_diagnostic_grants (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),owner_scope TEXT NOT NULL CHECK(owner_scope IN ('tenant','user')),
+ tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+ owner_user_id TEXT,owner_key TEXT GENERATED ALWAYS AS (COALESCE(owner_user_id,'')) STORED,
+ owner_user_type INTEGER GENERATED ALWAYS AS (CASE WHEN owner_scope='user' THEN 4 ELSE NULL END) STORED,
+ created_by TEXT NOT NULL REFERENCES iam_accounts(user_id) ON DELETE CASCADE,
+ grantee_admin_id TEXT NOT NULL REFERENCES iam_accounts(user_id) ON DELETE CASCADE,
+ target_kind TEXT NOT NULL CHECK(target_kind IN ('thread','task','file','artifact')), target_id UUID NOT NULL,
+ purpose TEXT NOT NULL CHECK(length(btrim(purpose)) BETWEEN 1 AND 240),
+ revision BIGINT NOT NULL DEFAULT 1,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),expires_at TIMESTAMPTZ NOT NULL,revoked_at TIMESTAMPTZ,
+ CHECK((owner_scope='tenant' AND owner_user_id IS NULL) OR (owner_scope='user' AND owner_user_id IS NOT NULL AND owner_user_id=created_by)),
+ CHECK(expires_at>created_at AND expires_at<=created_at+interval '1 hour'),
+ FOREIGN KEY(owner_user_id,tenant_id,owner_user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+ UNIQUE(id,owner_scope,tenant_id,owner_key)
+);
+CREATE INDEX ai_workspace_diagnostic_grants_owner ON ai_workspace_diagnostic_grants(owner_scope,tenant_id,owner_key,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_diagnostic_grants_admin ON ai_workspace_diagnostic_grants(grantee_admin_id,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_diagnostic_grants_target ON ai_workspace_diagnostic_grants(target_kind,target_id) WHERE revoked_at IS NULL;
+CREATE TABLE ai_workspace_diagnostic_mutations (
+ scope TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,
+ actor_id TEXT NOT NULL REFERENCES iam_accounts(user_id) ON DELETE CASCADE,
+ grant_id UUID NOT NULL REFERENCES ai_workspace_diagnostic_grants(id) ON DELETE CASCADE,
+ result JSONB NOT NULL,PRIMARY KEY(scope,key)
+);
+CREATE TABLE ai_workspace_diagnostic_payloads (
+ request_id TEXT PRIMARY KEY,owner_scope TEXT NOT NULL,tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+ owner_user_id TEXT,owner_key TEXT GENERATED ALWAYS AS (COALESCE(owner_user_id,'')) STORED,
+ owner_user_type INTEGER GENERATED ALWAYS AS (CASE WHEN owner_scope='user' THEN 4 ELSE NULL END) STORED,
+ content_gzip BYTEA NOT NULL CHECK(octet_length(content_gzip)<=1100000),created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ CHECK((owner_scope='tenant' AND owner_user_id IS NULL) OR (owner_scope='user' AND owner_user_id IS NOT NULL)),
+ FOREIGN KEY(owner_user_id,tenant_id,owner_user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+ UNIQUE(request_id,owner_scope,tenant_id,owner_key)
+);
+CREATE TABLE ai_workspace_diagnostic_captures (
+ grant_id UUID NOT NULL,request_id TEXT NOT NULL,owner_scope TEXT NOT NULL,tenant_id TEXT NOT NULL,owner_key TEXT NOT NULL,
+ PRIMARY KEY(grant_id,request_id),
+ FOREIGN KEY(grant_id,owner_scope,tenant_id,owner_key) REFERENCES ai_workspace_diagnostic_grants(id,owner_scope,tenant_id,owner_key) ON DELETE CASCADE,
+ FOREIGN KEY(request_id,owner_scope,tenant_id,owner_key) REFERENCES ai_workspace_diagnostic_payloads(request_id,owner_scope,tenant_id,owner_key) ON DELETE CASCADE
+);
+CREATE INDEX ai_workspace_diagnostic_captures_request ON ai_workspace_diagnostic_captures(request_id);
+CREATE TABLE ai_workspace_content_access_events (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),grant_id UUID NOT NULL,
+ owner_scope TEXT NOT NULL,tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+ owner_key TEXT NOT NULL,grantee_admin_id TEXT NOT NULL,actor_id TEXT NOT NULL,
+ action TEXT NOT NULL CHECK(action IN ('grant','revoke','read','download','capture')),
+ outcome TEXT NOT NULL CHECK(outcome IN ('allowed','denied')),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ai_workspace_content_access_events_owner ON ai_workspace_content_access_events(tenant_id,owner_scope,owner_key,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_content_access_events_admin ON ai_workspace_content_access_events(grantee_admin_id,created_at DESC,id DESC);
+CREATE INDEX ai_workspace_content_access_events_expiry ON ai_workspace_content_access_events(created_at);
+CREATE FUNCTION ai_workspace_diagnostic_grant_validate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF TG_OP='INSERT' THEN
+  IF NOT ai_workspace_diagnostic_target_live(NEW.owner_scope,NEW.tenant_id,COALESCE(NEW.owner_user_id,''),NEW.target_kind,NEW.target_id::text)
+   OR NOT EXISTS(SELECT 1 FROM iam_accounts WHERE user_id=NEW.created_by AND tenant_id=NEW.tenant_id AND user_type=CASE WHEN NEW.owner_scope='user' THEN 4 ELSE 3 END AND status='active' AND credential_state='active')
+   OR NOT EXISTS(SELECT 1 FROM iam_accounts WHERE user_id=NEW.grantee_admin_id AND user_type IN (1,2) AND tenant_id IS NULL AND status='active' AND credential_state='active') THEN
+   RAISE EXCEPTION 'invalid diagnostic grant target or recipient' USING ERRCODE='23514'; END IF;
+ ELSE
+  IF ROW(NEW.id,NEW.owner_scope,NEW.tenant_id,NEW.owner_user_id,NEW.created_by,NEW.grantee_admin_id,NEW.target_kind,NEW.target_id,NEW.purpose,NEW.created_at,NEW.expires_at)
+  IS DISTINCT FROM ROW(OLD.id,OLD.owner_scope,OLD.tenant_id,OLD.owner_user_id,OLD.created_by,OLD.grantee_admin_id,OLD.target_kind,OLD.target_id,OLD.purpose,OLD.created_at,OLD.expires_at)
+  OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at) THEN
+   RAISE EXCEPTION 'diagnostic consent is immutable' USING ERRCODE='23514'; END IF;
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_diagnostic_grant_validate_trigger BEFORE INSERT OR UPDATE ON ai_workspace_diagnostic_grants FOR EACH ROW EXECUTE FUNCTION ai_workspace_diagnostic_grant_validate();
+CREATE FUNCTION ai_workspace_diagnostic_active(g ai_workspace_diagnostic_grants) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT g.revoked_at IS NULL AND g.created_at<=clock_timestamp() AND g.expires_at>clock_timestamp()
+ AND EXISTS(SELECT 1 FROM iam_tenants WHERE tenant_id=g.tenant_id AND status='active')
+ AND EXISTS(SELECT 1 FROM iam_accounts WHERE user_id=g.created_by AND tenant_id=g.tenant_id AND user_type=CASE WHEN g.owner_scope='user' THEN 4 ELSE 3 END AND status='active' AND credential_state='active')
+ AND EXISTS(SELECT 1 FROM iam_accounts WHERE user_id=g.grantee_admin_id AND user_type IN (1,2) AND tenant_id IS NULL AND status='active' AND credential_state='active')
+ AND ai_workspace_diagnostic_target_live(g.owner_scope,g.tenant_id,g.owner_key,g.target_kind,g.target_id::text)
+$$;
+CREATE FUNCTION ai_workspace_diagnostic_request_matches(g ai_workspace_diagnostic_grants, request text) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT EXISTS(SELECT 1 FROM ai_request_keys k WHERE k.request_id=request AND k.tenant_id=g.tenant_id AND k.user_id=g.owner_key AND (
+ (g.target_kind='thread' AND (k.workspace_thread_id=g.target_id OR EXISTS(SELECT 1 FROM ai_workspace_assistant_runs r WHERE r.request_id=k.request_id AND r.thread_id=g.target_id)))
+ OR (g.target_kind='task' AND EXISTS(SELECT 1 FROM ai_async_tasks t WHERE t.id=g.target_id AND t.request_id=k.request_id AND t.tenant_id=k.tenant_id AND COALESCE(t.user_id,'')=k.user_id))))
+$$;
+CREATE FUNCTION ai_workspace_diagnostic_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'diagnostic evidence is immutable' USING ERRCODE='23514'; END $$;
+CREATE TRIGGER ai_workspace_diagnostic_payload_immutable_trigger BEFORE UPDATE ON ai_workspace_diagnostic_payloads FOR EACH ROW EXECUTE FUNCTION ai_workspace_diagnostic_immutable();
+CREATE TRIGGER ai_workspace_content_access_event_immutable_trigger BEFORE UPDATE ON ai_workspace_content_access_events FOR EACH ROW EXECUTE FUNCTION ai_workspace_diagnostic_immutable();
+CREATE FUNCTION ai_workspace_deleted_user_diagnostics() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.status='deleted' AND OLD.status IS DISTINCT FROM NEW.status AND NEW.user_type=4 THEN
+ DELETE FROM ai_workspace_diagnostic_grants WHERE owner_scope='user' AND owner_user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ DELETE FROM ai_workspace_diagnostic_payloads WHERE owner_scope='user' AND owner_user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ DELETE FROM ai_workspace_content_access_events WHERE owner_scope='user' AND owner_key=NEW.user_id AND tenant_id=NEW.tenant_id;
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_deleted_user_diagnostics_trigger AFTER UPDATE OF status ON iam_accounts FOR EACH ROW EXECUTE FUNCTION ai_workspace_deleted_user_diagnostics();
+CREATE FUNCTION ai_workspace_revoke_deleted_diagnostics() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF TG_TABLE_NAME='ai_workspace_threads' THEN
+  UPDATE ai_workspace_diagnostic_grants SET revoked_at=clock_timestamp(),revision=revision+1 WHERE target_kind='thread' AND target_id=NEW.id AND revoked_at IS NULL;
+ ELSIF TG_TABLE_NAME='ai_workspace_files' THEN
+  UPDATE ai_workspace_diagnostic_grants SET revoked_at=clock_timestamp(),revision=revision+1 WHERE revoked_at IS NULL AND ((target_kind='file' AND target_id=NEW.id) OR (target_kind='artifact' AND target_id IN (SELECT id FROM ai_workspace_artifacts WHERE file_id=NEW.id)));
+ ELSIF TG_TABLE_NAME='ai_workspace_artifacts' THEN
+  UPDATE ai_workspace_diagnostic_grants SET revoked_at=clock_timestamp(),revision=revision+1 WHERE target_kind='artifact' AND target_id=NEW.id AND revoked_at IS NULL;
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_thread_diagnostic_delete AFTER UPDATE OF status ON ai_workspace_threads FOR EACH ROW WHEN (NEW.status='deleted') EXECUTE FUNCTION ai_workspace_revoke_deleted_diagnostics();
+CREATE TRIGGER ai_workspace_file_diagnostic_delete AFTER UPDATE OF deleted_at ON ai_workspace_files FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION ai_workspace_revoke_deleted_diagnostics();
+CREATE TRIGGER ai_workspace_artifact_diagnostic_delete AFTER UPDATE OF deleted_at ON ai_workspace_artifacts FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION ai_workspace_revoke_deleted_diagnostics();
+-- END workspace diagnostic consent.
+
+
+-- Initial assistants are inserted by migration only. Application startup never
+-- reseeds them or overwrites a maintainer's later edits. Tenant enablement is
+-- deliberately absent; publication does not grant runtime access by itself.
+
+INSERT INTO ai_assistants(id,owner_scope,audience,allow_copy,current_version_id,published_draft_revision,created_by,updated_by) VALUES('48a00000-0000-4000-8000-000000000001','platform','all_tenants',true,'48b00000-0000-4000-8000-000000000001',1,'system:lanmiao','system:lanmiao');
+INSERT INTO ai_assistant_drafts(assistant_id,definition) VALUES('48a00000-0000-4000-8000-000000000001','{"name": "写作润色", "description": "改善表达，保留原意。", "icon": "sparkles", "category": "writing", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "请润色以下内容，保留事实与原意，直接输出修改后的文字：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb);
+INSERT INTO ai_assistant_versions(id,assistant_id,version_no,draft_revision,definition,change_note,created_by) VALUES('48b00000-0000-4000-8000-000000000001','48a00000-0000-4000-8000-000000000001',1,1,'{"name": "写作润色", "description": "改善表达，保留原意。", "icon": "sparkles", "category": "writing", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "请润色以下内容，保留事实与原意，直接输出修改后的文字：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb,'初始版本','system:lanmiao');
+INSERT INTO ai_assistants(id,owner_scope,audience,allow_copy,current_version_id,published_draft_revision,created_by,updated_by) VALUES('48a00000-0000-4000-8000-000000000002','platform','all_tenants',true,'48b00000-0000-4000-8000-000000000002',1,'system:lanmiao','system:lanmiao');
+INSERT INTO ai_assistant_drafts(assistant_id,definition) VALUES('48a00000-0000-4000-8000-000000000002','{"name": "翻译", "description": "自然、准确地翻译文字。", "icon": "sparkles", "category": "language", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "将以下内容翻译成自然的中文；若原文是中文则翻译成英文。保留事实与语气：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb);
+INSERT INTO ai_assistant_versions(id,assistant_id,version_no,draft_revision,definition,change_note,created_by) VALUES('48b00000-0000-4000-8000-000000000002','48a00000-0000-4000-8000-000000000002',1,1,'{"name": "翻译", "description": "自然、准确地翻译文字。", "icon": "sparkles", "category": "language", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "将以下内容翻译成自然的中文；若原文是中文则翻译成英文。保留事实与语气：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb,'初始版本','system:lanmiao');
+INSERT INTO ai_assistants(id,owner_scope,audience,allow_copy,current_version_id,published_draft_revision,created_by,updated_by) VALUES('48a00000-0000-4000-8000-000000000003','platform','all_tenants',true,'48b00000-0000-4000-8000-000000000003',1,'system:lanmiao','system:lanmiao');
+INSERT INTO ai_assistant_drafts(assistant_id,definition) VALUES('48a00000-0000-4000-8000-000000000003','{"name": "学习讲解", "description": "用例子讲清楚一个概念。", "icon": "sparkles", "category": "learning", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "请循序渐进地讲解以下主题，并给出一个具体例子。不确定的内容请明确说明：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb);
+INSERT INTO ai_assistant_versions(id,assistant_id,version_no,draft_revision,definition,change_note,created_by) VALUES('48b00000-0000-4000-8000-000000000003','48a00000-0000-4000-8000-000000000003',1,1,'{"name": "学习讲解", "description": "用例子讲清楚一个概念。", "icon": "sparkles", "category": "learning", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "请循序渐进地讲解以下主题，并给出一个具体例子。不确定的内容请明确说明：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb,'初始版本','system:lanmiao');
+INSERT INTO ai_assistants(id,owner_scope,audience,allow_copy,current_version_id,published_draft_revision,created_by,updated_by) VALUES('48a00000-0000-4000-8000-000000000004','platform','all_tenants',true,'48b00000-0000-4000-8000-000000000004',1,'system:lanmiao','system:lanmiao');
+INSERT INTO ai_assistant_drafts(assistant_id,definition) VALUES('48a00000-0000-4000-8000-000000000004','{"name": "周报整理", "description": "把工作记录整理成周报。", "icon": "sparkles", "category": "writing", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "将以下记录整理为本周进展、遇到的问题、下周计划。不编造未提供的事实：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb);
+INSERT INTO ai_assistant_versions(id,assistant_id,version_no,draft_revision,definition,change_note,created_by) VALUES('48b00000-0000-4000-8000-000000000004','48a00000-0000-4000-8000-000000000004',1,1,'{"name": "周报整理", "description": "把工作记录整理成周报。", "icon": "sparkles", "category": "writing", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "将以下记录整理为本周进展、遇到的问题、下周计划。不编造未提供的事实：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb,'初始版本','system:lanmiao');
+INSERT INTO ai_assistants(id,owner_scope,audience,allow_copy,current_version_id,published_draft_revision,created_by,updated_by) VALUES('48a00000-0000-4000-8000-000000000005','platform','all_tenants',true,'48b00000-0000-4000-8000-000000000005',1,'system:lanmiao','system:lanmiao');
+INSERT INTO ai_assistant_drafts(assistant_id,definition) VALUES('48a00000-0000-4000-8000-000000000005','{"name": "资料总结", "description": "提炼所提供文字的要点。", "icon": "sparkles", "category": "learning", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "仅根据以下资料总结要点，保留关键事实，并标明信息缺失之处：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb);
+INSERT INTO ai_assistant_versions(id,assistant_id,version_no,draft_revision,definition,change_note,created_by) VALUES('48b00000-0000-4000-8000-000000000005','48a00000-0000-4000-8000-000000000005',1,1,'{"name": "资料总结", "description": "提炼所提供文字的要点。", "icon": "sparkles", "category": "learning", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "仅根据以下资料总结要点，保留关键事实，并标明信息缺失之处：\n{{content}}", "example_input": "", "output_mode": "chat"}'::jsonb,'初始版本','system:lanmiao');
+INSERT INTO ai_assistants(id,owner_scope,audience,allow_copy,current_version_id,published_draft_revision,created_by,updated_by) VALUES('48a00000-0000-4000-8000-000000000006','platform','all_tenants',true,'48b00000-0000-4000-8000-000000000006',1,'system:lanmiao','system:lanmiao');
+INSERT INTO ai_assistant_drafts(assistant_id,definition) VALUES('48a00000-0000-4000-8000-000000000006','{"name": "生图提示词", "description": "把想法整理成可编辑的生图描述。", "icon": "sparkles", "category": "image", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "根据以下创作意图生成一段清晰的生图提示词，包含主体、构图、光线与风格。只输出提示词，不执行生图：\n{{content}}", "example_input": "", "output_mode": "image_prompt"}'::jsonb);
+INSERT INTO ai_assistant_versions(id,assistant_id,version_no,draft_revision,definition,change_note,created_by) VALUES('48b00000-0000-4000-8000-000000000006','48a00000-0000-4000-8000-000000000006',1,1,'{"name": "生图提示词", "description": "把想法整理成可编辑的生图描述。", "icon": "sparkles", "category": "image", "inputs": [{"name": "content", "label": "内容", "type": "long_text", "required": true}], "instructions": "根据以下创作意图生成一段清晰的生图提示词，包含主体、构图、光线与风格。只输出提示词，不执行生图：\n{{content}}", "example_input": "", "output_mode": "image_prompt"}'::jsonb,'初始版本','system:lanmiao');
+
+-- END assistant schema and initial content.
+
+
+
+-- Workspace presentations.
+CREATE TABLE ai_workspace_presentations (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ tenant_id TEXT NOT NULL REFERENCES iam_tenants(tenant_id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL, user_type INTEGER NOT NULL DEFAULT 4 CHECK(user_type=4),
+ title TEXT NOT NULL CHECK(length(btrim(title)) BETWEEN 1 AND 120),
+ revision BIGINT NOT NULL DEFAULT 1 CHECK(revision>0),
+ pages INTEGER NOT NULL CHECK(pages BETWEEN 1 AND 30),style_id TEXT NOT NULL DEFAULT '',
+ document TEXT NOT NULL CHECK(octet_length(document)<=8388608 AND jsonb_typeof(document::jsonb)='object'),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ FOREIGN KEY(user_id,tenant_id,user_type) REFERENCES iam_accounts(user_id,tenant_id,user_type) ON DELETE CASCADE,
+ UNIQUE(id,tenant_id,user_id)
+);
+CREATE INDEX ai_workspace_presentations_owner ON ai_workspace_presentations(tenant_id,user_id,created_at DESC,id DESC);
+CREATE TABLE ai_workspace_presentation_versions (
+ presentation_id UUID NOT NULL,tenant_id TEXT NOT NULL,user_id TEXT NOT NULL,
+ revision BIGINT NOT NULL CHECK(revision>0),title TEXT NOT NULL,pages INTEGER NOT NULL,style_id TEXT NOT NULL,
+ document TEXT NOT NULL CHECK(octet_length(document)<=8388608),created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ PRIMARY KEY(presentation_id,revision),
+ FOREIGN KEY(presentation_id,tenant_id,user_id) REFERENCES ai_workspace_presentations(id,tenant_id,user_id) ON DELETE CASCADE
+);
+CREATE TABLE ai_workspace_presentation_mutations (
+ scope TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,
+ presentation_id UUID NOT NULL,tenant_id TEXT NOT NULL,user_id TEXT NOT NULL,result JSONB NOT NULL,
+ PRIMARY KEY(scope,key),
+ FOREIGN KEY(presentation_id,tenant_id,user_id) REFERENCES ai_workspace_presentations(id,tenant_id,user_id) ON DELETE CASCADE
+);
+CREATE FUNCTION ai_workspace_deleted_user_presentations() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.status='deleted' AND OLD.status IS DISTINCT FROM NEW.status AND NEW.user_type=4 THEN
+ DELETE FROM ai_workspace_presentations WHERE user_id=NEW.user_id AND tenant_id=NEW.tenant_id;
+ END IF; RETURN NEW; END $$;
+CREATE TRIGGER ai_workspace_deleted_user_presentations_trigger AFTER UPDATE OF status ON iam_accounts FOR EACH ROW EXECUTE FUNCTION ai_workspace_deleted_user_presentations();
+CREATE FUNCTION ai_workspace_presentation_version_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ RAISE EXCEPTION 'presentation versions are immutable' USING ERRCODE='23514'; END $$;
+CREATE TRIGGER ai_workspace_presentation_version_immutable_trigger BEFORE UPDATE ON ai_workspace_presentation_versions FOR EACH ROW EXECUTE FUNCTION ai_workspace_presentation_version_immutable();
+-- END workspace presentations.
+
 -- Schema contract checked by the application at startup. Insert this last so a
 -- partially applied schema can never be reported as ready.
 CREATE TABLE dai_schema_metadata (
@@ -3223,7 +3788,7 @@ CREATE TABLE dai_schema_metadata (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO dai_schema_metadata (singleton, version) VALUES (TRUE, 46);
+INSERT INTO dai_schema_metadata (singleton, version) VALUES (TRUE, 56);
 
 COMMIT;
 
@@ -3248,4 +3813,4 @@ CREATE INDEX ai_request_attempts_endpoint_model_window ON ai_request_attempts(en
 CREATE TABLE ai_upstream_runtime_metadata(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), started_at timestamptz NOT NULL DEFAULT now());
 INSERT INTO ai_upstream_runtime_metadata(singleton) VALUES(true);
 
-UPDATE dai_schema_metadata SET version=46,updated_at=now() WHERE singleton;
+UPDATE dai_schema_metadata SET version=56,updated_at=now() WHERE singleton;

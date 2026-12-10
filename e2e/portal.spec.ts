@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import type { OverviewSnapshot } from "../apps/portal/src/api/types/overview";
 
 type PortalRole = {
   userType: 1 | 2 | 3 | 4;
@@ -26,6 +27,8 @@ type MockState = {
   chatSessionCreated: boolean;
   chatMessageSent: boolean;
   imageTaskCreated: boolean;
+  failedPaths?: string[];
+  lowBalanceUserCount?: number;
   adminRefunded: boolean;
 };
 
@@ -69,7 +72,9 @@ function watchBrowserErrors(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(`console: ${message.text()}`);
+    if (message.type() === "error" || /Failed to resolve (component|directive)/.test(message.text())) {
+      errors.push(`console: ${message.text()}`);
+    }
   });
   return errors;
 }
@@ -123,6 +128,11 @@ async function installMockApi(page: Page, role: PortalRole, options: Partial<Moc
 
     const body = readPostData(request);
     state.requests.push({ method: request.method(), path: url.pathname, body });
+
+    if (state.failedPaths?.includes(url.pathname)) {
+      await fulfillJson(route, { message: "temporarily unavailable" }, 503);
+      return;
+    }
 
     if (url.pathname === "/api/auth/login" && request.method() === "POST") {
       const username = typeof body === "object" && body !== null && "username" in body
@@ -324,6 +334,145 @@ async function loginAs(page: Page, role: PortalRole, redirect = "/overview", opt
   return state;
 }
 
+test("upstream node URL and credential save through one editor", async ({ page }, testInfo) => {
+  test.skip(!useMockApi, "Uses isolated upstream fixtures");
+  const errors = watchBrowserErrors(page);
+  const state = await installMockApi(page, roles[0]);
+  const account = {
+    id: "connection-1", name: "Primary upstream", tenant_display_name: "Primary upstream",
+    tenant_access_mode: "public", status: "active", tenant_multiplier: 1,
+    endpoints: [{
+      id: "endpoint-1", account_id: "connection-1", api_format: "openai_responses",
+      base_url: "https://original.example", auth_scheme: "format_default",
+      extra_headers: { "X-Token": "***REDACTED***" }, status: "active", health_status: "unknown"
+    }]
+  };
+  await page.route(url => url.pathname.startsWith("/api/v1/upstream-accounts"), async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/upstream-accounts" && request.method() === "GET") {
+      await fulfillJson(route, { items: [account], total: 1 });
+    } else if (path === "/api/v1/upstream-accounts/connection-1" && request.method() === "PATCH") {
+      const body = readPostData(request);
+      state.requests.push({ method: request.method(), path, body });
+      const update = body as { endpoints: { base_url: string }[] };
+      account.endpoints[0].base_url = update.endpoints[0].base_url;
+      await fulfillJson(route, account);
+    } else {
+      await route.fallback();
+    }
+  });
+  await page.goto("/login?redirect=%2Fadmin%2Fai%2Fupstreams%2Faccounts%2Fconnection-1");
+  await page.locator('input[name="username"]').fill(roles[0].username);
+  await page.locator('input[name="password"]').fill(credentialsFor(roles[0]).password);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "编辑连接", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "编辑上游连接" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByPlaceholder("https://api.example.com")).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "添加格式" })).toHaveCount(0);
+  await dialog.getByPlaceholder("留空不改；密文存储").fill("replacement-test-key");
+  await dialog.getByPlaceholder("https://api.example.com").fill("https://replacement.example");
+  expect(state.requests.filter(request => request.method === "PATCH")).toHaveLength(0);
+  await page.screenshot({ path: testInfo.outputPath("upstream-connection-editor.png"), animations: "disabled" });
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const writes = state.requests.filter(request => request.method === "PATCH");
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toMatchObject({
+    api_key: "replacement-test-key",
+    endpoints: [{ id: "endpoint-1", base_url: "https://replacement.example", extra_headers: { "X-Token": "***REDACTED***" } }]
+  });
+  await page.getByRole("button", { name: "编辑连接", exact: true }).click();
+  await expect(dialog.getByPlaceholder("https://api.example.com")).toHaveValue("https://replacement.example");
+  await expect(dialog.getByPlaceholder("留空不改；密文存储")).toHaveValue("");
+  expect(errors).toEqual([]);
+});
+
+test("pool account edits preserve identity and show independent model and quota observations", async ({ page }, testInfo) => {
+  test.skip(!useMockApi, "Uses isolated credential fixtures");
+  const errors = watchBrowserErrors(page);
+  await installMockApi(page, roles[0]);
+  const account = {
+    id: "pool-account-1", pool_id: "review-pool", name: "Primary subscription", provider_type: "codex",
+    email: "account@example.com", token_type: "bearer", scope: "openid", status: "active", weight: 100,
+    auth_metadata: { account_id: "workspace-one", user_id: "user-one" }, expires_at: Date.now() + 3600000,
+    consecutive_fail_count: 0, success_count: 8, fail_count: 0,
+    quotas: [{ source: "response_headers", observed_at: Date.now(), windows: [{ key: "primary", used_percent: 45, window_minutes: 10080, reset_at: Date.now() + 86400000 }, { key: "secondary", used_percent: 20, window_minutes: 300, reset_at: Date.now() + 3600000 }] }],
+    model_catalog: { credential_id: "pool-account-1", models: [] as string[], source: "unknown", observed_at: 0, valid_until: 0 }
+  };
+  const limited = { ...account, id: "pool-account-2", name: "Limited subscription", quotas: [], model_catalog: { ...account.model_catalog, credential_id: "pool-account-2", models: [] as string[] } };
+  let modelDiscoveries = 0;
+  let quotaDiscoveries = 0;
+  const writes: unknown[] = [];
+  await page.route(url => url.pathname.startsWith("/api/v1/credential-pools"), async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/credential-pools") await fulfillJson(route, { items: [{ id: "review-pool", name: "Codex review pool", tenant_display_name: "Codex", tenant_access_mode: "public", fixed_provider_type: "codex", oauth_strategy: "weighted", status: "active", tenant_multiplier: 1 }], total: 1 });
+    else if (path.endsWith("/credentials/pool-account-1") && route.request().method() === "PATCH") {
+      const update = readPostData(route.request()) as { name: string; weight: number };
+      writes.push(update); account.name = update.name; account.weight = update.weight;
+      await fulfillJson(route, account);
+    } else if (path.endsWith("/credentials")) {
+      const refreshed = new URL(route.request().url()).searchParams.get('refresh_quota') === 'true';
+      if (refreshed) {
+        quotaDiscoveries++;
+        account.quotas[0].source = 'quota_api';
+        account.quotas[0].windows[0].used_percent = 60;
+      }
+      await fulfillJson(route, { items: [{ ...account, quota_inspection: refreshed ? { state: 'live' } : undefined }, { ...limited, quota_inspection: refreshed ? { state: 'failed' } : undefined }], total: 2 });
+    }
+    else if (path.endsWith("/available-models")) {
+      expect(new URL(route.request().url()).searchParams.get("refresh")).toBe("true");
+      modelDiscoveries++;
+      Object.assign(account.model_catalog, { models: ["premium-model"], source: "live", observed_at: Date.now(), valid_until: Date.now() + 600000 });
+      Object.assign(limited.model_catalog, { models: ["basic-model", "basic-mini"], source: "live", observed_at: Date.now(), valid_until: Date.now() + 600000 });
+      await fulfillJson(route, { pool_id: "review-pool", fixed_provider_type: "codex", models: ["premium-model", "basic-model", "basic-mini"], source: "live", accounts: [account.model_catalog, limited.model_catalog] });
+    }
+    else if (path.endsWith("/model-bindings")) await fulfillJson(route, { items: [], total: 0 });
+    else await route.fallback();
+  });
+  const stability = { resource_kind: "oauth_pool", resource_id: "review-pool", config_status: "active", window: "24h", samples: 8, successes: 8, failures: 0, excluded: 0, cooldowns_last_hour: 0, endpoint_count: 0, credential_count: 1, model_count: 1, coverage_started_at: Date.now(), availability: "available", states: [], models: [], paths: [{ credential_id: account.id, model: "gpt-model", operation: "openai_responses" }] };
+  await page.route(url => url.pathname.startsWith("/api/v1/upstream-stability"), route => fulfillJson(route, new URL(route.request().url()).pathname === "/api/v1/upstream-stability" ? { items: [stability] } : stability));
+  await page.goto("/login?redirect=%2Fadmin%2Fai%2Fupstreams%2Fpools");
+  await page.locator('input[name="username"]').fill(roles[0].username);
+  await page.locator('input[name="password"]').fill(credentialsFor(roles[0]).password);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.locator(".pool-item").filter({ hasText: "Codex review pool" }).click();
+  await expect(page.getByText("7 天窗口", { exact: true })).toBeVisible();
+  await expect(page.getByText("5 小时窗口", { exact: true })).toBeVisible();
+  await expect(page.getByText("模型权限未知", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "识别账号模型", exact: true }).click();
+  await expect(page.getByText("已确认 1 个模型", { exact: true })).toBeVisible();
+  await expect(page.getByText("已确认 2 个模型", { exact: true })).toBeVisible();
+  await expect(page.getByText("premium-model", { exact: true })).toBeVisible();
+  await expect(page.getByText("basic-model、basic-mini", { exact: true })).toBeVisible();
+  expect(modelDiscoveries).toBe(1);
+  await page.getByRole('button', { name: '更新上游配额', exact: true }).click();
+  await expect(page.getByText('剩余 40.0%', { exact: true })).toBeVisible();
+  expect(quotaDiscoveries).toBe(1);
+  await expect(page.getByText('查询失败 · 保留已有观测', { exact: true })).toBeVisible();
+  await expect(page.getByText("已确认 1 个模型", { exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("pool-account-models.png"), animations: "disabled" });
+  await page.locator(".pools-workspace").getByRole("button", { name: "编辑", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "编辑池内账号" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("账号名称", { exact: true }).fill("Updated subscription");
+  await dialog.getByLabel("调度权重", { exact: true }).fill("0");
+  await dialog.getByLabel("调度权重", { exact: true }).blur();
+  await dialog.getByLabel("Access Token", { exact: true }).fill("replacement-access");
+  await page.screenshot({ path: testInfo.outputPath("pool-account-editor.png"), animations: "disabled" });
+  await dialog.getByRole("button", { name: "保存账号", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ name: "Updated subscription", weight: 0, access_token: "replacement-access", auth_metadata: { account_id: "workspace-one", user_id: "user-one" } });
+  expect(writes[0]).not.toHaveProperty("refresh_token");
+  await page.locator(".pools-workspace").getByRole("button", { name: "编辑", exact: true }).first().click();
+  await expect(dialog.getByLabel("Access Token", { exact: true })).toHaveValue("");
+  await expect(dialog.getByLabel("账号名称", { exact: true })).toHaveValue("Updated subscription");
+  expect(errors).toEqual([]);
+});
+
 test("tenant group priority edits persist after reload", async ({ page }, testInfo) => {
   test.skip(!useMockApi, "Uses isolated group fixtures");
   const errors = watchBrowserErrors(page);
@@ -404,6 +553,9 @@ for (const role of roles) {
       expect(menu).not.toContain("用户管理");
     }
     await page.waitForLoadState("networkidle");
+    if (useMockApi && role.theme === "admin") {
+      await expect(page.locator(".ds-trend-chart canvas").first()).toBeVisible();
+    }
     await expectNoAccessibilityViolations(page);
     expect(errors).toEqual([]);
   });
@@ -442,6 +594,12 @@ test("tenant user management creates an activation credential", async ({ page })
 
   await page.getByRole("button", { name: "创建用户" }).first().click();
   const createDialog = page.getByRole("dialog", { name: "创建终端用户" });
+  const createButton = createDialog.getByRole("button", { name: "创建", exact: true });
+  await expect(createButton).toHaveCSS("display", "inline-flex");
+  expect(await createButton.evaluate((button) => {
+    const style = getComputedStyle(button);
+    return style.getPropertyValue("--el-color-primary").trim() === style.getPropertyValue("--ds-accent").trim();
+  })).toBe(true);
   await createDialog.getByLabel("用户名").fill("created-user");
   await createDialog.getByLabel("邮箱").fill("created@example.com");
   await createDialog.getByRole("button", { name: "创建" }).click();
@@ -587,21 +745,92 @@ test("tenant and customer AI, user, usage, account, recharge, and subscription p
   expect(errors).toEqual([]);
 });
 
-test("tenant finance cockpit surfaces operating conclusions and action panels", async ({ page }) => {
+test("tenant finance cockpit surfaces operating conclusions and action panels", async ({ page }, testInfo) => {
   test.skip(!useMockApi, "uses deterministic tenant finance fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   await loginAs(page, roles[2], "/tenant/overview/finance");
   await page.goto("/tenant/overview/finance");
 
-  await expect(page.getByRole("heading", { name: "经营与结算" })).toBeVisible();
-  await expect(page.getByText("本期经营结果", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "经营分析" })).toBeVisible();
+  await expect(page.getByText("本期经营结论", { exact: true })).toBeVisible();
   await expect(page.getByText("服务额度安全垫", { exact: true })).toBeVisible();
   await expect(page.getByText("用户资金健康", { exact: true })).toBeVisible();
   await expect(page.getByText("需要关注", { exact: true })).toBeVisible();
   await expect(page.getByText("模型成本结构", { exact: true })).toBeVisible();
   await expect(page.getByText("最近账务动作", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("tenant-finance.png"), fullPage: true, animations: "disabled" });
   await expectNoAccessibilityViolations(page);
   expect(errors).toEqual([]);
+});
+
+test("customer image composer preserves expanded edits and submits a task", async ({ page }, testInfo) => {
+  test.skip(!useMockApi, "uses deterministic image fixtures; run with DAI_E2E_MOCK=1");
+  const errors = watchBrowserErrors(page);
+  const state = await loginAs(page, roles[3], "/customer/workbench/images");
+  await page.goto("/customer/workbench/images");
+  await expect(page.getByRole("heading", { name: "AI 生图" })).toBeVisible();
+  await page.getByRole("button", { name: "展开编辑提示词" }).click();
+  const editor = page.getByRole("dialog", { name: "编辑提示词" });
+  await editor.getByRole("textbox").fill("一只 E2E 小猫");
+  await editor.getByRole("button", { name: "完成", exact: true }).click();
+  await expect(editor).toBeHidden();
+  const prompt = page.locator(".composer").getByPlaceholder("描述你希望生成的画面");
+  await expect(prompt).toHaveValue("一只 E2E 小猫");
+  await page.getByRole("button", { name: "生成图片", exact: true }).click();
+  await expect.poll(() => state.imageTaskCreated).toBe(true);
+  await expect(page.locator(".task-card")).toContainText("一只 E2E 小猫");
+  await expect(page.locator(".task-card")).toContainText("完成");
+  await expect(prompt).toBeEmpty();
+  await expect(page.getByRole("button", { name: "删除任务记录" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("image-studio.png"), fullPage: true, animations: "disabled" });
+  expect(errors).toEqual([]);
+});
+
+test("tenant finance shows full user counts and recovers unavailable sections", async ({ page }, testInfo) => {
+  test.skip(!useMockApi, "uses controlled tenant analytics failures");
+  const errors = watchBrowserErrors(page);
+  const state = await loginAs(page, roles[2], "/tenant/overview/finance", {
+    lowBalanceUserCount: 251,
+    failedPaths: ["/api/v1/tenants/analytics/overview"]
+  });
+  await page.goto("/tenant/overview/finance");
+  const unavailable = page.getByRole("alert", { name: "用户资金健康加载失败" });
+  await expect(unavailable).toContainText("暂时无法展示准确数据");
+  await expect(page.getByText("低余额 0", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("本期经营结论", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("模型成本结构", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("finance-unavailable.png"), fullPage: true, animations: "disabled" });
+  state.failedPaths = [];
+  await unavailable.getByRole("button", { name: "重新加载" }).click();
+  await expect(unavailable).toHaveCount(0);
+  await expect(page.getByText("低余额 251", { exact: true })).toBeVisible();
+  await expect(page.getByText("本期经营结论", { exact: true })).toBeVisible();
+  expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
+});
+
+test("customer image acceptance survives status failure without duplicate submission", async ({ page }, testInfo) => {
+  test.skip(!useMockApi, "uses controlled image status failures");
+  const errors = watchBrowserErrors(page);
+  const state = await loginAs(page, roles[3], "/customer/workbench/images");
+  await page.goto("/customer/workbench/images");
+  state.failedPaths = ["/runtime/v1/images/tasks/e2e-image-task"];
+  await page.getByPlaceholder("描述你希望生成的画面").fill("一只 E2E 小猫");
+  await page.getByRole("button", { name: "生成图片", exact: true }).click();
+  await expect.poll(() => state.imageTaskCreated).toBe(true);
+  const warning = page.getByRole("alert", { name: "图片工作区更新失败" });
+  await expect(warning).toContainText("请勿重复提交");
+  await expect(warning).toBeInViewport();
+  await expect(page.locator(".task-card")).toContainText("一只 E2E 小猫");
+  await expect(page.locator(".task-card")).toContainText("已受理");
+  await expect(page.locator(".task-card")).toContainText("费用待同步");
+  await page.screenshot({ path: testInfo.outputPath("image-status-unavailable.png"), fullPage: true, animations: "disabled" });
+  await expect(page.getByPlaceholder("描述你希望生成的画面")).toBeEmpty();
+  state.failedPaths = [];
+  await warning.getByRole("button", { name: "重新加载" }).click();
+  await expect(page.locator(".task-card")).toContainText("已完成");
+  await expect(warning).toHaveCount(0);
+  expect(state.requests.filter((request) => request.method === "POST" && request.path.endsWith("/images/tasks"))).toHaveLength(1);
+  expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
 });
 
 test("admin billing and usage paths expose recharge/refund workflow surfaces", async ({ page }) => {
@@ -1010,6 +1239,26 @@ function adminRechargeOrderFixture(state: MockState) {
 }
 
 function fixtureFor(path: string, method: string, state: MockState): unknown {
+  if (path === "/api/v1/admin/overview/snapshot") {
+    return {
+      meta: { view: "dashboard", date_from: 0, date_to: 0, generated_at: 0 },
+      summary: {
+        total_requests: 10, successful_requests: 10, failed_requests: 0, total_tokens: 100,
+        total_prompt_tokens: 80, total_completion_tokens: 20, cache_read_tokens: 0, cache_write_tokens: 0,
+        active_tenants: 1, active_users: 1, active_accounts: 1, new_tenants: 0, new_users: 0,
+        total_catalog_base_usd: 1, total_tenant_payable_usd: 2, total_user_charged_usd: 3,
+        gross_margin_usd: 1, avg_request_total_ms: 100, p95_request_total_ms: 120,
+        avg_first_response_byte_ms: 50, p95_first_response_byte_ms: 60
+      },
+      trends: [{
+        date: "2026-09-20", request_count: 10, success_count: 10, failed_count: 0, total_tokens: 100,
+        prompt_tokens: 80, completion_tokens: 20, cache_read_tokens: 0, cache_write_tokens: 0,
+        catalog_base_usd: 1, tenant_payable_usd: 2, user_charged_usd: 3,
+        avg_latency_ms: 100, avg_request_total_ms: 100, avg_first_response_byte_ms: 50
+      }],
+      accounts: [], models: [], tenants: [], users: []
+    } satisfies OverviewSnapshot;
+  }
   if (path === "/api/v1/customer/portal-brand") return { siteName: "D-AI", faviconPath: "" };
   if (path.includes("topup-config")) return topupConfigFixture();
   if (path === "/api/v1/tenant/balance-ledger") {
@@ -1047,6 +1296,7 @@ function fixtureFor(path: string, method: string, state: MockState): unknown {
       inviteCodeCount: 2,
       userDeductionUsd: 86.4,
       userTotalBalanceUsd: 142.8,
+      lowBalanceUserCount: state.lowBalanceUserCount ?? 0,
       activeUserCount: 9,
       userConsumptionCount: 184,
       settlementIncomeMicroUsd: 120_000_000

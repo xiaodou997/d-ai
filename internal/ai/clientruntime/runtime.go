@@ -57,7 +57,7 @@ func New(transport Transport, refresher CredentialRefresher) *Runtime {
 		transport: transport,
 		refresher: refresher,
 		profiles: map[domain.FixedProviderType]clientProfile{
-			domain.FixedProviderCodex:       codexProfileV01441{},
+			domain.FixedProviderCodex:       codexProfile{},
 			domain.FixedProviderClaudeOAuth: claudeProfileV21220{},
 			domain.FixedProviderGeminiCLI:   geminiCLIProfileV015{},
 			domain.FixedProviderAntigravity: antigravityProfileV1016{},

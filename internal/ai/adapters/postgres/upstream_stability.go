@@ -72,14 +72,26 @@ func (s *RequestStore) ListUpstreamStability(ctx context.Context, kind, window s
  ), counts AS (
  SELECT upstream_kind,upstream_resource_id,
  COUNT(*) FILTER(WHERE completed_at>=now()-make_interval(hours=>$2) AND outcome='success') successes,
- COUNT(*) FILTER(WHERE completed_at>=now()-make_interval(hours=>$2) AND outcome IN ('server_error','timeout','network_error','unauthorized','rate_limited','model_error')) failures,
- COUNT(*) FILTER(WHERE completed_at>=now()-make_interval(hours=>$2) AND outcome NOT IN ('success','server_error','timeout','network_error','unauthorized','rate_limited','model_error')) excluded,
+ COUNT(*) FILTER(WHERE completed_at>=now()-make_interval(hours=>$2) AND outcome IN ('server_error','timeout','network_error','unauthorized','rate_limited','quota_exhausted','capacity_exhausted','model_error')) failures,
+ COUNT(*) FILTER(WHERE completed_at>=now()-make_interval(hours=>$2) AND outcome NOT IN ('success','server_error','timeout','network_error','unauthorized','rate_limited','quota_exhausted','capacity_exhausted','model_error')) excluded,
  COUNT(*) FILTER(WHERE completed_at>=now()-interval '1 hour' AND cooldown_entered) cooldowns
  FROM ai_request_attempts WHERE completed_at>=now()-make_interval(hours=>$2) AND upstream_kind IS NOT NULL
  GROUP BY upstream_kind,upstream_resource_id)
  SELECT r.kind,r.id,r.status,COALESCE(c.successes,0),COALESCE(c.failures,0),COALESCE(c.excluded,0),COALESCE(c.cooldowns,0),m.started_at,r.endpoints,r.credentials,
- (SELECT count(DISTINCT u.upstream_model_name) FROM ai_upstream_models u WHERE u.upstream_kind=r.kind AND u.upstream_id=r.id::uuid AND u.status='active')
+ (SELECT count(DISTINCT u.upstream_model_name) FROM ai_upstream_models u WHERE u.upstream_kind=r.kind AND u.upstream_id=r.id::uuid AND u.status='active'),
+ COALESCE((extract(epoch FROM latest.completed_at)*1000)::bigint,0), COALESCE(latest.outcome,''),
+ COALESCE((extract(epoch FROM success.completed_at)*1000)::bigint,0)
  FROM resources r CROSS JOIN ai_upstream_runtime_metadata m LEFT JOIN counts c ON c.upstream_kind=r.kind AND c.upstream_resource_id=r.id
+ LEFT JOIN LATERAL (
+  SELECT completed_at,outcome FROM ai_request_attempts
+  WHERE upstream_kind=r.kind AND upstream_resource_id=r.id AND ordinal>0 AND completed_at>=now()-interval '7 days'
+  ORDER BY completed_at DESC LIMIT 1
+ ) latest ON true
+ LEFT JOIN LATERAL (
+  SELECT completed_at FROM ai_request_attempts
+  WHERE upstream_kind=r.kind AND upstream_resource_id=r.id AND ordinal>0 AND outcome='success' AND completed_at>=now()-interval '7 days'
+  ORDER BY completed_at DESC LIMIT 1
+ ) success ON true
  WHERE ($1='' OR r.kind=$1) ORDER BY r.kind,r.id`, kind, hours)
 	if err != nil {
 		return nil, err
@@ -89,7 +101,7 @@ func (s *RequestStore) ListUpstreamStability(ctx context.Context, kind, window s
 	for rows.Next() {
 		var x domain.UpstreamStability
 		var started time.Time
-		if err = rows.Scan(&x.ResourceKind, &x.ResourceID, &x.ConfigStatus, &x.Successes, &x.Failures, &x.Excluded, &x.CooldownsLastHour, &started, &x.EndpointCount, &x.CredentialCount, &x.ModelCount); err != nil {
+		if err = rows.Scan(&x.ResourceKind, &x.ResourceID, &x.ConfigStatus, &x.Successes, &x.Failures, &x.Excluded, &x.CooldownsLastHour, &started, &x.EndpointCount, &x.CredentialCount, &x.ModelCount, &x.LastAttemptAt, &x.LastAttemptOutcome, &x.LastSuccessAt); err != nil {
 			return nil, err
 		}
 		x.Window = window

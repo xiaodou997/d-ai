@@ -171,7 +171,7 @@ func (s *Service) ResolveDispatch(
 	acceptedSurface := false
 	for _, item := range groups {
 		clientSurfaces := dispatchData.ClientSurfaces[item.Group.ID]
-		accepted, allowProtocolConversion := resolveGroupClientSurfacePolicy(clientSurfaces, clientSurface, item.Group.AllowProtocolConversion)
+		accepted, allowProtocolConversion := ResolveGroupClientSurfacePolicy(clientSurfaces, clientSurface, item.Group.AllowProtocolConversion)
 		if !accepted {
 			continue
 		}
@@ -208,7 +208,9 @@ func (s *Service) ResolveDispatch(
 	return out, nil
 }
 
-func resolveGroupClientSurfacePolicy(entries []GroupClientSurface, clientSurface surface.ID, allowProtocolConversion bool) (bool, bool) {
+// ResolveGroupClientSurfacePolicy reports whether this group accepts the client
+// protocol and whether the matching entry permits protocol conversion.
+func ResolveGroupClientSurfacePolicy(entries []GroupClientSurface, clientSurface surface.ID, allowProtocolConversion bool) (bool, bool) {
 	if len(entries) == 0 {
 		return true, allowProtocolConversion
 	}
@@ -296,4 +298,35 @@ func containsString(items []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+// CatalogModelNames enumerates concrete names using the same precedence and
+// resolved-model allowlist as ResolveDispatch. Pattern rules can remap a known
+// name but cannot introduce an enumerable list of names.
+func (d DispatchData) CatalogModelNames(groupID string, clientSurface surface.ID, models, allowed []string) map[string]string {
+	rules := append([]DispatchRule(nil), d.Rules[groupID]...)
+	sortDispatchRules(rules)
+	names := make(map[string]string)
+	available := make(map[string]bool, len(models))
+	for _, model := range models {
+		available[model] = true
+		names[model] = model
+	}
+	for _, r := range rules {
+		if r.Status == StatusActive && r.ClientSurface == clientSurface && r.MatchType == DispatchMatchExact {
+			names[r.MatchValue] = r.MatchValue
+		}
+	}
+	for name := range names {
+		target := name
+		if rule := matchDispatchRule(rules, clientSurface, name); rule != nil {
+			target = rule.TargetModelID
+		}
+		if !available[target] || len(allowed) > 0 && !containsString(allowed, target) {
+			delete(names, name)
+		} else {
+			names[name] = target
+		}
+	}
+	return names
 }

@@ -5,6 +5,16 @@ D-AI 仍使用单 PostgreSQL 数据库，但生产运行时不应继续使用超
 
 ## Roles
 
+schema 48 新增的 `ai_assistants`、`ai_assistant_drafts`、`ai_assistant_versions` 和
+`ai_workspace_mutations`，以及 schema 49 的 `ai_assistant_tenant_grants`、`ai_assistant_tenant_settings`、
+`ai_assistant_submissions`、schema 50 的 `ai_workspace_assistant_runs`，以及 schema 51 的 `ai_workspace_files`、
+`ai_workspace_artifacts`、`ai_workspace_file_garbage`、`ai_workspace_private_legacy_media` 由 identity/workspace 应用服务维护。现有 `ownership.sql` 的 runtime 表授权覆盖这些表，
+billing role 没有相应读写授权。升级后需要重新应用 ownership 契约，不能假定迁移新建表自动继承旧表授权。
+schema 52 的生成图片保留策略位于既有 `sys_settings`，由平台管理员通过工作台策略服务维护；文件到期及物理清理由 runtime worker 执行，未扩大 billing 的私人内容权限。
+schema 53 的 `ai_workspace_projects`、`ai_workspace_project_items`、`ai_workspace_artifact_grants`、`ai_workspace_content_mutations` 由 runtime 维护；billing 不获得项目名、成果或接收者内容读取权限。项目来源按本人 RequestID 单独查询，管理员用量可见性不会扩大为私人项目可见性。
+
+schema 54 的 `ai_workspace_diagnostic_grants`、`ai_workspace_diagnostic_mutations`、`ai_workspace_diagnostic_payloads`、`ai_workspace_diagnostic_captures`、`ai_workspace_content_access_events` 由 runtime 维护，billing 不获得调试正文或访问事件权限。数据库角色授权不代替应用层所有者授权；超级管理员也必须持有所有者签发给自己的有效授权。
+
 - `dai`（runtime role）：服务 HTTP、AI gateway 和控制面；可读取账务投影及余额/额度批次，写普通运行时事实，并只能向 `bill_charge_outbox` 插入结算意图；原始支付/账务工作流表的 SELECT 已撤销。
 - `dai_billing`（billing role）：结算、充值、退款、支付补偿和账本写入角色；拥有账务/支付工作流表。
 - 迁移仍由 DBA/migrator 角色执行，不把 DDL 权限授予任一运行角色。
@@ -88,3 +98,5 @@ SCHEMA_OWNERSHIP_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:15432/dai_
 billing/payment/outbox/订阅扣费事务也已切到该连接；生产应用权限切换前由部署方先执行
 `provision_db_roles.sh preflight/apply`，验证两个 DSN 可以登录且角色属性合规，再在维护窗口执行
 `apply_db_ownership.sh`。应用恢复流量前必须重新检查 readiness、billing 查询和 outbox 入队。
+
+schema 55 的 `ai_workspace_presentations`、`ai_workspace_presentation_versions`、`ai_workspace_presentation_mutations` 由 runtime 维护；billing 不获得文稿内容。所有查询与写入均绑定当前用户和租户，用户删除同步清理三张表。

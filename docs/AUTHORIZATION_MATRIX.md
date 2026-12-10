@@ -3,7 +3,7 @@
 
 Source: `contracts/openapi.yaml`
 
-Contract SHA-256: `8b856ce73d143dbd6a7b2e523bc6a5654df9801045f166d3cf2e39e672a9892f`
+Contract SHA-256: `077dacbe2b81652371588b403b3ae10e89d99ce437d8085d1e42deb03efef0ab`
 
 Coverage: **340/340 operations (100%)**
 
