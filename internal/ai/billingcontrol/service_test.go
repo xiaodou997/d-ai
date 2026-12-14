@@ -638,9 +638,11 @@ func TestSyncCommonModelsSelectsNewCatalogKeys(t *testing.T) {
 		"dashscope/qwen4-max", "dashscope/qwen3.8-flash", "zai/glm-5.4", "zai/glm-5.3-flash",
 	}
 	svc.llmSource.cache = map[string]LiteLLMModel{
-		"gemini/gemini-3.6-flash": priced,         // must not also import the duplicate
-		"gemini-4-neon":           {Mode: "chat"}, // no usable price; try the qualified key
-		"some-other-model":        priced,
+		"gemini/gemini-3.6-flash":       priced,         // must not also import the duplicate
+		"gemini-4-neon":                 {Mode: "chat"}, // no usable price; try the qualified key
+		"some-other-model":              priced,
+		"gemini-3.1-flash-lite-preview": priced, // shut down by Google
+		"gemini-3.5-flash":              priced, // legacy alias routes to gemini-3.6-flash
 	}
 	for _, key := range want {
 		svc.llmSource.cache[key] = priced
