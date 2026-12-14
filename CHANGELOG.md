@@ -8,8 +8,9 @@ All notable changes to D-AI are documented in this file.
 - 兼容上游将同步 JSON 响应误标为 SSE 的情况，保留实际用量。仅有推理、没有答案或工具调用的响应按失败处理。
 - Portal 的 DOMPurify 升级至 `3.5.1`。
 - 更新 Go 网络、加密与 OpenTelemetry 依赖，以及 Portal 的 Vue、Vite 和测试工具安全版本。
+- 升级 Go 最低补丁版本至 `1.26.12`，并将 `golang.org/x/net` 升至 `0.64.0`。
 - 演示文稿的间接依赖 `image-size` 升级至 `2.3.0`。
-- CI 与发布构建对齐 Go `1.27.4`、Bun `1.4.5` 和 Node.js `24.23.0`。
+- CI 与发布构建对齐 Go `1.27.5`、Bun `1.4.5` 和 Node.js `24.23.0`。
 
 ## [0.4.5] - 2026-12-02
 

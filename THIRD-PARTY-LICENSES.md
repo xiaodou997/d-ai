@@ -32,7 +32,7 @@ release. The license files shipped by each dependency are authoritative.
 | production | `go.opentelemetry.io/otel/trace` | `v1.48.0` | Apache-2.0 |
 | production | `go.uber.org/zap` | `v1.28.0` | MIT |
 | production | `golang.org/x/crypto` | `v0.60.0` | BSD-3-Clause |
-| production | `golang.org/x/net` | `v0.63.0` | BSD-3-Clause |
+| production | `golang.org/x/net` | `v0.64.0` | BSD-3-Clause |
 | production | `golang.org/x/sync` | `v0.25.0` | BSD-3-Clause |
 | production | `golang.org/x/text` | `v0.44.0` | BSD-3-Clause |
 | production | `gopkg.in/natefinch/lumberjack.v2` | `v2.2.1` | MIT |
