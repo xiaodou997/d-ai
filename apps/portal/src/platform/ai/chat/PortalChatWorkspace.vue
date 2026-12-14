@@ -215,4 +215,25 @@ const {
     min-height: 0;
   }
 }
+
+@media (max-width: 1200px), (max-height: 800px) {
+  .chat-page {
+    height: auto;
+    overflow: visible;
+  }
+
+  .conversation {
+    min-height: 440px;
+  }
+
+  .conversation :deep(.message-list-wrap) {
+    flex: 1 0 260px;
+    min-height: 260px;
+    max-height: max(260px, calc(100dvh - 320px));
+  }
+}
+
+@media (max-width: 560px) {
+  .chat-header { padding: 12px; flex-wrap: wrap; }
+}
 </style>

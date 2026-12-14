@@ -125,9 +125,11 @@ type AsyncTaskConfig struct {
 }
 
 type FileStoreConfig struct {
-	AssetTTL time.Duration `mapstructure:"asset_ttl"`
-	URLTTL   time.Duration `mapstructure:"url_ttl"`
-	MaxBytes int64         `mapstructure:"max_bytes"`
+	TextMaxBytes int64         `mapstructure:"text_max_bytes"`
+	MaxPixels    int64         `mapstructure:"max_pixels"`
+	AssetTTL     time.Duration `mapstructure:"asset_ttl"`
+	URLTTL       time.Duration `mapstructure:"url_ttl"`
+	MaxBytes     int64         `mapstructure:"max_bytes"`
 }
 
 type AuditConfig struct {
@@ -216,6 +218,8 @@ func Load() (*Config, error) {
 	v.SetDefault("file_store.asset_ttl", "24h")
 	v.SetDefault("file_store.url_ttl", "24h")
 	v.SetDefault("file_store.max_bytes", 32<<20)
+	v.SetDefault("file_store.text_max_bytes", 1<<20)
+	v.SetDefault("file_store.max_pixels", 40_000_000)
 
 	// 配置文件
 	v.SetConfigName("config")
@@ -304,6 +308,8 @@ func bindEnvs(v *viper.Viper) {
 		"DAI_FILE_ASSET_TTL":               "file_store.asset_ttl",
 		"DAI_FILE_URL_TTL":                 "file_store.url_ttl",
 		"DAI_FILE_MAX_BYTES":               "file_store.max_bytes",
+		"DAI_FILE_TEXT_MAX_BYTES":          "file_store.text_max_bytes",
+		"DAI_FILE_MAX_PIXELS":              "file_store.max_pixels",
 	}
 	for env, key := range envBindings {
 		_ = v.BindEnv(key, env)

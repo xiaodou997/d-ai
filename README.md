@@ -1,20 +1,21 @@
-# D-AI
+# 蓝喵 · LanMiao
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-统一 AI 服务（单后端 + 单前端 + 单二进制部署）。
+个人日常使用的综合 AI 工作台，支持助手、对话、生图、项目与资料管理，并提供平台和租户管理能力。
 
-D-AI 在一个进程中提供身份、权限、计费和 AI 能力，Portal 按 `userType` 动态展示菜单和主题。
+项目沿用 D-AI 的工程名称、Go module 和环境变量；单后端、单 Portal、单二进制部署。Portal 按 `userType` 动态展示菜单和主题。
 
 ## 项目状态
 
-> 重构代码和自动化门禁已收口；真实 Provider、支付域名/证书/回调和目标环境 smoke 在上线后执行。
+> 蓝喵 v0.4.5 已于 2026-12-02 部署到生产环境，包含请求错误指引、管理端请求筛选、上游账号运行状态和账号池接入校验。生产数据库为 schema 54，公网版本、Portal 资源和容器健康检查均已验证。登录后的业务验收由用户执行。
 
 本仓库于 2026-08-05 从 UniHub 的未跟踪 `v3/` 工作目录中独立出来，UniHub 基线提交为 `cc5bc36bc93a77c0eb7aa8bd4f654e6ad5d08ad4`。当前已知状态：
 
 - Go 后端可在 `19641` 启动，PostgreSQL/Redis 和完整 schema 初始化可复现。
-- 数据库使用 `internal/db/init.sql` schema v31 完整基线；已有数据库按 `internal/db/changes/` 的 v1→v31 forward-only 链显式升级，应用只校验版本，不执行自动迁移。v26/v27 将路由策略归属分组并加入目标配置乐观并发版本，v31 支持公告删除审计。
-- Portal 已合并为单一前端项目，API facade、领域类型、设计系统和运行时基础设施均位于 `apps/portal/src`。
+- 当前源码使用 `internal/db/init.sql` 的 schema v56 完整基线。已有数据库按 `internal/db/changes/` 的迁移链显式升级，应用只校验版本。v48–v54 增加助手、私人工作区、生成图片保留策略、项目分享及内容调试授权，v55 增加演示文稿存储，v56 增加结算准入查询索引。
+- Portal 使用蓝喵默认品牌，保留租户自定义品牌；用户与租户为蓝色主题，管理端为紫色，深色外观跟随设备设置。工作台与三端助手管理、资料成果、项目和数据访问页已接入。
+- API facade、领域类型、设计系统和运行时基础设施均位于 `apps/portal/src`。
 - 后端按身份、计费和 AI 等业务域组织代码，对外只部署一个服务。
 - OpenAPI 已由统一后端导出到 `contracts/openapi.yaml`，Portal 类型生成链已接通。
 
@@ -134,6 +135,8 @@ make build-linux-amd64
 
 ## 文档
 
+- [`docs/LANMIAO_PHASE1_DESIGN.md`](docs/LANMIAO_PHASE1_DESIGN.md)：蓝喵第一期页面、助手生命周期、数据权限与接口设计。
+- [`docs/implementation/lanmiao-phase1.md`](docs/implementation/lanmiao-phase1.md)：蓝喵第一期实施顺序、任务拆分和验收清单。
 - [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)：项目现状、已完成重构、剩余验收项和实施顺序。
 - [`docs/DATABASE.md`](docs/DATABASE.md)：完整 schema、人工变更和版本校验规则。
 - [`docs/OBSERVABILITY_RUNBOOK.md`](docs/OBSERVABILITY_RUNBOOK.md)：指标、追踪、SLO 告警和故障排查。

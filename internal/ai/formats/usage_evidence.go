@@ -28,9 +28,33 @@ func ObserveUsage(prev domain.UsageEvidence, data []byte, event string, protocol
 	terminal := event == "json" || event == "message_delta" || event == "message_stop" ||
 		strings.HasPrefix(event, "response.completed") || event == "response.done" || event == "response.failed" ||
 		event == "response.incomplete" || event == "response.cancelled" || event == "response.canceled"
+	var response map[string]json.RawMessage
+	if raw := root["response"]; len(raw) > 0 {
+		response = obj(raw)
+	}
+	if protocol == domain.ProtocolOpenAIResponses || protocol == domain.ProtocolOpenAIChat {
+		// Trust the provider envelope, never content items, request echoes or
+		// response.created preambles. Chat chunks may report the tier separately from usage.
+		var tier json.RawMessage
+		if event == "json" || protocol == domain.ProtocolOpenAIChat && root["choices"] != nil {
+			tier = root["service_tier"]
+		}
+		if response != nil && terminal {
+			tier = response["service_tier"]
+		}
+		if len(tier) > 0 {
+			var value string
+			if json.Unmarshal(tier, &value) == nil && value != "" {
+				if len(value) > 32 || strings.Trim(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != "" {
+					value = "unknown"
+				}
+				prev.ReportedServiceTier = strings.ToLower(value)
+			}
+		}
+	}
 	usage := obj(root["usage"])
 	if usage == nil {
-		usage = obj(obj(root["response"])["usage"])
+		usage = obj(response["usage"])
 	}
 	if usage == nil && protocol == domain.ProtocolAnthropicMessages {
 		usage = obj(obj(root["message"])["usage"])
@@ -101,7 +125,7 @@ func ObserveUsage(prev domain.UsageEvidence, data []byte, event string, protocol
 		return prev
 	}
 	next := domain.UsageEvidence{Protocol: protocol, Fields: fields, Event: event, Terminal: terminal, InvalidFields: invalid,
-		IgnoredZeroTerminal: prev.IgnoredZeroTerminal}
+		IgnoredZeroTerminal: prev.IgnoredZeroTerminal, ReportedServiceTier: prev.ReportedServiceTier}
 	if protocol == domain.ProtocolOpenAIResponses && terminal {
 		if !next.HasTokens() && prev.HasTokens() {
 			prev.IgnoredZeroTerminal = true

@@ -42,8 +42,8 @@ func TestRequestRecordsSeparateErrorsAndScopeFinancialEvidence(t *testing.T) {
 	}
 	mustExecUsageRepo(t, ctx, pool, `UPDATE bill_settlements SET last_error='private settlement diagnostic' WHERE request_id='normal'`)
 	adminRecord, e := store.Record(ctx, domain.RecordScope{Admin: true}, "normal")
-	if e != nil || adminRecord.Charge.ProcessingDetail == "" {
-		t.Fatalf("missing admin settlement diagnostic: %+v %v", adminRecord, e)
+	if e != nil || adminRecord.Charge.ProcessingDetail != "" {
+		t.Fatalf("unconsented admin settlement diagnostic: %+v %v", adminRecord, e)
 	}
 	scope := domain.RecordScope{TenantID: "t", UserID: "u", EndUser: true}
 	page, err := store.Records(ctx, domain.RecordQuery{RecordScope: scope, Kind: "requests", Limit: 1})
@@ -175,7 +175,7 @@ func TestRecordDisplayEvidenceAndRoleProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup(ctx)
-	store := NewRequestStore(pool, fixedUsageBiller{result: domain.BillingResult{GroupNameSnapshot: "Premium", EffectiveUserMultiplier: 0.3, BillingBreakdownJSON: []byte(`{"user_payable":{"raw_usd":1,"price_lines":{"input_context_tokens":10,"token_price_tier_index":0}},"catalog_base":{"secret_cost":99}}`)}}, nil)
+	store := NewRequestStore(pool, fixedUsageBiller{result: domain.BillingResult{GroupNameSnapshot: "Premium", EffectiveUserMultiplier: 0.3, BillingBreakdownJSON: []byte(`{"tier_receipt":{"requested":"ultrafast","reported":"default","settled":"standard","basis":"upstream"},"user_payable":{"raw_usd":1,"price_lines":{"input_context_tokens":10,"token_price_tier_index":0}},"catalog_base":{"secret_cost":99}}`)}}, nil)
 	for _, protocol := range []domain.UpstreamProtocol{domain.ProtocolAnthropicMessages, domain.ProtocolGeminiGenerate, domain.ProtocolOpenAIChat} {
 		req := usageCompletionRequest("display-"+string(protocol), "display-t", "display-u")
 		req.Candidate.TenantMultiplier = 0.27
@@ -211,7 +211,7 @@ func TestRecordDisplayEvidenceAndRoleProjection(t *testing.T) {
 			if err := json.Unmarshal(row.Pricing, &receipt); err != nil {
 				t.Fatal(err)
 			}
-			if receipt["account_price"] != nil || receipt["calculation"] != nil || receipt["user_breakdown"] == nil {
+			if receipt["account_price"] != nil || receipt["calculation"] != nil || receipt["user_breakdown"] == nil || receipt["tier_receipt"] == nil {
 				t.Fatalf("unsafe/incomplete receipt: %s", row.Pricing)
 			}
 		}

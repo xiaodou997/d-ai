@@ -488,3 +488,30 @@ func TestUltraFastBillingSnapshotsBothBooksAcrossContextBoundary(t *testing.T) {
 		books.books[id] = saved
 	}
 }
+
+func TestUltraFastReconciliationUsesFrozenTariffs(t *testing.T) {
+	c := &domain.RouteCandidate{RouteID: "r", Protocol: domain.ProtocolOpenAIResponses, TenantMultiplier: 1}
+	price := func(rate float64) []domain.TokenPriceTier { return []domain.TokenPriceTier{{InputPerToken: rate}} }
+	snap := domain.BillingSnapshot{ServiceTier: domain.ServiceTierUltraFast, RetailEntry: domain.PriceBookEntry{TokenPriceTiers: price(4e-6)}, AccountEntry: domain.PriceBookEntry{TokenPriceTiers: price(2e-6)}, StandardRetailTiers: price(1e-6), StandardAccountTiers: price(0.5e-6), EffectiveUserMultiplier: 1}
+	for _, tc := range []struct {
+		reported     string
+		settled      domain.ServiceTier
+		basis        string
+		cost, retail int64
+	}{
+		{"ultrafast", domain.ServiceTierUltraFast, "upstream", 20, 40}, {"default", domain.ServiceTierStandard, "upstream", 5, 10}, {"priority", domain.ServiceTierFast, "upstream", 5, 10}, {"", domain.ServiceTierUltraFast, "unreported", 20, 40}, {"future", domain.ServiceTierUltraFast, "unrecognized", 20, 40},
+	} {
+		req := &serving.Request{Subject: &coreidentity.Subject{TenantID: "t", Scope: coreidentity.ScopeTenant}, Candidate: c, CapabilityType: domain.CapabilityChat, ServiceTier: domain.ServiceTierUltraFast, BillingSnapshots: map[string]domain.BillingSnapshot{"r": snap}, UsageEvidence: domain.UsageEvidence{Protocol: c.Protocol, ReportedServiceTier: tc.reported, Fields: map[string]int{"input_tokens": 10}}}
+		result, err := (&PriceBookBiller{}).Calculate(t.Context(), req)
+		if err != nil || result.ServiceTier != tc.settled || result.CatalogBaseMicro != tc.cost || result.RetailBaseMicro != tc.retail {
+			t.Fatalf("reported=%q result=%+v err=%v", tc.reported, result, err)
+		}
+		var breakdown billingBreakdownSnapshot
+		if err = json.Unmarshal(result.BillingBreakdownJSON, &breakdown); err != nil || breakdown.TierReceipt == nil || breakdown.TierReceipt.Reported != tc.reported || breakdown.TierReceipt.Basis != tc.basis || breakdown.TierReceipt.Requested != domain.ServiceTierUltraFast || breakdown.TierReceipt.Settled != tc.settled {
+			t.Fatalf("bad receipt %s", result.BillingBreakdownJSON)
+		}
+	}
+	if r := reconcileServiceTier(domain.ServiceTierStandard, "ultrafast"); r.Settled != domain.ServiceTierStandard || r.Basis != "capped_at_request" {
+		t.Fatalf("unrequested upgrade billed: %+v", r)
+	}
+}

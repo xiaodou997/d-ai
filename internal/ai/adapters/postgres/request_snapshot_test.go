@@ -133,7 +133,7 @@ func TestConcurrentFirstReportsPreserveOneSettlement(t *testing.T) {
 	}
 }
 
-func TestSinglePriceUsesOriginalRegistrationPath(t *testing.T) {
+func TestSinglePriceReusesRegisteredEvidence(t *testing.T) {
 	ctx := t.Context()
 	p, meter := snapshotPool(t, ctx)
 	s := NewRequestStore(p, nil, nil)
@@ -148,7 +148,30 @@ func TestSinglePriceUsesOriginalRegistrationPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := meter.sends.Load(); got != 3 {
-		t.Fatalf("single-candidate setup/seal/delivery should retain the baseline insert path, got %d", got)
+	if got := meter.commits.Load(); got != 3 {
+		t.Fatalf("expected one commit each for registration, seal, and late delivery, got %d", got)
+	}
+	if got := meter.sends.Load(); got != 1 {
+		t.Fatalf("single-candidate setup/seal/delivery should send the recovery snapshot only once, got %d", got)
+	}
+}
+
+func TestFirstReportKeepsRecoveryRegistrationAfterSealFailure(t *testing.T) {
+	ctx := t.Context()
+	p, _ := snapshotPool(t, ctx)
+	req := usageCompletionRequest("first-report-recovery", "tenant", "user")
+	// Invalid breakdown JSON fails financial preparation after the registration
+	// has committed. A retry can still use the same key and recovery evidence.
+	store := NewRequestStore(p, fixedUsageBiller{result: domain.BillingResult{BillingBreakdownJSON: []byte("invalid")}}, nil)
+	if err := store.Log(ctx, req); err == nil {
+		t.Fatal("invalid breakdown accepted")
+	}
+	var recoverable bool
+	err := p.QueryRow(ctx, `SELECT k.sealed_at IS NULL AND NOT EXISTS(SELECT 1 FROM bill_settlements WHERE request_id=k.request_id) FROM ai_request_keys k JOIN ai_requests r ON r.created_at=k.registered_at AND r.request_id=k.request_id WHERE k.request_id=$1`, req.RequestID).Scan(&recoverable)
+	if err != nil || !recoverable {
+		t.Fatalf("recovery registration: %v, %v", recoverable, err)
+	}
+	if err := NewRequestStore(p, nil, nil).Log(ctx, req); err != nil {
+		t.Fatal(err)
 	}
 }

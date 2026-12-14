@@ -1,5 +1,8 @@
 <!-- 管理员个人中心适配层；资料/密码/MFA 表单由共享 PortalProfileWorkspace 负责。 -->
 <script setup lang="ts">
+import DiagnosticConsentPanel from "@/features/ai/diagnostics/DiagnosticConsentPanel.vue";
+import { ref as privacyRef } from "vue";
+const privacyOpen = privacyRef(false);
 import { computed } from "vue";
 
 import { createTypedOperationRequest } from "@/api";
@@ -37,5 +40,7 @@ const handlePasswordChanged = async () => {
     :change-password="platformAdminApi.changePassword"
     :after-password-changed="handlePasswordChanged"
     :mfa="mfaApi"
-  />
+  >
+<template #privacy><details @toggle="privacyOpen = ($event.target as HTMLDetailsElement).open"><summary>隐私与调试授权</summary><DiagnosticConsentPanel v-if="privacyOpen" role="admin" :identity="`${authStore.userInfo?.sub || ''}:${authStore.userInfo?.tenantId || ''}`" /></details></template>
+</PortalProfileWorkspace>
 </template>

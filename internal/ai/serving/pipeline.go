@@ -41,6 +41,7 @@ import (
 // the Execute step can retry across multiple upstream attempts without
 // re-allocating the request object.
 type Request struct {
+	BeforeAttempt func(context.Context) error
 	// BillingOriginAt preserves the financial age of trusted task replays.
 	BillingOriginAt time.Time
 	// Envelope owns the HTTP transport for this request. Steps that need to
@@ -226,7 +227,9 @@ type Request struct {
 	// Set after this request has committed its own frozen BillingResult.
 	RecordedBillingRequestID string
 	RecordLeaseContext       context.Context
-	RecordDebugSessionID     string
+	RecordDebugSessionID     string // Deprecated: legacy broad sessions never authorize capture.
+	WorkspaceThreadID        string
+	DiagnosticGrantIDs       []string
 	CaptureBody              bool
 	RecordLeaseStop          context.CancelFunc
 	StartedAt                time.Time

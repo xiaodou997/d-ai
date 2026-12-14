@@ -21,7 +21,7 @@
             <el-input v-model="query.username" placeholder="搜索用户名" clearable class="recharge-records-username-input" @keyup.enter="search" />
           </DsFilterField>
           <DsFilterField label="充值时间">
-            <el-date-picker
+            <el-date-picker :popper-options="viewportPopperOptions"
               v-model="query.dateRange"
               type="daterange"
               range-separator="至"
@@ -111,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { reactive, ref } from "vue";
 import { Search, RefreshRight } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";

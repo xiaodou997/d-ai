@@ -1,0 +1,5 @@
+[
+  {"id":"archive","name":"纸上历史","description":"纸色、墨色与朱红，适合史料和长文","colors":{"paper":"#f4efe4","panel":"#fffcf5","ink":"#2e352d","muted":"#62695f","accent":"#963f2e","line":"#d5ccbb","inverse":"#f9f4e8"},"font":"\"Songti SC\", \"Noto Serif CJK SC\", SimSun, serif"},
+  {"id":"editorial","name":"杂志叙事","description":"大字、留白与分栏，让图文有节奏","colors":{"paper":"#f8f5f0","panel":"#ffffff","ink":"#252d30","muted":"#59656a","accent":"#b33f31","line":"#dcd7ce","inverse":"#fffaf2"},"font":"\"Songti SC\", \"Noto Serif CJK SC\", SimSun, serif"},
+  {"id":"report","name":"清晰报告","description":"蓝绿强调与清晰层级，适合项目说明","colors":{"paper":"#f5f9f8","panel":"#ffffff","ink":"#153c40","muted":"#526e72","accent":"#12645d","line":"#c8dbd8","inverse":"#f5fbfa"},"font":"\"PingFang SC\", \"Noto Sans SC\", system-ui, sans-serif"}
+]

@@ -305,7 +305,7 @@ export const runtimeChatApi = {
     return (await aiCustomerApi.listWorkspaceChatModels()).items ?? [];
   },
   async listSessions() {
-    return (await aiCustomerApi.listWorkspaceChatSessions()).items ?? [];
+    return ((await aiCustomerApi.listWorkspaceChatSessions()).items ?? []).filter(session => !session.assistant_bound);
   },
   createSession(body: {
     model_code: string;
@@ -323,6 +323,9 @@ export const runtimeChatApi = {
 };
 
 export const runtimeImageApi = {
+  readAsset: runtimeTransport.readAsset,
+  previewVersions: runtimeTransport.previewVersions,
+  assetIdentity: () => useAuthStore().accessToken,
   async listModels(signal?: AbortSignal) {
     return runtimeTransport.request<ConsoleImageModel[]>("GET", `${runtimeBasePath}/images/models`, undefined, undefined, signal);
   },

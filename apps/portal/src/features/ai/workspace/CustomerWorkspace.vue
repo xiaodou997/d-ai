@@ -1,5 +1,5 @@
 <!--
-  客户工作台：统一承载用量概览、最近对话和最近生图，作为用户端 AI 入口页。
+  用户用量概览：保留原工作台的统计、最近对话和最近生图。
   重构：迁移至 DsUI 一体面板（PortalPagePanel:图标徽章+面包屑标题+描述同行,
        列表统一 DsTable、分组徽章统一 DsTag,图表颜色改由 --ds-* token 解析);
        业务逻辑/请求参数不变,最近生图仍复用 app-core 的 PortalImageJobTable。
@@ -386,10 +386,11 @@ function isAbortError(error: unknown) {
   <div class="page-container workspace-page">
     <PortalPagePanel
       :icon="LayoutDashboard"
-      :breadcrumbs="[{ label: '智能服务' }, { label: '工作台' }]"
+      :breadcrumbs="[{ label: '我的服务' }, { label: '用量概览' }]"
       description="账户余额、AI 调用概览和最近工作记录，统一收口到一个入口"
     >
       <template #actions>
+        <el-button @click="router.push('/customer/usage')">使用记录</el-button>
         <el-button @click="openChatWorkspace">进入对话</el-button>
         <el-button @click="openImageWorkspace">进入生图</el-button>
         <el-select v-model="requestSource" placeholder="全部来源" aria-label="请求来源" class="workspace-source-select" @change="fetchWorkspaceData">

@@ -26,8 +26,8 @@ export const portalThemes: Record<PortalThemeName, PortalThemeMeta> = {
   customer: {
     name: "customer",
     label: "用户平台",
-    accent: "#B0603C",
-    accentSoft: "#F4E5DB",
+    accent: "#2563EB",
+    accentSoft: "#EFF6FF",
     surface: "#F6F7F9"
   }
 };

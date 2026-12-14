@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { PortalGithubLink, PortalShellLayout, usePortalShellScaffold } from "@/platform";
 import AnnouncementTopbarAction from "@/features/announcements/AnnouncementTopbarAction.vue";
@@ -7,12 +7,32 @@ import AnnouncementTopbarAction from "@/features/announcements/AnnouncementTopba
 import { portalEnv, themeForUserType } from "@/env";
 import { profilePathForUserType } from "@/modules/portalModules";
 import { useAuthStore } from "@/stores/auth";
+import { defaultBrand } from "@/shared/brand";
+import { platformCustomerApi } from "@/api/platformCustomer";
+import { applyPortalDocumentBrand, resolvePortalResourceUrl } from "@/platform/portal-brand";
 import { useMenuStore } from "@/stores/menus";
 
+const tenantBrand = ref<{name:string;icon:string}>({ name: defaultBrand.name, icon: defaultBrand.icon });
+let brandGeneration = 0;
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const menuStore = useMenuStore();
+
+watch(() => [authStore.userType, authStore.userInfo?.sub, authStore.userInfo?.tenantId], async () => {
+  const generation = ++brandGeneration;
+  tenantBrand.value = { name: defaultBrand.name, icon: defaultBrand.icon };
+  applyPortalDocumentBrand({ defaultTitle: defaultBrand.name, defaultFaviconUrl: defaultBrand.icon });
+  if (authStore.userType !== 4) return;
+  try {
+    const brand = await platformCustomerApi.getPortalBrand();
+    if (generation !== brandGeneration) return;
+    tenantBrand.value = { name: brand.siteName?.trim() || defaultBrand.name, icon: resolvePortalResourceUrl(portalEnv.apiBaseUrl, brand.faviconPath) || defaultBrand.icon };
+    applyPortalDocumentBrand({ siteName: tenantBrand.value.name, faviconUrl: tenantBrand.value.icon, defaultTitle: defaultBrand.name });
+  } catch { /* Default brand remains usable if branding is unavailable. */ }
+}, { immediate: true });
+
+onBeforeUnmount(() => { brandGeneration++; });
 
 const userMenu = computed(() => authStore.isTenantOperations ? [] : [
   { id: "profile", label: "个人中心", to: profilePathForUserType(authStore.userType) }
@@ -58,8 +78,8 @@ async function handleLogout() {
   <PortalShellLayout
     :theme="theme"
     :app-version="portalEnv.appVersion"
-    brand="D-AI"
-    brand-icon-url="/brand/dai-icon.png"
+     :brand="tenantBrand.name"
+    :brand-icon-url="tenantBrand.icon"
     :nav="menuStore.items"
     :user="user"
     :user-menu="userMenu"

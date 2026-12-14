@@ -206,11 +206,14 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 				ev.raw = ev.withData(normalized)
 				ev.data = normalized
 			}
+		}
+		outcome := formats.InspectStreamOutcome(ev.data, ev.event)
+		frameFinal := providerFinalEvent(req.Candidate.Protocol, ev.data, outcome)
+		if len(ev.data) > 0 {
 			observeReportedUsage(req, ev.data, ev.event)
-			observeProviderStreamFrame(req, ev.data, ev.event)
-			outcome := formats.InspectStreamOutcome(ev.data, ev.event)
+			observeProviderStreamOutcome(req, outcome)
 			choices.observe(ev.data, req.Candidate.Protocol)
-			finalEvent := providerFinalEvent(req.Candidate.Protocol, ev.data, ev.event)
+			finalEvent := frameFinal
 			if req.Candidate.Protocol == domain.ProtocolGeminiGenerate {
 				finalEvent = choices.complete()
 			}
@@ -262,7 +265,8 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 			if req.CaptureBody {
 				acc.AddChunk(s.restorePII(req, ev.data))
 			}
-			semantic := streamChunkStartsToken(string(ev.data), ev.event, req.Candidate.Protocol)
+			needSemantic := req.FirstTokenMs == 0 || (!req.ResponseCommitted && req.Candidate.Protocol == domain.ProtocolOpenAIResponses)
+			semantic := needSemantic && streamChunkStartsToken(string(ev.data), ev.event, req.Candidate.Protocol)
 			if semantic && req.FirstTokenMs == 0 {
 				req.MarkFirstOutput(time.Now(), start)
 			}
@@ -290,7 +294,7 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 				break
 			}
 		}
-		if (providerFinalEvent(req.Candidate.Protocol, ev.data, ev.event) || (req.Candidate.Protocol == domain.ProtocolGeminiGenerate && choices.complete())) && req.ProviderTerminalState == domain.ProviderTerminalCompleted {
+		if (frameFinal || (req.Candidate.Protocol == domain.ProtocolGeminiGenerate && choices.complete())) && req.ProviderTerminalState == domain.ProviderTerminalCompleted {
 			readErr = io.EOF
 			break
 		}

@@ -56,3 +56,20 @@ func TestReportedUsageSnapshotsDoNotAccumulateOrInvent(t *testing.T) {
 		t.Fatalf("split usage: %+v", got)
 	}
 }
+
+func TestResponsesTierReceiptIsAuthoritativeAndIndependentOfUsage(t *testing.T) {
+	p := domain.ProtocolOpenAIResponses
+	e := ObserveUsage(domain.UsageEvidence{}, []byte(`{"type":"response.created","response":{"service_tier":"ultrafast"}}`), "", p)
+	if e.ReportedServiceTier != "" {
+		t.Fatal("preamble trusted as a receipt")
+	}
+	e = ObserveUsage(e, []byte(`{"type":"response.output_text.delta","delta":"ultrafast","service_tier":"ultrafast"}`), "", p)
+	e = ObserveUsage(e, []byte(`{"type":"response.completed","response":{"service_tier":"default","usage":{"input_tokens":5}}}`), "", p)
+	if e.ReportedServiceTier != "default" || e.Tokens().PromptTokens != 5 {
+		t.Fatalf("terminal receipt %+v", e)
+	}
+	e = ObserveUsage(domain.UsageEvidence{}, []byte(`{"service_tier":"priority","output":[]}`), "json", p)
+	if e.ReportedServiceTier != "priority" || e.Reported() {
+		t.Fatal("tier receipt incorrectly required or invented token usage")
+	}
+}

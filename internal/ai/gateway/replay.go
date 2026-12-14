@@ -28,6 +28,10 @@ import (
 // against /v1/images/generations); this type just makes it shared instead of
 // private, so every async capability inherits it rather than reinventing it.
 type ReplayInput struct {
+	BeforeAttempt func(context.Context) error
+	// OnChunk observes the buffered stream inside the worker. Viewer socket
+	// lifetime never controls execution. The callback must not retain p.
+	OnChunk func(p []byte)
 	// Subject is the authenticated caller. Replay does not modify it — in
 	// particular RequestSource is the caller's to set, because it is what
 	// distinguishes a console task from an API-key task in the usage log.
@@ -116,8 +120,10 @@ func (s *Gateway) Replay(ctx context.Context, in ReplayInput) ReplayResult {
 	}
 
 	buffered := newBufferedResponseWriter()
+	buffered.onChunk = in.OnChunk
 	subject := in.Subject
 	runtimeResult := s.ExecuteRuntime(buffered, req, in.Capability, RuntimeOverride{
+		BeforeAttempt:  in.BeforeAttempt,
 		ClientProtocol: in.Protocol,
 		ClientPath:     in.ClientPath,
 		ExecutionMode:  in.ExecutionMode,
@@ -155,6 +161,7 @@ func (s *Gateway) Replay(ctx context.Context, in ReplayInput) ReplayResult {
 // bufferedResponseWriter captures a runtime response in memory. It belongs to
 // the gateway because the thing being captured is a gateway response.
 type bufferedResponseWriter struct {
+	onChunk    func([]byte)
 	header     http.Header
 	buf        bytes.Buffer
 	statusCode int
@@ -170,7 +177,11 @@ func (w *bufferedResponseWriter) Write(p []byte) (int, error) {
 	if w.statusCode == 0 {
 		w.statusCode = http.StatusOK
 	}
-	return w.buf.Write(p)
+	n, err := w.buf.Write(p)
+	if w.onChunk != nil {
+		w.onChunk(p[:n])
+	}
+	return n, err
 }
 
 func (w *bufferedResponseWriter) WriteHeader(statusCode int) { w.statusCode = statusCode }

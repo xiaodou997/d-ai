@@ -49,6 +49,13 @@ export default defineConfig({
     }
   },
   build: {
+    ...((process.env.DAI_PRESENTATION_PREVIEW === "1" || process.env.DAI_CONTENT_PAGE_PREVIEW === "1") ? {
+      rollupOptions: { input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        presentationValidation: resolve(import.meta.dirname, "presentation-validation.html"),
+        ...(process.env.DAI_CONTENT_PAGE_PREVIEW === "1" ? { contentPageValidation: resolve(import.meta.dirname, "content-page-validation.html") } : {})
+      } }
+    } : {}),
     manifest: true,
     outDir: portalOutDir,
     emptyOutDir: true

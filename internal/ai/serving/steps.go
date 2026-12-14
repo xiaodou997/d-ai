@@ -15,7 +15,6 @@ import (
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/routing"
-	"xiaodou/dai/internal/weborigin"
 )
 
 // ============================================================================
@@ -366,6 +365,7 @@ func (f *AuditFinalizer) Finalize(ctx context.Context, req *Request) {
 		p = BuildAuditPayload(req)
 		req.AuditPayload = p
 	}
+	p = metadataAuditPayload(p)
 	if submitter, ok := f.Worker.(ContextAuditSubmitter); ok {
 		enqueueCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		submitter.SubmitContext(enqueueCtx, p)
@@ -383,44 +383,10 @@ func BuildAuditPayload(req *Request) *audit.Payload {
 		return nil
 	}
 
-	var messages, params, requestHeaders, responseHeaders json.RawMessage
-	authHeader := ""
-	requestPath := ""
-	clientIP := ""
-	userAgent := ""
-	if req.Envelope != nil {
-		contentType := ""
-		if req.Envelope.R != nil {
-			requestHeaders, _ = json.Marshal(req.Envelope.R.Header)
-			contentType = req.Envelope.R.Header.Get("Content-Type")
-		}
-		if req.Envelope.W != nil {
-			responseHeaders, _ = json.Marshal(req.Envelope.W.Header())
-		}
-		messages, params = audit.ExtractRequestPayloadWithContentType(req.Envelope.ClientBody, req.ClientProtocol, contentType)
-		if req.Envelope.R != nil {
-			authHeader = audit.MaskAuthorization(req.Envelope.R.Header.Get("Authorization"))
-			requestPath = req.Envelope.R.URL.Path
-			clientIP = clientIPFromRequest(req.Envelope.R)
-			userAgent = req.Envelope.R.Header.Get("User-Agent")
-		}
-	}
-
-	// For the images protocol the response body contains b64_json arrays;
-	// pass the raw upstream body so the Worker can extract blobs from it.
-	responseMessage := req.AuditResponseMessage
-	if req.ClientProtocol == domain.ProtocolOpenAIImages {
-		responseMessage = req.UpstreamResponseBody
-	}
-
 	p := &audit.Payload{
 		CapabilityType:              string(req.CapabilityType),
 		RequestID:                   req.RequestID,
 		ClientProtocol:              string(req.ClientProtocol),
-		ClientIP:                    clientIP,
-		UserAgent:                   userAgent,
-		RequestPath:                 requestPath,
-		AuthMasked:                  authHeader,
 		RequestModel:                req.PublicModel(),
 		MatchedDispatchRuleID:       req.MatchedDispatchRuleID,
 		MatchedDispatchRuleSummary:  req.MatchedDispatchRuleSummary,
@@ -431,20 +397,13 @@ func BuildAuditPayload(req *Request) *audit.Payload {
 		SelectedUpstreamModel:       req.SelectedUpstreamModel,
 		UpstreamModelMappingApplied: req.UpstreamModelMappingApplied,
 		PublicResponseModel:         req.PublicModel(),
-		RequestMessages:             messages,
-		RequestParams:               params,
-		RequestHeaders:              requestHeaders,
-		ResponseHeaders:             responseHeaders,
-		ResponseMessage:             responseMessage,
 		RequestStatus:               string(req.RequestStatus),
 		HTTPStatus:                  req.HTTPStatus,
 		ErrorCode:                   req.ErrorCode,
-		InternalErrorDetail:         req.InternalErrorDetail,
 		FailedStep:                  req.FailedStep,
 		AttemptsDetail:              BuildAttemptsDetailFull(req),
 	}
-	audit.CompactTextPayload(p)
-	return p
+	return metadataAuditPayload(p)
 }
 
 // ============================================================================
@@ -474,12 +433,6 @@ func apiErrorWithCause(status int, code, message string, cause error) *APIError 
 	return &APIError{Status: status, Code: code, Message: message, cause: cause}
 }
 
-// clientIPFromRequest returns the originating client IP through the shared
-// trusted-proxy resolver, falling back to the direct connection address.
-func clientIPFromRequest(r *http.Request) string {
-	return weborigin.ClientIPFromRequest(r)
-}
-
 func bearerToken(header string) string {
 	const prefix = "Bearer "
 	if len(header) <= len(prefix) {
@@ -489,4 +442,26 @@ func bearerToken(header string) string {
 		return ""
 	}
 	return header[len(prefix):]
+}
+
+// The retired audit sink has no consent-scoped reader or expiry. Keep it
+// metadata-only even when a caller supplied a prebuilt legacy payload.
+func metadataAuditPayload(p *audit.Payload) *audit.Payload {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.RequestMessages, out.RequestParams, out.RequestHeaders, out.ResponseHeaders, out.ResponseMessage, out.MediaRefs = nil, nil, nil, nil, nil, nil
+	out.InternalErrorDetail, out.UserAgent, out.AuthMasked, out.RequestPath = "", "", "", ""
+	var attempts []attemptDetailDTO
+	if json.Unmarshal(out.AttemptsDetail, &attempts) == nil {
+		for i := range attempts {
+			attempts[i].Error = ""
+			attempts[i].UpstreamRequestID = ""
+		}
+		out.AttemptsDetail, _ = json.Marshal(attempts)
+	} else {
+		out.AttemptsDetail = nil
+	}
+	return &out
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
@@ -136,10 +137,15 @@ func TestDebugPayloadRequiresRecentAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = api.Get("/api/v2/requests/request-1/debug", authorization)
-	if response.Code != http.StatusOK {
-		t.Fatalf("debug payload with recent auth status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("recent auth must not substitute consent: %d %s", response.Code, response.Body.String())
 	}
-	if records.debugPayloadCalls != 1 {
-		t.Fatalf("debug payload calls = %d, want 1", records.debugPayloadCalls)
+	if records.debugPayloadCalls != 0 {
+		t.Fatal("legacy reader called")
 	}
+	response = api.Post("/api/v2/request-debug-sessions", strings.NewReader(`{"tenant_id":"t","api_key_id":"","model":"","hours":1}`), authorization, "Content-Type: application/json")
+	if response.Code != http.StatusGone {
+		t.Fatalf("legacy capture: %d", response.Code)
+	}
+
 }

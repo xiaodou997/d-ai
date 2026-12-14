@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"xiaodou/dai/internal/ai/asynctask"
 )
@@ -38,5 +39,23 @@ func TestConsoleImageTaskHandlerPropagatesAssetCleanupFailure(t *testing.T) {
 	handler := &consoleImageTaskHandler{assets: &recordingConsoleTaskAssets{err: want}}
 	if err := handler.OnExpire(context.Background(), asynctask.Task{ID: "task-1"}); !errors.Is(err, want) {
 		t.Fatalf("OnExpire error = %v, want %v", err, want)
+	}
+}
+
+func TestConsoleImageTaskRetentionIsReadAtSubmission(t *testing.T) {
+	ttl := 12 * time.Hour
+	h := consoleImageTaskHandler{resolver: stubConsoleImageTaskResolver{}, ttl: func(context.Context) (time.Duration, error) { return ttl, nil }}
+	first, e := h.Prepare(t.Context(), asynctask.Submission{})
+	if e != nil || first.TTL != 12*time.Hour {
+		t.Fatal(first, e)
+	}
+	ttl = time.Hour
+	next, e := h.Prepare(t.Context(), asynctask.Submission{})
+	if e != nil || next.TTL != time.Hour || first.TTL != 12*time.Hour {
+		t.Fatal(first, next, e)
+	}
+	h.ttl = func(context.Context) (time.Duration, error) { return 0, errors.New("settings unavailable") }
+	if _, e = h.Prepare(t.Context(), asynctask.Submission{}); e == nil {
+		t.Fatal("submission ignored unavailable retention policy")
 	}
 }

@@ -39,55 +39,57 @@ function isGroup(item: SidebarItem): boolean {
 
 <template>
   <nav class="ds-sidebar" :class="{ 'is-collapsed': collapsed }">
-    <template v-for="group in groups" :key="group.id">
-      <!-- 直达菜单（一级模块下没有目录分组的叶子） -->
-      <RouterLink
-        v-if="!isGroup(group) && group.to && !group.disabled"
-        class="ds-sidebar__link ds-sidebar__link--top"
-        :class="{ 'is-active': group.active }"
-        :to="group.to"
-      >
-        <component :is="resolveSidebarIcon(group.icon)" v-if="resolveSidebarIcon(group.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
-        <span v-else class="ds-sidebar__dot" aria-hidden="true" />
-        <span class="ds-sidebar__label">{{ group.label }}</span>
-      </RouterLink>
-      <span
-        v-else-if="!isGroup(group)"
-        class="ds-sidebar__link ds-sidebar__link--top is-disabled"
-      >
-        <component :is="resolveSidebarIcon(group.icon)" v-if="resolveSidebarIcon(group.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
-        <span v-else class="ds-sidebar__dot" aria-hidden="true" />
-        <span class="ds-sidebar__label">{{ group.label }}</span>
-      </span>
+    <div class="ds-sidebar__menu">
+      <template v-for="group in groups" :key="group.id">
+        <!-- 直达菜单（一级模块下没有目录分组的叶子） -->
+        <RouterLink
+          v-if="!isGroup(group) && group.to && !group.disabled"
+          class="ds-sidebar__link ds-sidebar__link--top"
+          :class="{ 'is-active': group.active }"
+          :to="group.to"
+        >
+          <component :is="resolveSidebarIcon(group.icon)" v-if="resolveSidebarIcon(group.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
+          <span v-else class="ds-sidebar__dot" aria-hidden="true" />
+          <span class="ds-sidebar__label">{{ group.label }}</span>
+        </RouterLink>
+        <span
+          v-else-if="!isGroup(group)"
+          class="ds-sidebar__link ds-sidebar__link--top is-disabled"
+        >
+          <component :is="resolveSidebarIcon(group.icon)" v-if="resolveSidebarIcon(group.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
+          <span v-else class="ds-sidebar__dot" aria-hidden="true" />
+          <span class="ds-sidebar__label">{{ group.label }}</span>
+        </span>
 
-      <!-- 分类标题只表达信息层级，分类内菜单始终可见。 -->
-      <div v-else class="ds-sidebar__group">
-        <h2 class="ds-sidebar__group-head">{{ group.label }}</h2>
-        <div class="ds-sidebar__group-body">
-          <template v-for="child in group.children" :key="child.id">
-            <RouterLink
-              v-if="child.to && !child.disabled"
-              class="ds-sidebar__link"
-              :class="{ 'is-active': child.active }"
-              :to="child.to"
-            >
-              <component :is="resolveSidebarIcon(child.icon)" v-if="resolveSidebarIcon(child.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
-              <span v-else class="ds-sidebar__dot" aria-hidden="true" />
-              <span class="ds-sidebar__label">{{ child.label }}</span>
-            </RouterLink>
-            <span v-else class="ds-sidebar__link is-disabled">
-              <component :is="resolveSidebarIcon(child.icon)" v-if="resolveSidebarIcon(child.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
-              <span v-else class="ds-sidebar__dot" aria-hidden="true" />
-              <span class="ds-sidebar__label">{{ child.label }}</span>
-            </span>
-          </template>
+        <!-- 分类标题只表达信息层级，分类内菜单始终可见。 -->
+        <div v-else class="ds-sidebar__group">
+          <h2 class="ds-sidebar__group-head">{{ group.label }}</h2>
+          <div class="ds-sidebar__group-body">
+            <template v-for="child in group.children" :key="child.id">
+              <RouterLink
+                v-if="child.to && !child.disabled"
+                class="ds-sidebar__link"
+                :class="{ 'is-active': child.active }"
+                :to="child.to"
+              >
+                <component :is="resolveSidebarIcon(child.icon)" v-if="resolveSidebarIcon(child.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
+                <span v-else class="ds-sidebar__dot" aria-hidden="true" />
+                <span class="ds-sidebar__label">{{ child.label }}</span>
+              </RouterLink>
+              <span v-else class="ds-sidebar__link is-disabled">
+                <component :is="resolveSidebarIcon(child.icon)" v-if="resolveSidebarIcon(child.icon)" :size="16" class="ds-sidebar__icon" aria-hidden="true" />
+                <span v-else class="ds-sidebar__dot" aria-hidden="true" />
+                <span class="ds-sidebar__label">{{ child.label }}</span>
+              </span>
+            </template>
+          </div>
         </div>
-      </div>
-    </template>
+      </template>
+    </div>
 
     <div v-if="displayVersion" class="ds-sidebar__footer">
       <span class="ds-sidebar__footer-label">系统版本</span>
-      <span class="ds-sidebar__version">{{ displayVersion }}</span>
+      <span class="ds-sidebar__version" :title="displayVersion">{{ displayVersion }}</span>
     </div>
   </nav>
 </template>
@@ -97,20 +99,37 @@ function isGroup(item: SidebarItem): boolean {
   display: flex;
   height: 100%;
   flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--ds-line);
+  background: var(--ds-panel);
+}
+
+.ds-sidebar__menu {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
   gap: 2px;
   overflow-y: auto;
   overflow-x: hidden;
-  border-right: 1px solid var(--ds-line);
-  background: var(--ds-panel);
+  overscroll-behavior-y: contain;
   padding: 14px 12px 16px;
 }
 
+.ds-sidebar__menu > * {
+  flex-shrink: 0;
+}
+
 .ds-sidebar__footer {
-  margin-top: auto;
   display: flex;
-  flex-direction: column;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 18px 10px 0;
+  margin: 0 12px;
+  padding: 12px 10px 16px;
+  border-top: 1px solid var(--ds-line);
 }
 
 .ds-sidebar__footer-label {
@@ -241,7 +260,7 @@ function isGroup(item: SidebarItem): boolean {
 }
 
 /* 折叠态（64px 窄轨）：隐藏文字，圆点 / 版本胶囊居中 */
-.ds-sidebar.is-collapsed {
+.ds-sidebar.is-collapsed .ds-sidebar__menu {
   padding: 14px 8px 16px;
 }
 
@@ -262,12 +281,18 @@ function isGroup(item: SidebarItem): boolean {
 }
 
 .ds-sidebar.is-collapsed .ds-sidebar__footer {
-  align-items: center;
-  padding: 18px 0 0;
+  justify-content: center;
+  margin: 0 6px;
+  padding: 12px 0 16px;
 }
 
 .ds-sidebar.is-collapsed .ds-sidebar__version {
-  padding: 0 6px;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 4px;
   font-size: 11px;
+  line-height: 26px;
+  text-overflow: ellipsis;
 }
 </style>

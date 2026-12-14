@@ -25,7 +25,7 @@ function onFileChange(event: Event) {
 
 <template>
   <section class="reference-tray" aria-label="参考图">
-    <div class="reference-tray__heading">
+    <div v-if="references.length" class="reference-tray__heading">
       <span>参考图</span>
       <small v-if="references.length">{{ references.length }} 张</small>
     </div>
@@ -84,10 +84,10 @@ function onFileChange(event: Event) {
         </button>
       </article>
 
-      <label class="reference-add">
-        <input type="file" accept="image/*" multiple @change="onFileChange" />
+      <label class="reference-add" :class="{ 'reference-add--empty': !references.length }">
+        <input type="file" accept="image/*" multiple aria-label="添加参考图" @change="onFileChange" />
         <el-icon><Plus /></el-icon>
-        <span>添加</span>
+        <span>{{ references.length ? "添加" : "添加参考图" }}</span>
       </label>
     </div>
   </section>
@@ -257,6 +257,15 @@ function onFileChange(event: Event) {
 
 .reference-add :deep(.el-icon) {
   font-size: 20px;
+}
+
+.reference-add.reference-add--empty {
+  flex: 0 0 auto;
+  flex-direction: row;
+  width: auto;
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
 }
 
 @media (max-width: 560px) {

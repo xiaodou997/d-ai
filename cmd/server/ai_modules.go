@@ -49,6 +49,10 @@ import (
 	"xiaodou/dai/internal/ai/upstreamaccess"
 	"xiaodou/dai/internal/ai/upstreamcontrol"
 	workspacesvc "xiaodou/dai/internal/ai/workspace"
+	workspacelocal "xiaodou/dai/internal/ai/workspace/adapters/local"
+	workspacemedia "xiaodou/dai/internal/ai/workspace/adapters/media"
+	workspacepg "xiaodou/dai/internal/ai/workspace/adapters/postgres"
+	workspaceapp "xiaodou/dai/internal/ai/workspace/application"
 	"xiaodou/dai/internal/auth"
 	"xiaodou/dai/internal/config"
 	"xiaodou/dai/internal/system"
@@ -63,6 +67,7 @@ import (
 type aiModules struct {
 	AIHTTPDeps        transport.AIHTTPDeps
 	FileStore         *filestore.Service
+	AssetLibrary      *workspaceapp.AssetService
 	ImageAssets       *imageassets.Service
 	RuntimeGateway    *gateway.Gateway
 	ManagementConsole *console.Console
@@ -176,27 +181,48 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	subsSvc := subscription.NewService(aiadapters.NewSubscriptionRepo(q, pool), purchaser, appLogger)
 
 	workspaceRepo := aiadapters.NewWorkspaceRepo(pool, aiadapters.NewGroupAccessReader(pool), aiadapters.NewRouteInspector(pool))
+	assistantStore := workspacepg.NewAssistantStore(pool)
+	assistantSvc := workspaceapp.NewAssistantService(assistantStore)
+	assistantRuntime := workspaceapp.NewRuntimeService(assistantStore, workspacesvc.RuntimeCatalogAdapter{Catalog: aiadapters.NewWorkspaceChatCatalog(workspaceRepo)})
 	workspaceSvc := workspacesvc.NewService(
 		workspaceRepo,
 		workspacesvc.WithChatCatalog(aiadapters.NewWorkspaceChatCatalog(workspaceRepo)),
 		workspacesvc.WithChatWriter(workspaceRepo),
 		workspacesvc.WithChatRuntimeWriter(workspaceRepo),
+		workspacesvc.WithAssistantRuntime(assistantRuntime),
 	)
 
+	assetStore := workspacepg.NewAssetStore(pool)
+	imageRetention := workspaceapp.NewImageRetentionService(assetStore)
 	fileStore, err := filestore.New(pool, filestore.Config{
-		StorageDir: filepath.Join(cfg.Storage.DataDir, "files"),
-		AssetTTL:   cfg.Files.AssetTTL,
-		URLTTL:     cfg.Files.URLTTL,
-		MaxBytes:   cfg.Files.MaxBytes,
+		GeneratedImageTTL: imageRetention.TTL,
+		StorageDir:        filepath.Join(cfg.Storage.DataDir, "files"),
+		AssetTTL:          cfg.Files.AssetTTL,
+		URLTTL:            cfg.Files.URLTTL,
+		MaxBytes:          cfg.Files.MaxBytes,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("file store init failed: %w", err)
 	}
 
+	// Legacy disk-only images have no persisted policy snapshot. Cap them at 24h.
+	legacyImageRetention := cfg.Image.Retention
+	if legacyImageRetention <= 0 || legacyImageRetention > 24*time.Hour {
+		legacyImageRetention = 24 * time.Hour
+	}
 	imageAssetSvc := imageassets.New(imageassets.Config{
 		StorageDir: filepath.Join(cfg.Storage.DataDir, "images"),
-		Retention:  cfg.Image.Retention,
+		Retention:  legacyImageRetention,
 	}, &http.Client{Timeout: 60 * time.Second})
+	assetBlobs, err := workspacelocal.NewAssetBlobs(filepath.Join(cfg.Storage.DataDir, "workspace"))
+	if err != nil {
+		return nil, fmt.Errorf("workspace storage init: %w", err)
+	}
+	assetLibrary := workspaceapp.NewAssetService(assetStore, assetBlobs, workspacemedia.Source{Files: fileStore, Images: imageAssetSvc}, workspaceapp.AssetLimits{MaxBytes: cfg.Files.MaxBytes, TextBytes: cfg.Files.TextMaxBytes, MaxPixels: cfg.Files.MaxPixels})
+	diagnosticStore := workspacepg.NewDiagnosticStore(pool)
+	diagnosticLibrary := workspaceapp.NewDiagnosticService(diagnosticStore, assetBlobs, cfg.Files.MaxBytes)
+	presentationLibrary := workspaceapp.NewPresentationService(workspacepg.NewPresentationStore(pool))
+	projectLibrary := workspaceapp.NewProjectService(workspacepg.NewProjectStore(pool), assetBlobs, workspaceapp.AssetLimits{MaxBytes: cfg.Files.MaxBytes, TextBytes: cfg.Files.TextMaxBytes})
 
 	oauthCreds := aiadapters.NewOAuthCredentialStore(pool, cfg.Security.SecretMasterKey)
 	refresher := tokenrefresh.New(oauthCreds, appLogger)
@@ -241,7 +267,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	runtimeRouteSelector := gateway.NewRuntimeRouteSelector(runtimePlanner, appLogger)
 
 	priceBookBiller := aiadapters.NewPriceBookBiller(priceBookSvc, q, pool)
-	usageLogger := aiadapters.NewRequestStore(pool, priceBookBiller, appLogger).WithFinancialPool(billingPool)
+	usageLogger := aiadapters.NewRequestStore(pool, priceBookBiller, appLogger).WithFinancialPool(billingPool).WithDiagnostics(diagnosticStore)
 	if apiKeyCache != nil {
 		usageLogger.WithAPIKeyCacheInvalidator(apiKeyCache)
 	}
@@ -340,6 +366,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 
 	runtimeGateway := gateway.New(gateway.Deps{
 		CodexCatalog:  aiadapters.NewCodexCatalog(grantChecker, routeInspector, commercialRepo, poolModelCatalog),
+		ImageTaskTTL:  imageRetention.TTL,
 		Logger:        appLogger,
 		Postgres:      pool,
 		Pipeline:      pipeline,
@@ -353,19 +380,25 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 	runtimeGateway.RegisterTaskHandlers(asyncTasks)
 
 	mgmtConsole := console.New(console.Deps{
-		Postgres:       pool,
-		Redis:          redisClient,
-		Logger:         appLogger,
-		Queries:        q,
-		TokenVerifier:  platform.JWT,
-		BanChecker:     banChecker,
-		HTTPClient:     managementHTTPClient,
-		OAuthCreds:     oauthCreds,
-		TokenRefresher: refresher,
-		RouteInspector: routeInspector,
-		APIKeyCache:    apiKeyCache,
-		Gateway:        runtimeGateway,
-		GrantChecker:   grantChecker,
+		ImageTaskTTL:        imageRetention.TTL,
+		AssetLibrary:        assetLibrary,
+		AssistantRuntime:    assistantRuntime,
+		PresentationLibrary: presentationLibrary,
+		TaskSubjects:        gateway.NewTaskSubjectResolver(pool, q),
+		TaskAdmission:       taskAdmission,
+		Postgres:            pool,
+		Redis:               redisClient,
+		Logger:              appLogger,
+		Queries:             q,
+		TokenVerifier:       platform.JWT,
+		BanChecker:          banChecker,
+		HTTPClient:          managementHTTPClient,
+		OAuthCreds:          oauthCreds,
+		TokenRefresher:      refresher,
+		RouteInspector:      routeInspector,
+		APIKeyCache:         apiKeyCache,
+		Gateway:             runtimeGateway,
+		GrantChecker:        grantChecker,
 
 		WorkspaceModels:   workspaceSvc,
 		WorkspaceSessions: workspaceSvc,
@@ -374,10 +407,11 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 		WorkspaceImages:   workspaceSvc,
 
 		ImageAssets: imageAssetSvc,
-		FileStore:   fileStore,
 		AsyncTasks:  cfg.AsyncTasks,
 	})
 	mgmtConsole.RegisterImageTaskHandlers(asyncTasks)
+	mgmtConsole.RegisterAssistantTaskHandler(asyncTasks)
+	mgmtConsole.RegisterPresentationTaskHandler(asyncTasks)
 
 	modules := &aiModules{
 		AIHTTPDeps: transport.AIHTTPDeps{
@@ -432,6 +466,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 				IdentityEnrichmentFailures: identityEnrichmentFailures,
 			},
 			Usage: transport.AIUsageHTTPDeps{
+				Diagnostics:                diagnosticLibrary,
 				Records:                    usageLogger,
 				UsageQueries:               usageSvc,
 				BanChecker:                 banChecker,
@@ -526,14 +561,22 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 				BanChecker:       banChecker,
 			},
 			Workspace: transport.AIWorkspaceHTTPDeps{
-				WorkspaceOverview: workspaceSvc,
-				WorkspaceModels:   workspaceSvc,
-				WorkspaceSessions: workspaceSvc,
-				WorkspaceManager:  workspaceSvc,
-				WorkspaceImages:   workspaceSvc,
-				DashboardQueries:  dashboardSvc,
-				UsageQueries:      usageSvc,
-				BanChecker:        banChecker,
+				Diagnostics:         diagnosticLibrary,
+				ImageRetention:      imageRetention,
+				AssetLibrary:        assetLibrary,
+				ProjectLibrary:      projectLibrary,
+				PresentationLibrary: presentationLibrary,
+				AssistantQueries:    assistantSvc,
+				AssistantCommands:   assistantSvc,
+				AssistantSharing:    assistantSvc,
+				WorkspaceOverview:   workspaceSvc,
+				WorkspaceModels:     workspaceSvc,
+				WorkspaceSessions:   workspaceSvc,
+				WorkspaceManager:    workspaceSvc,
+				WorkspaceImages:     workspaceSvc,
+				DashboardQueries:    dashboardSvc,
+				UsageQueries:        usageSvc,
+				BanChecker:          banChecker,
 			},
 			UserSelfControl: transport.AIUserSelfControlHTTPDeps{
 				APIKeys:         apiKeySvc,
@@ -553,6 +596,7 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 			},
 		},
 		FileStore:          fileStore,
+		AssetLibrary:       assetLibrary,
 		ImageAssets:        imageAssetSvc,
 		RuntimeGateway:     runtimeGateway,
 		ManagementConsole:  mgmtConsole,

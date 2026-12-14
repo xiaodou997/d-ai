@@ -944,3 +944,14 @@ func TestStoreConcurrentSubmissionCapAndReplay(t *testing.T) {
 		t.Fatalf("other tenant affected by cap: inserted=%v err=%v", inserted, err)
 	}
 }
+
+func TestClaimDoesNotRunExpiredTasksAndCarriesFixedDeadline(t *testing.T) {
+	s, _ := openStore(t, 2)
+	expired := seedTask(t, s, "tenant-retention", func(r *insertRecord) { r.ExpiresAt = time.Now().Add(-time.Second) })
+	deadline := time.Now().Add(12 * time.Hour).Truncate(time.Microsecond)
+	live := seedTask(t, s, "tenant-retention", func(r *insertRecord) { r.ExpiresAt = deadline })
+	task, ok, e := s.claim(t.Context(), []string{probeType}, 10, "worker", claimLease)
+	if e != nil || !ok || task.ID != live || task.ID == expired || task.ExpiresAt == nil || !task.ExpiresAt.Equal(deadline) {
+		t.Fatal(task, ok, e)
+	}
+}

@@ -14,7 +14,13 @@ node_modules/
 apps/*/dist/
 apps/*/.env.*.local
 packages/*/dist/
+apps/portal/public/presentation-editor/
+cmd/server/frontend_dist/.vite/
 cmd/server/frontend_dist/assets/
+cmd/server/frontend_dist/content-pages/
+cmd/server/frontend_dist/presentation-design/
+cmd/server/frontend_dist/presentation-editor/
+cmd/server/frontend_dist/presentation-samples/
 
 # Secrets and local environment
 .env

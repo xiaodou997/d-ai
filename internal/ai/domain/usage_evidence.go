@@ -4,6 +4,7 @@ package domain
 // A present zero is different from an absent field. Counters are cumulative,
 // never per-frame increments. Protocol preserves cache/reasoning semantics.
 type UsageEvidence struct {
+	ReportedServiceTier string           `json:"reported_service_tier,omitempty"`
 	Protocol            UpstreamProtocol `json:"protocol,omitempty"`
 	Fields              map[string]int   `json:"reported_fields,omitempty"`
 	Event               string           `json:"event,omitempty"`

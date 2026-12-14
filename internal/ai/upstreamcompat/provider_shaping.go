@@ -48,6 +48,20 @@ func BuildURL(c *domain.RouteCandidate, meta RequestMeta) (string, error) {
 			return "", err
 		}
 	}
+	if domain.IsResponsesCompactPath(meta.ClientPath) {
+		if c.Protocol != domain.ProtocolOpenAIResponses {
+			return "", fmt.Errorf("compaction requires native Responses")
+		}
+		endpoint, query, hasQuery := strings.Cut(path, "?")
+		endpoint = strings.TrimRight(endpoint, "/")
+		if !strings.HasSuffix(endpoint, "/compact") {
+			endpoint += "/compact"
+		}
+		path = endpoint
+		if hasQuery {
+			path += "?" + query
+		}
+	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
@@ -70,6 +84,9 @@ func DefaultPath(protocol domain.UpstreamProtocol, clientPath string) (string, e
 	case domain.ProtocolOpenAIChat:
 		return "/v1/chat/completions", nil
 	case domain.ProtocolOpenAIResponses:
+		if domain.IsResponsesCompactPath(clientPath) {
+			return domain.ResponsesCompactPath, nil
+		}
 		return "/v1/responses", nil
 	case domain.ProtocolOpenAIEmbeddings:
 		return "/v1/embeddings", nil

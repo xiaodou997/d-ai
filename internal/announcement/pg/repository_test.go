@@ -2,15 +2,12 @@ package pg_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 
 	"xiaodou/dai/internal/announcement"
 	announcementpg "xiaodou/dai/internal/announcement/pg"
@@ -123,25 +120,10 @@ func TestTenantScopedAnnouncementVisibilityAndReadReceipt(t *testing.T) {
 
 func openAnnouncementTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("DAI_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set DAI_TEST_DATABASE_URL to run this DB-backed test")
-	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(t.Context(), dbtest.PoolOptions{MaxConns: 2})
 	if err != nil {
-		t.Skipf("cannot create pool: %v", err)
+		t.Skipf("announcement test database unavailable: %v", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		t.Skipf("cannot ping db: %v", err)
-	}
-	t.Cleanup(pool.Close)
-
-	db := stdlib.OpenDBFromPool(pool)
-	defer func(db *sql.DB) { _ = db.Close() }(db)
-	if err := dbtest.EnsureCanonicalSchema(ctx, db); err != nil {
-		t.Fatalf("initialize canonical test schema: %v", err)
-	}
+	t.Cleanup(func() { _ = cleanup(context.Background()) })
 	return pool
 }

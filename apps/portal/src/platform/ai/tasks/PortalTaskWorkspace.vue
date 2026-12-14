@@ -189,6 +189,7 @@ function formattedResult(task?: PortalTaskRecord): string {
             <DsTag v-if="selectedTask.permissions.read_only" tone="neutral">用户任务 · 只读</DsTag>
           </div>
 
+          <a v-if="selectedTask.assistant&&!selectedTask.permissions.read_only" :href="`/${props.mode==='user'?'customer':'tenant'}/workbench/sessions/${encodeURIComponent(selectedTask.assistant.session_id)}?task=${encodeURIComponent(selectedTask.id)}`">打开助手会话</a>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="任务编号">{{ selectedTask.id }}</el-descriptions-item>
             <el-descriptions-item v-if="props.mode === 'tenant'" label="归属">

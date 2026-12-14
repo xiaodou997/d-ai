@@ -1,11 +1,10 @@
 package console
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
+	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,11 +12,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 
-	"xiaodou/dai/internal/ai/asynctask"
-	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/imageassets"
+	"xiaodou/dai/internal/ai/workspace/ports"
 )
 
 type consoleImageTaskAssetDTO struct {
@@ -36,93 +33,69 @@ type consoleImageTaskAssetDTO struct {
 }
 
 func (s *Console) handleConsoleImageTaskAsset(w http.ResponseWriter, r *http.Request) {
-	if s.imageAssets == nil {
-		writeErr(w, http.StatusServiceUnavailable, BizErrInternal, "image asset service is not configured")
+	subject, ok := s.consoleRuntimeSubject(w, r)
+	if !ok {
 		return
 	}
-	taskID := strings.TrimSpace(chi.URLParam(r, "taskID"))
-	indexValue := strings.TrimSpace(chi.URLParam(r, "index"))
-	variant := strings.TrimSpace(chi.URLParam(r, "variant"))
-	if taskID == "" || indexValue == "" || (variant != "preview" && variant != "original") {
-		writeErr(w, http.StatusBadRequest, BizErrBadRequest, "invalid image asset path")
+	if s.assetLibrary == nil {
+		writeErr(w, 503, BizErrInternal, "asset library is unavailable")
 		return
 	}
-	index, err := strconv.Atoi(indexValue)
+	actor, err := assistantActor(*subject)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, BizErrBadRequest, "invalid image index")
+		writeConsoleImageTaskErr(w, assistantTaskError(err))
 		return
 	}
-	key := strings.TrimSpace(r.URL.Query().Get("key"))
-	if key == "" {
-		writeErr(w, http.StatusNotFound, BizErrNotFound, "not found")
+	index, err := strconv.Atoi(chi.URLParam(r, "index"))
+	if err != nil {
+		writeErr(w, 404, BizErrNotFound, "not found")
 		return
 	}
+	content, err := s.assetLibrary.TaskImage(r.Context(), actor, chi.URLParam(r, "taskID"), index, chi.URLParam(r, "variant"))
+	if err != nil {
+		writeConsoleImageTaskErr(w, assistantTaskError(err))
+		return
+	}
+	if content.Version != "" {
+		w.Header().Set("ETag", strconv.Quote(content.Version))
+	}
+	w.Header().Set("Content-Type", content.ContentType)
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if chi.URLParam(r, "variant") == "original" {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": content.Name}))
+	}
+	_, _ = w.Write(content.Data)
+}
 
-	if s.asyncTasks == nil {
-		writeErr(w, http.StatusServiceUnavailable, BizErrInternal, "async task service is not configured")
+func (s *Console) handlePreviewVersions(w http.ResponseWriter, r *http.Request) {
+	subject, ok := s.consoleRuntimeSubject(w, r)
+	if !ok {
 		return
 	}
-	task, err := s.asyncTasks.Inspect(r.Context(), taskID)
+	if s.assetLibrary == nil {
+		writeErr(w, 503, BizErrInternal, "asset library is unavailable")
+		return
+	}
+	actor, err := assistantActor(*subject)
 	if err != nil {
-		if errors.Is(err, asynctask.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, BizErrNotFound, "not found")
-			return
-		}
-		s.logger.Warn("runtime image: inspect task asset payload failed",
-			consoleRequestLogFields(r, zap.Error(err), zap.String("task_id", taskID))...,
-		)
-		writeErr(w, http.StatusInternalServerError, BizErrDatabase, "database error")
+		writeConsoleImageTaskErr(w, assistantTaskError(err))
 		return
 	}
-	if (task.Type != consoleImageGenerationTaskType && task.Type != consoleImageEditTaskType) ||
-		task.Status != domain.TaskCompleted ||
-		!consoleImageTaskAssetKeyMatches(task.Output, index, variant, key) {
-		writeErr(w, http.StatusNotFound, BizErrNotFound, "not found")
+	var input struct {
+		Items []ports.TaskImageRef `json:"items"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if !decodeAdminJSON(w, r, &input) {
 		return
 	}
-
-	asset, err := s.imageAssets.TaskAsset(taskID, index, variant)
+	versions, err := s.assetLibrary.PreviewVersions(r.Context(), actor, input.Items)
 	if err != nil {
-		if os.IsNotExist(err) {
-			writeErr(w, http.StatusNotFound, BizErrNotFound, "not found")
-			return
-		}
-		s.logger.Warn("runtime image: resolve task asset failed",
-			consoleRequestLogFields(r,
-				zap.Error(err),
-				zap.String("task_id", taskID),
-				zap.Int("index", index),
-				zap.String("variant", variant),
-			)...,
-		)
-		writeErr(w, http.StatusInternalServerError, BizErrInternal, "read image asset failed")
+		writeConsoleImageTaskErr(w, assistantTaskError(err))
 		return
 	}
-	file, err := os.Open(asset.Path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			writeErr(w, http.StatusNotFound, BizErrNotFound, "not found")
-			return
-		}
-		s.logger.Warn("runtime image: open task asset failed",
-			consoleRequestLogFields(r, zap.Error(err), zap.String("path", asset.Path))...,
-		)
-		writeErr(w, http.StatusInternalServerError, BizErrInternal, "read image asset failed")
-		return
-	}
-	defer file.Close()
-	stat, err := file.Stat()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, BizErrInternal, "read image asset failed")
-		return
-	}
-	contentType := asset.ContentType
-	if variant == "original" {
-		w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(asset.Path)+`"`)
-	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
-	http.ServeContent(w, r, filepath.Base(asset.Path), stat.ModTime(), file)
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeOK(w, versions)
 }
 
 func (s *Console) handleConsoleImageEphemeralAsset(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +104,13 @@ func (s *Console) handleConsoleImageEphemeralAsset(w http.ResponseWriter, r *htt
 		return
 	}
 	assetID := strings.TrimSpace(chi.URLParam(r, "assetID"))
+	if s.assetLibrary != nil {
+		private, err := s.assetLibrary.PrivateEphemeral(r.Context(), assetID)
+		if err != nil || private {
+			writeErr(w, 404, BizErrNotFound, "not found")
+			return
+		}
+	}
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
 	asset, err := s.imageAssets.EphemeralAsset(assetID, key)
 	if err != nil {
@@ -151,48 +131,6 @@ func (s *Console) handleConsoleImageEphemeralAsset(w http.ResponseWriter, r *htt
 	w.Header().Set("Content-Type", asset.ContentType)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, filepath.Base(asset.Path), stat.ModTime(), file)
-}
-
-func consoleImageTaskAssetKeyMatches(raw []byte, index int, variant, key string) bool {
-	if len(raw) == 0 || key == "" {
-		return false
-	}
-	assets := extractConsoleImageTaskAssets(raw)
-	var matched *consoleImageTaskAssetDTO
-	for idx := range assets {
-		if assets[idx].Index == index {
-			matched = &assets[idx]
-			break
-		}
-	}
-	if matched == nil && index >= 0 && index < len(assets) && assets[index].Index == 0 {
-		matched = &assets[index]
-	}
-	if matched == nil {
-		return false
-	}
-	var rawURL string
-	if variant == "original" {
-		rawURL = matched.OriginalURL
-	} else {
-		rawURL = matched.PreviewURL
-		if rawURL == "" {
-			rawURL = matched.DisplayURL
-		}
-	}
-	return assetURLKey(rawURL) == key
-}
-
-func assetURLKey(rawURL string) string {
-	value := strings.TrimSpace(rawURL)
-	if value == "" {
-		return ""
-	}
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(parsed.Query().Get("key"))
 }
 
 func consoleStoredImageAssetsToDTO(stored []imageassets.StoredAsset) []consoleImageTaskAssetDTO {
@@ -293,28 +231,10 @@ func firstNonEmptyImageURL(values ...string) string {
 	return ""
 }
 
-func (s *Console) refreshConsoleImageAssetURLs(ctx context.Context, assets []consoleImageTaskAssetDTO) {
-	if s.fileStore == nil {
-		return
-	}
-	for index := range assets {
-		asset := &assets[index]
-		if !strings.HasPrefix(asset.ID, "media://") {
-			continue
-		}
-		link, err := s.fileStore.IssueURL(ctx, asset.ID)
-		if err != nil {
-			// An expired platform asset must not leave a stale capability URL in
-			// the response. External upstream URLs are never changed here.
-			asset.PreviewURL = ""
-			asset.DisplayURL = ""
-			asset.OriginalURL = ""
-			asset.ExpiresAt = 0
-			continue
-		}
-		asset.PreviewURL = link.URL
-		asset.DisplayURL = link.URL
-		asset.OriginalURL = link.URL
-		asset.ExpiresAt = link.ExpiresAt.UnixMilli()
+func setPrivateImageAssetURLs(taskID string, assets []consoleImageTaskAssetDTO) {
+	for i := range assets {
+		assets[i].PreviewURL = fmt.Sprintf("/runtime/v1/images/tasks/%s/assets/%d/preview", taskID, i)
+		assets[i].DisplayURL = assets[i].PreviewURL
+		assets[i].OriginalURL = fmt.Sprintf("/runtime/v1/images/tasks/%s/assets/%d/original", taskID, i)
 	}
 }

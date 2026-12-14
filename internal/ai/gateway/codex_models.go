@@ -36,12 +36,19 @@ func (s *Gateway) handleCodexModels(w http.ResponseWriter, r *http.Request) {
 		if entry.Limits.ImageInput {
 			modes = append(modes, "image")
 		}
+		levels := entry.Limits.ReasoningLevels
+		if levels == nil {
+			levels = []domain.CodexReasoningLevel{}
+		}
 		model := map[string]any{
 			"slug": entry.Slug, "display_name": entry.Slug, "supported_in_api": true, "visibility": "list", "priority": i,
-			"shell_type": "unified_exec", "supported_reasoning_levels": []string{}, "service_tiers": []string{},
+			"shell_type": "unified_exec", "supported_reasoning_levels": levels, "service_tiers": []string{},
 			"support_verbosity": false, "experimental_supported_tools": []string{}, "input_modalities": modes,
 			"truncation_policy": map[string]any{"mode": "tokens", "limit": 10000},
 			"base_instructions": "You are a coding assistant. Help the user with their software project.",
+		}
+		if entry.Limits.DefaultEffort != "" {
+			model["default_reasoning_level"] = entry.Limits.DefaultEffort
 		}
 		if entry.Limits.UltraFast {
 			model["service_tiers"] = []map[string]string{{"id": "ultrafast", "name": "Ultra Fast", "description": "Priority processing with dedicated Ultra Fast pricing."}}

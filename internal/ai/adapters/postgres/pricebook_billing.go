@@ -114,10 +114,13 @@ func (b pricingReads) PrepareBilling(ctx context.Context, req *serving.Request, 
 		return domain.BillingSnapshot{}, fmt.Errorf("invalid account price entry: %w", err)
 	}
 
+	var standardRetail, standardAccount []domain.TokenPriceTier
 	if req.ServiceTier == domain.ServiceTierUltraFast {
 		if !cand.IsPoolRoute() || cand.FixedProviderType != domain.FixedProviderCodex || cand.Protocol != domain.ProtocolOpenAIResponses || cand.CapabilityType != domain.CapabilityChat {
 			return domain.BillingSnapshot{}, domain.ErrNotFound
 		}
+		standardRetail = standardTariff(retailEntry.TokenPriceTiers)
+		standardAccount = standardTariff(accountEntry.TokenPriceTiers)
 		var ok bool
 		retailEntry.TokenPriceTiers, ok = corebilling.UltraFastTiers(retailEntry.TokenPriceTiers)
 		if !ok {
@@ -133,6 +136,7 @@ func (b pricingReads) PrepareBilling(ctx context.Context, req *serving.Request, 
 		groupName = cand.GroupID
 	}
 	snapshot := domain.BillingSnapshot{
+		StandardRetailTiers: standardRetail, StandardAccountTiers: standardAccount,
 		RetailEntry:                retailEntry,
 		AccountEntry:               accountEntry,
 		GroupName:                  groupName,
@@ -183,11 +187,24 @@ func (b *PriceBookBiller) Calculate(_ context.Context, req *serving.Request) (do
 	if req.ServiceTier == domain.ServiceTierUltraFast && snapshot.ServiceTier != req.ServiceTier {
 		return domain.BillingResult{}, errors.New("Ultra Fast billing snapshot is missing")
 	}
+	var receipt *domain.ServiceTierReceipt
+	if req.Candidate.Protocol == domain.ProtocolOpenAIResponses || req.Candidate.Protocol == domain.ProtocolOpenAIChat {
+		r := reconcileServiceTier(snapshot.ServiceTier, req.UsageEvidence.ReportedServiceTier)
+		if snapshot.ServiceTier == domain.ServiceTierUltraFast && r.Settled != domain.ServiceTierUltraFast {
+			if len(snapshot.StandardRetailTiers) == 0 || len(snapshot.StandardAccountTiers) == 0 {
+				return domain.BillingResult{}, errors.New("standard tariff missing for confirmed service tier downgrade")
+			}
+			snapshot.AccountEntry.TokenPriceTiers = snapshot.StandardAccountTiers
+			snapshot.RetailEntry.TokenPriceTiers = snapshot.StandardRetailTiers
+		}
+		snapshot.ServiceTier = r.Settled
+		receipt = &r
+	}
 	usage := settlementUsage(req)
 	units, unitType := billableUnitsForCapability(usage, req.CapabilityType)
 	result := domain.BillingResult{
 		BillableUnits: units, BillableUnitType: unitType,
-		ServiceTier:       snapshot.ServiceTier,
+		TierReceipt: receipt, ServiceTier: snapshot.ServiceTier,
 		GroupNameSnapshot: snapshot.GroupName, GroupDefaultUserMultiplier: snapshot.GroupDefaultUserMultiplier,
 		UserMultiplierOverride: snapshot.UserMultiplierOverride, EffectiveUserMultiplier: snapshot.EffectiveUserMultiplier,
 	}
@@ -269,13 +286,14 @@ type billingCostLine struct {
 }
 
 type billingBreakdownSnapshot struct {
-	Version          int                `json:"version"`
-	ServiceTier      domain.ServiceTier `json:"service_tier"`
-	CatalogBase      billingCostLine    `json:"catalog_base"`
-	TenantPayable    billingCostLine    `json:"tenant_payable"`
-	UserPayable      *billingCostLine   `json:"user_payable,omitempty"`
-	UserChargedMicro int64              `json:"user_charged_micro"`
-	PriceLines       priceLineBreakdown `json:"price_lines,omitempty"`
+	TierReceipt      *domain.ServiceTierReceipt `json:"tier_receipt,omitempty"`
+	Version          int                        `json:"version"`
+	ServiceTier      domain.ServiceTier         `json:"service_tier"`
+	CatalogBase      billingCostLine            `json:"catalog_base"`
+	TenantPayable    billingCostLine            `json:"tenant_payable"`
+	UserPayable      *billingCostLine           `json:"user_payable,omitempty"`
+	UserChargedMicro int64                      `json:"user_charged_micro"`
+	PriceLines       priceLineBreakdown         `json:"price_lines,omitempty"`
 }
 
 // pricedMicro converts one usage + price-book entry into micro-USD for one
@@ -440,6 +458,42 @@ func addDecimalTokenCost(total *big.Rat, tokens int, price float64) {
 	))
 }
 
+func standardTariff(tiers []domain.TokenPriceTier) []domain.TokenPriceTier {
+	out := append([]domain.TokenPriceTier(nil), tiers...)
+	for i := range out {
+		out[i].UltraFast = nil
+	}
+	return out
+}
+
+func reconcileServiceTier(requested domain.ServiceTier, reported string) domain.ServiceTierReceipt {
+	if requested == "" {
+		requested = domain.ServiceTierStandard
+	}
+	r := domain.ServiceTierReceipt{Requested: requested, Reported: reported, Settled: requested}
+	switch reported {
+	case "":
+		r.Basis = "unreported"
+		return r
+	case "ultrafast":
+		r.Settled = domain.ServiceTierUltraFast
+	case "priority", "fast":
+		r.Settled = domain.ServiceTierFast
+	case "standard", "default", "flex":
+		r.Settled = domain.ServiceTierStandard
+	default:
+		r.Basis = "unrecognized"
+		return r
+	}
+	if r.Settled != requested && (r.Settled == domain.ServiceTierUltraFast || requested == domain.ServiceTierStandard) {
+		r.Settled = requested
+		r.Basis = "capped_at_request"
+	} else {
+		r.Basis = "upstream"
+	}
+	return r
+}
+
 func billingServiceTier(req *serving.Request) domain.ServiceTier {
 	if req != nil && req.ServiceTier != "" {
 		return req.ServiceTier
@@ -459,8 +513,8 @@ func marshalBillingBreakdown(
 	raw, err := json.Marshal(billingBreakdownSnapshot{
 		// Version 5 drops the platform-payable line: platform cost is no longer
 		// tracked in this system. Replay tooling keys off this.
-		Version:          5,
-		ServiceTier:      result.ServiceTier,
+		Version:     5,
+		TierReceipt: result.TierReceipt, ServiceTier: result.ServiceTier,
 		CatalogBase:      accountBase,
 		TenantPayable:    tenantCharge,
 		UserPayable:      userRetail,

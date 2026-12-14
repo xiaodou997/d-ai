@@ -45,7 +45,7 @@ function claudePath(platform: ApiKeyUsagePlatform) {
 
 export function buildCodexConfig(options: Pick<ApiKeyUsageConfigOptions, "baseUrl" | "model" | "reasoningEffort" | "webSearch" | "serviceTier">) {
   const model = JSON.stringify(options.model?.trim() || DEFAULT_CODEX_MODEL);
-  const effort = options.reasoningEffort ?? "xhigh";
+  const effort = options.reasoningEffort ?? "default";
   const lines = [
     'model_provider = "OpenAI"',
     `model = ${model}`,

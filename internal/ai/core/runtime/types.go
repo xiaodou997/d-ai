@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"time"
 
 	"xiaodou/dai/internal/ai/commercial"
@@ -22,6 +23,9 @@ const (
 // Request is the vNext runtime request descriptor after auth but before
 // routing/bridge execution.
 type Request struct {
+	// BeforeAttempt revalidates trusted workspace authority immediately before
+	// each upstream call, including route failover. It is never decoded from HTTP.
+	BeforeAttempt   func(context.Context) error
 	ExecutionMode   ExecutionMode
 	RequestID       string
 	TraceID         string

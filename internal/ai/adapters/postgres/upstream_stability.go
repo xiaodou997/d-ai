@@ -30,7 +30,9 @@ func insertUpstreamAttempt(ctx context.Context, db interface {
 	if ordinal > 0 && a.CandidateID != "" && !a.OutcomeFinal {
 		return nil
 	}
-	a.ErrorMsg = serving.RedactInternalErrorDetail(a.ErrorMsg)
+	a.ErrorMsg = ""
+	a.UpstreamRequestID = ""
+	a.UpstreamErrorCode = ""
 	raw, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -156,7 +158,7 @@ func (s *RequestStore) UpstreamStabilityDetails(ctx context.Context, kind, id, w
 		if err = rows.Scan(&x.EndpointID, &x.CredentialID, &x.Model, &x.Operation, &x.Stream, &x.Outcome, &x.Count, &x.P50Ms, &x.P95Ms, &x.LastError); err != nil {
 			return nil, err
 		}
-		x.LastError = serving.RedactInternalErrorDetail(x.LastError)
+		x.LastError = ""
 		out = append(out, x)
 	}
 	return out, rows.Err()

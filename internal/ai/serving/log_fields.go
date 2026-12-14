@@ -1,6 +1,10 @@
 package serving
 
-import "go.uber.org/zap"
+import (
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"strings"
+)
 
 func requestLogFields(req *Request, extra ...zap.Field) []zap.Field {
 	fields := make([]zap.Field, 0, len(extra)+3)
@@ -17,6 +21,24 @@ func requestLogFields(req *Request, extra ...zap.Field) []zap.Field {
 			}
 		}
 	}
-	fields = append(fields, extra...)
+	fields = append(fields, MetadataLogFields(extra...)...)
+	return fields
+}
+
+// MetadataLogFields prevents raw errors, bodies, headers and capability URLs
+// from escaping the consent boundary into unscoped server log retention.
+func MetadataLogFields(extra ...zap.Field) []zap.Field {
+	fields := make([]zap.Field, 0, len(extra))
+	for _, f := range extra {
+		key := strings.ToLower(f.Key)
+		if f.Type == zapcore.ErrorType || strings.Contains(key, "body") || strings.Contains(key, "header") || strings.Contains(key, "url") {
+			continue
+		}
+		switch key {
+		case "error", "transport_error", "upstream_request", "request_summary", "response", "content", "prompt", "messages", "conversation_id":
+			continue
+		}
+		fields = append(fields, f)
+	}
 	return fields
 }

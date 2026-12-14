@@ -24,6 +24,12 @@
 | runtime | `ai/gateway`、`ai/serving`、`ai/proxy`、`ai/routing`、`ai/core/runtime`、`ai/clientruntime` |
 | operations | `announcement`、`notification`、`system`、`cleanup`、`scheduler`、`ai/audit`、`ai/observabilitycontrol`、`ai/riskcontrol` |
 
+蓝喵工作台新增代码位于 `internal/ai/workspace/{domain,application,ports}`，仍归 identity 模块。
+`domain` 只依赖标准库和 `ai/core/identity` 的共享 scope；`ports` 可依赖工作台 domain；
+`application` 可依赖工作台 domain/ports 与 `ai/domain` 的通用错误。
+检查器单独约束这三个内层包，禁止重新引入旧 `auth.Actor.Owns` 的账号管理权限语义。
+现有 `workspace` 根包作为线程兼容外壳；HTTP 身份适配在 `ai/transport`，后续存储实现放入工作台 adapters。
+
 ## 目标包形状和依赖方向
 
 新代码按以下形状组织；迁移期间旧包可以作为兼容外壳，但不能新增对外暴露的基础设施字段：

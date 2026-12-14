@@ -10,7 +10,21 @@ import {
 import { formatUSD, runtimeImageApi } from "@/api/aiTenant";
 import { apiBaseUrl } from "@/api/request";
 
+import { assetsApi } from "@/api/workspaceAssets";
+import { useWorkspaceContext } from "../workbench/useWorkspaceContext";
+import { takeDraft } from "../workbench/draftTransfer";
+const { identity } = useWorkspaceContext();
+const initialPrompt = takeDraft(identity.value, "image");
+const saveKeys = new Map<string,string>();
 const imageApi: PortalImageApi = {
+  async saveArtifact(taskID,outputIndex) {
+    const fingerprint = `${identity.value}:${taskID}:${outputIndex}`;
+    const key=saveKeys.get(fingerprint)||crypto.randomUUID(); saveKeys.set(fingerprint,key);
+    await assetsApi.save("tenant",{source_kind:"image_task",source_id:taskID,output_index:outputIndex},key);
+  },
+  readAsset: (...args) => runtimeImageApi.readAsset(...args),
+  previewVersions: (...args) => runtimeImageApi.previewVersions(...args),
+  assetIdentity: () => runtimeImageApi.assetIdentity(),
   listModels: () => runtimeImageApi.listModels(),
   listJobs: () => runtimeImageApi.listJobs(),
   createTask: (payload) => runtimeImageApi.createTask(payload),
@@ -23,6 +37,7 @@ const imageApi: PortalImageApi = {
 <template>
   <PortalImageStudioWorkspace
     :api="imageApi"
+    :initial-prompt="initialPrompt"
     :format-u-s-d="formatUSD"
     usage-message="消耗会计入租户用量"
     :asset-base-url="apiBaseUrl"

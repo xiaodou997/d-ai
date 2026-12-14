@@ -5,6 +5,7 @@ import PortalImageTaskCard from "./PortalImageTaskCard.vue";
 import { usePortalImageJobs } from "./usePortalImageJobs";
 import { PORTAL_IMAGE_ACTIVE_STATUSES } from "./usePortalImageTaskQueue";
 import { buildImageJobCard, type PortalImagePreviewAsset } from "./imageJobPresentation";
+import { usePrivateImageAssets } from "./usePrivateImageAssets";
 import { customerRechargePath } from "../requestFailure";
 import type { PortalImageWorkspaceProps, PortalImageJobRecord } from "./types";
 
@@ -32,9 +33,25 @@ const {
 } = usePortalImageJobs(props, () => void scrollToBottom());
 let scrollTimer: number | undefined;
 
+const savingJobId = shallowRef("");
+async function saveResults(job: PortalImageJobRecord) {
+  if (!props.api.saveArtifact || savingJobId.value) return;
+  const identity = props.api.assetIdentity?.(); savingJobId.value = job.id;
+  try {
+    for (const [position, asset] of (job.assets || []).entries()) {
+      const index = asset.index ?? position;
+      if (identity !== props.api.assetIdentity?.()) return;
+      await props.api.saveArtifact(job.id,index);
+    }
+    if (identity === props.api.assetIdentity?.()) props.notifySuccess?.("已保存到资料与成果；到期时间不会延长。");
+  } catch { if (identity === props.api.assetIdentity?.()) props.notifyError?.("保存未完成，可重试保存；不会再次生成图片。"); }
+  finally { savingJobId.value = ""; }
+}
 const activeFilter = shallowRef<"all" | "active" | "completed" | "failed">("all");
 
 const previewImage = shallowRef("");
+const previewOriginal = shallowRef("");
+const downloadsInProgress = shallowRef(0);
 
 const resultStreamRef = shallowRef<HTMLElement | null>(null);
 
@@ -69,7 +86,10 @@ const visibleJobs = computed(() => {
 const previewVisible = computed({
   get: () => Boolean(previewImage.value),
   set: (value: boolean) => {
-    if (!value) previewImage.value = "";
+    if (!value) {
+      previewImage.value = "";
+      previewOriginal.value = "";
+    }
   }
 });
 
@@ -84,21 +104,36 @@ async function scrollToBottom() {
   await nextTick();
   const el = resultStreamRef.value;
   if (!el) return;
-  el.scrollTop = el.scrollHeight;
+  const showLatest = (target: HTMLElement) => {
+    if (getComputedStyle(target).overflowY === "visible") {
+      target.querySelector(".task-card:last-child")?.scrollIntoView({ block: "start" });
+    } else {
+      target.scrollTop = target.scrollHeight;
+    }
+  };
+  showLatest(el);
   // 缩略图异步加载后高度会变，稍后再兜一次，确保停在最新任务
   window.clearTimeout(scrollTimer);
   scrollTimer = window.setTimeout(() => {
     const target = resultStreamRef.value;
-    if (target) target.scrollTop = target.scrollHeight;
+    if (target) showLatest(target);
   }, 150);
 }
 
 function openPreview(src: string) {
   previewImage.value = src;
+  previewOriginal.value = "";
 }
 
-function downloadImage(src: string) {
-  window.open(src, "_blank", "noopener,noreferrer");
+function openResultPreview(image: PortalImagePreviewAsset) {
+  previewImage.value = image.preview;
+  previewOriginal.value = image.original;
+}
+
+async function downloadImage(src: string) {
+  downloadsInProgress.value++;
+  try { await privateImages.download(src); } catch { props.notifyError?.("图片下载失败，请刷新重试。"); }
+  finally { downloadsInProgress.value--; }
 }
 
 function downloadAll(images: PortalImagePreviewAsset[]) {
@@ -107,13 +142,20 @@ function downloadAll(images: PortalImagePreviewAsset[]) {
   }
 }
 
-const visibleJobCards = computed(() => visibleJobs.value.map((job) => buildImageJobCard(job, {
+const rawJobCards = computed(() => visibleJobs.value.map((job) => buildImageJobCard(job, {
   assetBaseUrl: props.assetBaseUrl,
   cancellingJobId: cancellingJobId.value,
   deletingJobId: deletingJobId.value,
   awaitingDetails: pendingDetails.value.has(job.id),
   promptExpanded: Boolean(expandedPromptState.value[job.id])
 })));
+const privateImages = usePrivateImageAssets(() => rawJobCards.value.flatMap((card) => card.images.map((image) => image.preview)), props.api);
+const visibleJobCards = computed(() => rawJobCards.value.map((card) => {
+  const images = card.images.map((image) => ({ ...image, preview: privateImages.preview(image.preview) })).filter((image) => image.preview);
+  return { ...card, images, canDownload: card.canDownload && images.length > 0, awaitingDetails: card.awaitingDetails || (card.images.length > 0 && !images.length && !privateImages.error.value),
+    visualHint: card.images.length && !images.length ? privateImages.error.value : card.visualHint };
+}));
+watch(privateImages.urls, (urls) => { if (props.api.readAsset && previewOriginal.value && !Object.values(urls).includes(previewImage.value)) previewVisible.value = false; });
 
 watch(
   visibleJobCards,
@@ -149,17 +191,14 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
       </div>
     </header>
 
+    <p class="image-retention-notice">图片按后台期限自动清理，请及时下载；保存到成果或项目不会延长保留时间。</p>
+
     <div v-if="errors.length" class="studio-errors" role="alert" aria-label="图片工作区更新失败">
       <p v-for="error in errors" :key="error">{{ error }}</p>
       <el-button size="small" :loading="loading" @click="refreshAll">重新加载</el-button>
     </div>
 
-    <div ref="resultStreamRef" class="result-stream">
-      <div class="queue-notice">
-        <span class="queue-notice__icon">⏳</span>
-        <span>生成的图片仅临时保留，过期后图片和任务记录都会被自动删除，请及时下载需要的原图。</span>
-      </div>
-
+    <div ref="resultStreamRef" class="result-stream" role="region" aria-label="生成结果" tabindex="0">
       <div v-if="visibleJobCards.length" class="result-list">
         <PortalImageTaskCard
           v-for="card in visibleJobCards"
@@ -168,8 +207,11 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
           :formatUSD="formatUSD"
           :cancelling="cancellingJobId === card.job.id"
           :deleting="deletingJobId === card.job.id"
+          :can-save="!!api.saveArtifact"
           :customer-account="customerAccount"
-          @preview="openPreview"
+          :saving="savingJobId === card.job.id"
+          @save="saveResults"
+          @preview="openResultPreview"
           @download="downloadImage"
           @download-all="downloadAll"
           @copy="copyPrompt"
@@ -192,6 +234,7 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
       <RouterLink v-if="submitFailure.recharge" :to="customerRechargePath">去充值</RouterLink>
     </div>
     <PortalImageComposer
+      :initial-prompt="initialPrompt"
       :models="models"
       :submitting="submitting"
       :submit-icon="submitIcon"
@@ -200,18 +243,22 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
       @preview="openPreview"
     />
 
-    <el-dialog v-model="previewVisible" width="min(920px, 92vw)" append-to-body>
-      <img v-if="previewImage" class="preview-image" :src="previewImage" alt="" />
+    <el-dialog v-model="previewVisible" title="图片预览" width="min(920px, calc(100vw - 24px))" align-center append-to-body>
+      <img v-if="previewImage" class="preview-image" :src="previewImage" alt="图片预览" />
+      <template #footer>
+        <el-button @click="previewVisible = false">关闭</el-button>
+        <el-button v-if="previewOriginal" type="primary" :loading="downloadsInProgress > 0" @click="downloadImage(previewOriginal)">下载原图</el-button>
+      </template>
     </el-dialog>
 
   </div>
 </template>
 
 <style scoped>
+.image-retention-notice { margin: 0; padding: 12px 24px; color: var(--ds-muted); font-size: 12px; line-height: 1.6; }
 .image-page {
   --studio-content-width: 960px;
-  height: calc(100dvh - 56px - 76px);
-  min-height: 420px;
+  min-height: calc(100dvh - 56px - 76px);
   display: flex;
   flex-direction: column;
   color: var(--ds-ink);
@@ -270,36 +317,15 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
   color: var(--ds-muted);
 }
 .result-stream {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  /* Keep results usable on short laptop windows; the page can scroll instead
+     of squeezing this region underneath the composer. */
+  min-height: 320px;
+  max-height: max(320px, calc(100dvh - 360px));
   overflow-y: auto;
+  scroll-padding: 16px;
   padding: 20px 20px 12px;
   scroll-behavior: smooth;
-}
-
-.queue-notice {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  width: min(100%, var(--studio-content-width));
-  margin: 0 auto 16px;
-  padding: 8px 14px;
-  border-radius: var(--ds-radius-pill);
-  border: 1px solid color-mix(in srgb, var(--ds-warning) 24%, var(--ds-line));
-  background: color-mix(in srgb, var(--ds-warning) 10%, var(--ds-panel));
-  color: color-mix(in srgb, var(--ds-warning) 42%, var(--ds-ink));
-  font-size: 12px;
-  line-height: 1.5;
-  box-shadow: var(--ds-shadow-sm);
-}
-
-.queue-notice__icon {
-  flex-shrink: 0;
-  font-size: 13px;
 }
 
 .result-list {
@@ -367,7 +393,7 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
 .preview-image {
   display: block;
   max-width: 100%;
-  max-height: 78vh;
+  max-height: calc(100dvh - 180px);
   margin: 0 auto;
   border-radius: var(--ds-radius-panel);
 }
@@ -376,6 +402,14 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
   .image-page {
     height: auto;
     min-height: 0;
+  }
+}
+
+@media (max-height: 800px), (max-width: 960px) {
+  .result-stream {
+    min-height: 260px;
+    max-height: none;
+    overflow: visible;
   }
 }
 
@@ -388,8 +422,12 @@ onUnmounted(() => window.clearTimeout(scrollTimer));
 
   .studio-bar__actions {
     min-width: 0;
+    flex-wrap: wrap;
     justify-content: space-between;
   }
+
+  .image-retention-notice { padding: 10px 12px; }
+  .result-stream { padding: 12px; }
 
   .studio-bar__actions :deep(.el-segmented) {
     min-width: 0;

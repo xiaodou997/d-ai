@@ -34,6 +34,25 @@ func TestProtectorRedactsBearerText(t *testing.T) {
 	}
 }
 
+func TestProtectorPreservesEncryptedCompactionWhileProtectingText(t *testing.T) {
+	p := NewProtector()
+	const ciphertext = "opaque.13800138000.__DAI_PII_EMAIL_1__"
+	input := []byte(`{"input":[{"type":"message","content":"alice@example.com"},{"type":"compaction","encrypted_content":"` + ciphertext + `","marker":9007199254740993}]}`)
+	protected, mapping, err := p.RedactJSON(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := p.RestoreJSON(protected, mapping)
+	for _, payload := range [][]byte{protected, restored} {
+		if !bytes.Contains(payload, []byte(ciphertext)) || !bytes.Contains(payload, []byte("9007199254740993")) {
+			t.Fatalf("compaction payload changed: %s", payload)
+		}
+	}
+	if bytes.Contains(protected, []byte("alice@example.com")) || !bytes.Contains(restored, []byte("alice@example.com")) {
+		t.Fatalf("message did not round trip: %s => %s", protected, restored)
+	}
+}
+
 func TestProtectorRoundTripNonJSONText(t *testing.T) {
 	p := NewProtector()
 	protected, mapping, err := p.RedactJSON([]byte("contact alice@example.com"))

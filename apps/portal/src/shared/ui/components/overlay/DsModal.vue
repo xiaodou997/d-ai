@@ -99,7 +99,11 @@ const emit = defineEmits<{
 
 .ds-modal__panel {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   width: min(440px, 100%);
+  max-height: calc(100dvh - 48px);
   border: 1px solid var(--ds-line);
   border-radius: var(--ds-radius-panel);
   background: var(--ds-panel);
@@ -113,6 +117,8 @@ const emit = defineEmits<{
 }
 
 .ds-modal__title {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
   margin: 0 0 10px;
   font-size: 16px;
   font-weight: 600;
@@ -124,6 +130,9 @@ const emit = defineEmits<{
 }
 
 .ds-modal__body {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
   color: var(--ds-ink-soft);
   font-size: 14px;
   line-height: 1.6;
@@ -134,7 +143,15 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
   margin-top: 20px;
+}
+
+@media (max-width: 480px), (max-height: 480px) {
+  .ds-modal { padding: 12px; }
+  .ds-modal__panel { max-height: calc(100dvh - 24px); padding: 16px; }
+  .ds-modal__foot { margin-top: 12px; }
 }
 
 .ds-modal-enter-active,

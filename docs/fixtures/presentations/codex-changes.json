@@ -1,0 +1,19 @@
+{
+  "format": "dai.presentation.changes",
+  "version": 1,
+  "source": "2026-10-19 当前 Codex 对话生成，先应用 codex-outline.json",
+  "changes": [
+    {
+      "slideId": "sample-page-1",
+      "elementId": "sample-page-1-title",
+      "before": "让想法，更快成为演示文稿",
+      "text": "从一个想法，到一份好演示"
+    },
+    {
+      "slideId": "sample-page-5",
+      "elementId": "sample-page-5-title",
+      "before": "把好设计，留给下一次",
+      "text": "好风格，越用越丰富"
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import (
 	"xiaodou/dai/internal/ai/routing"
 	aitransport "xiaodou/dai/internal/ai/transport"
 	"xiaodou/dai/internal/ai/workspace"
+	workspaceports "xiaodou/dai/internal/ai/workspace/ports"
 )
 
 // AISubscriptionHTTPDeps contains the collaborators owned by the independently
@@ -75,6 +76,7 @@ type AIOverviewHTTPDeps struct {
 // AIUsageHTTPDeps contains the collaborators owned by the independently
 // registered management usage HTTP module.
 type AIUsageHTTPDeps struct {
+	Diagnostics                workspaceports.DiagnosticLibrary
 	Records                    domain.RequestRecordRepository
 	UsageQueries               aitransport.UsageQueryReader
 	BanChecker                 aitransport.HumaBanChecker
@@ -203,14 +205,22 @@ type AITenantSelfReadHTTPDeps struct {
 // AIWorkspaceHTTPDeps contains the collaborators owned by the independently
 // registered tenant and end-user workspace module.
 type AIWorkspaceHTTPDeps struct {
-	WorkspaceOverview workspace.OverviewReader
-	WorkspaceModels   workspace.ChatModelReader
-	WorkspaceSessions workspace.ChatSessionReader
-	WorkspaceManager  workspace.ChatSessionManager
-	WorkspaceImages   workspace.ImageJobReader
-	DashboardQueries  aitransport.DashboardQueryReader
-	UsageQueries      aitransport.UsageQueryReader
-	BanChecker        aitransport.HumaBanChecker
+	Diagnostics         workspaceports.DiagnosticLibrary
+	ProjectLibrary      workspaceports.ProjectLibrary
+	PresentationLibrary workspaceports.PresentationLibrary
+	ImageRetention      workspaceports.ImageRetention
+	AssetLibrary        workspaceports.AssetLibrary
+	AssistantQueries    workspaceports.AssistantQueries
+	AssistantCommands   workspaceports.AssistantCommands
+	AssistantSharing    workspaceports.AssistantSharing
+	WorkspaceOverview   workspace.OverviewReader
+	WorkspaceModels     workspace.ChatModelReader
+	WorkspaceSessions   workspace.ChatSessionReader
+	WorkspaceManager    workspace.ChatSessionManager
+	WorkspaceImages     workspace.ImageJobReader
+	DashboardQueries    aitransport.DashboardQueryReader
+	UsageQueries        aitransport.UsageQueryReader
+	BanChecker          aitransport.HumaBanChecker
 }
 
 // AIUserSelfControlHTTPDeps contains the collaborators owned by the
@@ -656,15 +666,24 @@ func buildTenantSelfReadHTTPDeps(platform aiPlatformDeps, d AITenantSelfReadHTTP
 func buildWorkspaceHTTPDeps(platform aiPlatformDeps, d AIWorkspaceHTTPDeps) aitransport.WorkspaceHTTPDeps {
 	auth := buildAIHTTPAuthDeps(platform, d.BanChecker)
 	return aitransport.WorkspaceHTTPDeps{
-		TenantAuth:        auth,
-		UserAuth:          auth,
-		WorkspaceOverview: d.WorkspaceOverview,
-		WorkspaceModels:   d.WorkspaceModels,
-		WorkspaceSessions: d.WorkspaceSessions,
-		WorkspaceManager:  d.WorkspaceManager,
-		WorkspaceImages:   d.WorkspaceImages,
-		DashboardQueries:  d.DashboardQueries,
-		UsageQueries:      d.UsageQueries,
+		Diagnostics:         d.Diagnostics,
+		ImageRetention:      d.ImageRetention,
+		AssetLibrary:        d.AssetLibrary,
+		ProjectLibrary:      d.ProjectLibrary,
+		PresentationLibrary: d.PresentationLibrary,
+		AdminAuth:           auth,
+		AssistantQueries:    d.AssistantQueries,
+		AssistantCommands:   d.AssistantCommands,
+		AssistantSharing:    d.AssistantSharing,
+		TenantAuth:          auth,
+		UserAuth:            auth,
+		WorkspaceOverview:   d.WorkspaceOverview,
+		WorkspaceModels:     d.WorkspaceModels,
+		WorkspaceSessions:   d.WorkspaceSessions,
+		WorkspaceManager:    d.WorkspaceManager,
+		WorkspaceImages:     d.WorkspaceImages,
+		DashboardQueries:    d.DashboardQueries,
+		UsageQueries:        d.UsageQueries,
 	}
 }
 
@@ -765,6 +784,7 @@ func buildOverviewHTTPDeps(platform aiPlatformDeps, d AIOverviewHTTPDeps, identi
 
 func buildUsageHTTPDeps(platform aiPlatformDeps, d AIUsageHTTPDeps, identity aiIdentityProvider) aitransport.UsageHTTPDeps {
 	deps := aitransport.UsageHTTPDeps{
+		Diagnostics:                d.Diagnostics,
 		Records:                    d.Records,
 		Auth:                       buildAIHTTPAuthDeps(platform, d.BanChecker),
 		UsageQueries:               d.UsageQueries,

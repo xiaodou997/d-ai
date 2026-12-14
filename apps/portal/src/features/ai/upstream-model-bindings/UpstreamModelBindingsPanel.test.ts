@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import UpstreamModelBindingsPanel from './UpstreamModelBindingsPanel.vue'
 
 const api = vi.hoisted(() => ({
+  fetchAccountUpstreamModels: vi.fn(),
+  importAccountUpstreamModels: vi.fn(),
   listAccountModelBindings: vi.fn(),
   listPoolModelBindings: vi.fn()
 }))
@@ -74,7 +76,7 @@ const global = {
     ElAlert: true,
     ElButton: ElButtonStub,
     ElCheckbox: true,
-    ElDialog: true,
+    ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' },
     ElEmpty: true,
     ElForm: true,
     ElFormItem: true,
@@ -92,7 +94,7 @@ const global = {
   }
 }
 
-describe('UpstreamModelBindingsPanel feature batch deletion', () => {
+describe('UpstreamModelBindingsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     messages.confirm.mockResolvedValue('confirm')
@@ -140,5 +142,37 @@ describe('UpstreamModelBindingsPanel feature batch deletion', () => {
 
     expect(batchApi.deletePoolBindings).toHaveBeenCalledWith('pool-1', bindings.map((item) => item.id))
     expect(wrapper.find('[data-test="batch-delete-bindings"]').exists()).toBe(false)
+  })
+
+  it('shows discovery failure and lets the user retry and import', async () => {
+    api.fetchAccountUpstreamModels
+      .mockRejectedValueOnce(new Error('HTTP 502'))
+      .mockResolvedValueOnce({ items: [{ id: 'gpt-5-mini', exists: false }] })
+    api.importAccountUpstreamModels.mockResolvedValueOnce({ created: ['gpt-5-mini'], skipped: [] })
+    const wrapper = mount(UpstreamModelBindingsPanel, {
+      props: { targetKind: 'account', targetId: 'account-1' },
+      global
+    })
+    const button = (label: string) => wrapper.findAll('button').find((element) => element.text() === label)
+    await flushPromises()
+
+    await button('导入模型')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('el-alert-stub[type="error"]').attributes('description')).toBe('HTTP 502')
+    expect(wrapper.find('el-empty-stub').exists()).toBe(false)
+    expect(button('导入所选')).toBeUndefined()
+
+    await button('重试')!.trigger('click')
+    await flushPromises()
+    expect(api.fetchAccountUpstreamModels).toHaveBeenCalledTimes(2)
+    expect(api.fetchAccountUpstreamModels).toHaveBeenLastCalledWith('account-1')
+    expect(wrapper.find('el-alert-stub[type="error"]').exists()).toBe(false)
+    expect(button('导入所选')!.element.disabled).toBe(true)
+
+    await wrapper.get('.import-row').trigger('click')
+    await button('导入所选')!.trigger('click')
+    await flushPromises()
+    expect(api.importAccountUpstreamModels).toHaveBeenCalledWith('account-1', { models: ['gpt-5-mini'] })
+    expect(button('导入所选')).toBeUndefined()
   })
 })

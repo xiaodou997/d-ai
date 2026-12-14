@@ -65,11 +65,14 @@ function onKeydown(event: KeyboardEvent, index: number) {
 .ds-tabs {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ds-tabs__list {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   max-width: 100%;
   gap: 2px;
   padding: 3px;

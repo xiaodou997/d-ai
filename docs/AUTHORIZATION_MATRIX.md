@@ -3,9 +3,9 @@
 
 Source: `contracts/openapi.yaml`
 
-Contract SHA-256: `077dacbe2b81652371588b403b3ae10e89d99ce437d8085d1e42deb03efef0ab`
+Contract SHA-256: `34d9b45dc388af634b28f1158da5d76e84398bb5343b223aebd4b0dfafee9093`
 
-Coverage: **340/340 operations (100%)**
+Coverage: **440/440 operations (100%)**
 
 The matrix is a review artifact and a generation gate. Middleware and application services remain the enforcement points; `ownership` describes the second authorization check required after capability admission.
 
@@ -15,13 +15,13 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | --- | ---: | --- | --- |
 | `api_key_or_session` | 4 | `api_key_or_session` | `resource` |
 | `authenticated` | 19 | `authenticated` | `actor.user` |
-| `customer_self` | 27 | `customer_self` | `actor.user` |
-| `platform_admin` | 167 | `platform_admin` | `actor.user` |
+| `customer_self` | 78 | `customer_self` | `actor.user` |
+| `platform_admin` | 186 | `platform_admin` | `actor.user` |
 | `platform_or_tenant` | 8 | `platform_or_tenant` | `actor.tenant/resource` |
 | `public` | 9 | `public` | `none` |
 | `super_admin` | 2 | `super_admin` | `global` |
 | `tenant_or_customer` | 4 | `tenant_or_customer` | `actor.tenant + actor.user` |
-| `tenant_self` | 100 | `tenant_self` | `actor.tenant` |
+| `tenant_self` | 130 | `tenant_self` | `actor.tenant` |
 
 ## Operation matrix
 
@@ -86,6 +86,25 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `PUT` | `/api/v1/admin/wechat-config` | `admin-update-wechat-config` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/admin/withdrawals` | `admin-list-withdrawals` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/admin/withdrawals` | `admin-create-withdrawal` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/assistants` | `ai-admin-assistants-list` | `platform_admin` | `global/resource` |
+| `POST` | `/api/v1/admin/workspace/assistants` | `ai-admin-assistants-create` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/assistants/{assistantID}` | `ai-admin-assistants-get` | `platform_admin` | `global/resource` |
+| `POST` | `/api/v1/admin/workspace/assistants/{assistantID}/copies` | `ai-admin-assistants-copy` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/assistants/{assistantID}/distribution` | `ai-admin-assistant-sharing-distribution` | `platform_admin` | `global/resource` |
+| `PUT` | `/api/v1/admin/workspace/assistants/{assistantID}/distribution` | `ai-admin-assistant-sharing-set-distribution` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/assistants/{assistantID}/draft` | `ai-admin-assistants-draft` | `platform_admin` | `global/resource` |
+| `PATCH` | `/api/v1/admin/workspace/assistants/{assistantID}/draft` | `ai-admin-assistants-update-draft` | `platform_admin` | `global/resource` |
+| `POST` | `/api/v1/admin/workspace/assistants/{assistantID}/preview` | `ai-admin-assistants-preview` | `platform_admin` | `global/resource` |
+| `POST` | `/api/v1/admin/workspace/assistants/{assistantID}/publish` | `ai-admin-assistants-publish` | `platform_admin` | `global/resource` |
+| `PUT` | `/api/v1/admin/workspace/assistants/{assistantID}/state` | `ai-admin-assistants-state` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/assistants/{assistantID}/versions` | `ai-admin-assistants-versions` | `platform_admin` | `global/resource` |
+| `POST` | `/api/v1/admin/workspace/assistants/{assistantID}/versions/{versionID}/revoke` | `ai-admin-assistant-sharing-revoke-version` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/content-access-events` | `ai-admin-workspace-diagnostics-events` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/diagnostic-grants` | `ai-admin-workspace-diagnostics-list` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/diagnostic-grants/{grantID}/content` | `ai-admin-workspace-diagnostics-content` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/diagnostic-grants/{grantID}/files/{fileID}/content` | `ai-admin-workspace-diagnostics-file` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/workspace/image-retention` | `ai-admin-image-retention-get` | `platform_admin` | `global/resource` |
+| `PUT` | `/api/v1/admin/workspace/image-retention` | `ai-admin-image-retention-update` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/ai/usage/refund` | `admin-refund-usage` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/analytics/consumption-trend` | `admin-consumption-trend` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/analytics/daily-trend` | `ai-list-daily-trend` | `platform_admin` | `global/resource` |
@@ -266,12 +285,42 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `PUT` | `/api/v1/tenants/me/users/{userID}/groups/{groupID}` | `ai-upsert-user-group` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/users/{userID}/limit-policies` | `ai-list-tenant-self-user-limit-policies` | `tenant_self` | `actor.tenant` |
 | `PUT` | `/api/v1/tenants/me/users/{userID}/limit-policies` | `ai-upsert-tenant-self-user-limit-policy` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/artifacts` | `ai-tenant-workspace-assets-artifacts` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/artifacts` | `ai-tenant-workspace-assets-save` | `tenant_self` | `actor.tenant` |
+| `DELETE` | `/api/v1/tenants/me/workspace/artifacts/{artifactID}` | `ai-tenant-workspace-assets-delete-artifact` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/artifacts/{artifactID}` | `ai-tenant-workspace-assets-artifact` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistant-catalog` | `ai-tenant-assistant-sharing-catalog` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistant-submissions` | `ai-tenant-assistant-sharing-submissions` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistant-submissions/{submissionID}` | `ai-tenant-assistant-sharing-submission` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/assistant-submissions/{submissionID}/approve` | `ai-tenant-assistant-sharing-approve` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/assistant-submissions/{submissionID}/reject` | `ai-tenant-assistant-sharing-reject` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistants` | `ai-tenant-assistants-list` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/assistants` | `ai-tenant-assistants-create` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistants/{assistantID}` | `ai-tenant-assistants-get` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/copies` | `ai-tenant-assistants-copy` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/draft` | `ai-tenant-assistants-draft` | `tenant_self` | `actor.tenant` |
+| `PATCH` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/draft` | `ai-tenant-assistants-update-draft` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/preview` | `ai-tenant-assistants-preview` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/publish` | `ai-tenant-assistants-publish` | `tenant_self` | `actor.tenant` |
+| `PUT` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/state` | `ai-tenant-assistants-state` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/assistants/{assistantID}/versions` | `ai-tenant-assistants-versions` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/workspace/chat/models` | `ai-api-v1-tenants-me-workspace-chat-models` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/workspace/chat/sessions` | `ai-api-v1-tenants-me-workspace-chat-sessions` | `tenant_self` | `actor.tenant` |
 | `POST` | `/api/v1/tenants/me/workspace/chat/sessions` | `ai-api-v1-tenants-me-workspace-chat-sessions:create` | `tenant_self` | `actor.tenant` |
 | `DELETE` | `/api/v1/tenants/me/workspace/chat/sessions/{sessionID}` | `ai-api-v1-tenants-me-workspace-chat-sessions-sessionid:delete` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/workspace/chat/sessions/{sessionID}` | `ai-api-v1-tenants-me-workspace-chat-sessions-sessionid` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/content-access-events` | `ai-tenant-workspace-diagnostics-events` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/diagnostic-grants` | `ai-tenant-workspace-diagnostics-list` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/diagnostic-grants` | `ai-tenant-workspace-diagnostics-create` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/diagnostic-grants/{grantID}/revoke` | `ai-tenant-workspace-diagnostics-revoke` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/files` | `ai-tenant-workspace-assets-files` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/workspace/files` | `ai-tenant-workspace-assets-upload` | `tenant_self` | `actor.tenant` |
+| `DELETE` | `/api/v1/tenants/me/workspace/files/{fileID}` | `ai-tenant-workspace-assets-delete-file` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/files/{fileID}` | `ai-tenant-workspace-assets-file` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/files/{fileID}/content` | `ai-tenant-workspace-assets-content` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/workspace/image/jobs` | `ai-api-v1-tenants-me-workspace-image-jobs` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/workspace/official-assistants` | `ai-tenant-assistant-sharing-official-list` | `tenant_self` | `actor.tenant` |
+| `PUT` | `/api/v1/tenants/me/workspace/official-assistants/{assistantID}/settings` | `ai-tenant-assistant-sharing-official-settings` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/workspace/overview` | `ai-get-tenant-self-workspace-overview` | `tenant_self` | `actor.tenant` |
 | `DELETE` | `/api/v1/tenants/{id}` | `admin-delete-tenant` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/tenants/{id}` | `admin-get-tenant` | `platform_admin` | `global/resource` |
@@ -342,13 +391,64 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `GET` | `/api/v1/users/me/subscription-plans` | `ai-list-user-self-subscription-plans` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/subscriptions` | `ai-list-user-self-subscriptions` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/subscriptions/current` | `ai-get-user-self-current-subscription` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/artifact-grants` | `ai-user-workspace-projects-grants` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/artifact-grants` | `ai-user-workspace-projects-share` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/artifact-grants/preview` | `ai-user-workspace-projects-share-preview` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/artifact-grants/{grantID}/revoke` | `ai-user-workspace-projects-revoke` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/artifacts` | `ai-user-workspace-assets-artifacts` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/artifacts` | `ai-user-workspace-assets-save` | `customer_self` | `actor.user` |
+| `DELETE` | `/api/v1/users/me/workspace/artifacts/{artifactID}` | `ai-user-workspace-assets-delete-artifact` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/artifacts/{artifactID}` | `ai-user-workspace-assets-artifact` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistant-catalog` | `ai-user-assistant-sharing-catalog` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistant-submissions` | `ai-user-assistant-sharing-submissions` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistant-submissions/{submissionID}` | `ai-user-assistant-sharing-submission` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/assistant-submissions/{submissionID}/withdraw` | `ai-user-assistant-sharing-withdraw` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistants` | `ai-user-assistants-list` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/assistants` | `ai-user-assistants-create` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistants/{assistantID}` | `ai-user-assistants-get` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/assistants/{assistantID}/copies` | `ai-user-assistants-copy` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistants/{assistantID}/draft` | `ai-user-assistants-draft` | `customer_self` | `actor.user` |
+| `PATCH` | `/api/v1/users/me/workspace/assistants/{assistantID}/draft` | `ai-user-assistants-update-draft` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/assistants/{assistantID}/preview` | `ai-user-assistants-preview` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/assistants/{assistantID}/save` | `ai-user-assistants-publish` | `customer_self` | `actor.user` |
+| `PUT` | `/api/v1/users/me/workspace/assistants/{assistantID}/state` | `ai-user-assistants-state` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/assistants/{assistantID}/submissions` | `ai-user-assistant-sharing-submit` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/assistants/{assistantID}/versions` | `ai-user-assistants-versions` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/workspace/chat/models` | `ai-api-v1-users-me-workspace-chat-models` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/workspace/chat/sessions` | `ai-api-v1-users-me-workspace-chat-sessions` | `customer_self` | `actor.user` |
 | `POST` | `/api/v1/users/me/workspace/chat/sessions` | `ai-api-v1-users-me-workspace-chat-sessions:create` | `customer_self` | `actor.user` |
 | `DELETE` | `/api/v1/users/me/workspace/chat/sessions/{sessionID}` | `ai-api-v1-users-me-workspace-chat-sessions-sessionid:delete` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/workspace/chat/sessions/{sessionID}` | `ai-api-v1-users-me-workspace-chat-sessions-sessionid` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/content-access-events` | `ai-user-workspace-diagnostics-events` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/diagnostic-grants` | `ai-user-workspace-diagnostics-list` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/diagnostic-grants` | `ai-user-workspace-diagnostics-create` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/diagnostic-grants/{grantID}/revoke` | `ai-user-workspace-diagnostics-revoke` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/files` | `ai-user-workspace-assets-files` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/files` | `ai-user-workspace-assets-upload` | `customer_self` | `actor.user` |
+| `DELETE` | `/api/v1/users/me/workspace/files/{fileID}` | `ai-user-workspace-assets-delete-file` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/files/{fileID}` | `ai-user-workspace-assets-file` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/files/{fileID}/content` | `ai-user-workspace-assets-content` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/workspace/image/jobs` | `ai-api-v1-users-me-workspace-image-jobs` | `customer_self` | `actor.user` |
 | `GET` | `/api/v1/users/me/workspace/overview` | `ai-get-user-self-workspace-overview` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/presentations` | `ai-user-workspace-presentations-list` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/presentations` | `ai-user-workspace-presentations-create` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/presentations/{presentationID}` | `ai-user-workspace-presentations-get` | `customer_self` | `actor.user` |
+| `PUT` | `/api/v1/users/me/workspace/presentations/{presentationID}` | `ai-user-workspace-presentations-save` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/presentations/{presentationID}/versions` | `ai-user-workspace-presentations-versions` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/projects` | `ai-user-workspace-projects-list` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/projects` | `ai-user-workspace-projects-create` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/projects/{projectID}` | `ai-user-workspace-projects-get` | `customer_self` | `actor.user` |
+| `PATCH` | `/api/v1/users/me/workspace/projects/{projectID}` | `ai-user-workspace-projects-rename` | `customer_self` | `actor.user` |
+| `DELETE` | `/api/v1/users/me/workspace/projects/{projectID}/items` | `ai-user-workspace-projects-unlink` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/projects/{projectID}/items` | `ai-user-workspace-projects-items` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/projects/{projectID}/items` | `ai-user-workspace-projects-link` | `customer_self` | `actor.user` |
+| `PUT` | `/api/v1/users/me/workspace/projects/{projectID}/state` | `ai-user-workspace-projects-state` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/requests/{requestID}/project` | `ai-user-workspace-projects-request-origin` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/shared-artifacts` | `ai-user-workspace-projects-shared-list` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/shared-artifacts/{grantID}` | `ai-user-workspace-projects-shared-get` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/shared-artifacts/{grantID}/files/{fileID}/content` | `ai-user-workspace-projects-shared-content` | `customer_self` | `actor.user` |
+| `GET` | `/api/v1/users/me/workspace/trash` | `ai-user-workspace-projects-trash` | `customer_self` | `actor.user` |
+| `POST` | `/api/v1/users/me/workspace/trash/{kind}/{id}/restore` | `ai-user-workspace-projects-restore` | `customer_self` | `actor.user` |
 | `DELETE` | `/api/v1/users/{id}` | `admin-delete-end-user` | `platform_or_tenant` | `actor.tenant/resource` |
 | `PATCH` | `/api/v1/users/{id}` | `admin-update-end-user` | `platform_or_tenant` | `actor.tenant/resource` |
 | `POST` | `/api/v1/users/{id}/reset-password` | `admin-reset-end-user-password` | `platform_or_tenant` | `actor.tenant/resource` |

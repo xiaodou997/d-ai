@@ -1,5 +1,5 @@
 export type PortalTaskStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
-export type PortalTaskType = "images.generation" | "images.edit" | "chat.completions";
+export type PortalTaskType = "images.generation" | "images.edit" | "chat.completions" | "presentations.design";
 export type PortalTaskSource = "portal" | "api_key";
 export type PortalTaskOwnerScope = "tenant" | "user";
 
@@ -15,6 +15,7 @@ export interface PortalTaskPermissions {
 }
 
 export interface PortalTaskRecord {
+  assistant?: {session_id:string;assistant_id:string;assistant_version_id:string};
   id: string;
   type: PortalTaskType;
   source: PortalTaskSource;

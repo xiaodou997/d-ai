@@ -112,6 +112,30 @@ func main() {
 func dependencyRules() []dependencyRule {
 	return []dependencyRule{
 		{
+			Name:   "workspace-content-layer-direction",
+			Reason: "workspace content policy must not inherit legacy account administration or outer adapters",
+			Match: func(from, to string) bool {
+				base := modulePrefix + "ai/workspace/"
+				layer := strings.SplitN(strings.TrimPrefix(from, base), "/", 2)[0]
+				if !strings.HasPrefix(from, base) || (layer != "domain" && layer != "ports" && layer != "application") || !strings.HasPrefix(to, modulePrefix) {
+					return false
+				}
+				if to == modulePrefix+"ai/core/identity" {
+					return false
+				}
+				if layer != "domain" && (to == base+"domain" || strings.HasPrefix(to, base+"domain/")) {
+					return false
+				}
+				if layer == "application" && (to == base+"ports" || strings.HasPrefix(to, base+"ports/") || to == modulePrefix+"ai/domain") {
+					return false
+				}
+				if to == base+layer || strings.HasPrefix(to, base+layer+"/") {
+					return false
+				}
+				return true
+			},
+		},
+		{
 			Name:   "transport-must-not-own-persistence",
 			Reason: "HTTP transport must call application ports instead of repositories, sqlc, or ledger internals",
 			Match: func(from, to string) bool {

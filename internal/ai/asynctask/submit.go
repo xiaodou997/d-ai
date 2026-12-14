@@ -97,6 +97,7 @@ func (e *Engine) Submit(ctx context.Context, req SubmitRequest) (SubmitResult, e
 	}
 
 	rec := insertRecord{
+		OwnerOnly:            reg.opts.OwnerOnly,
 		Type:                 req.Type,
 		SubjectRef:           ref,
 		ModelCode:            prepared.ModelCode,

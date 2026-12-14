@@ -126,9 +126,9 @@ function multiplierLabel(value?: number | null) {
   return formatted === '-' ? '—' : `${formatted}×`
 }
 const scrollKeyPrefix = 'dai:upstream-accounts:scroll:'
-function openDetail(account: AccountDTO) {
+function openDetail(account: AccountDTO, tab?: 'models') {
   sessionStorage.setItem(`${scrollKeyPrefix}${route.fullPath}`, String(window.scrollY || document.documentElement.scrollTop || 0))
-  void router.push({ path: `/admin/ai/upstreams/accounts/${encodeURIComponent(account.id)}`, query: { from: route.fullPath } })
+  void router.push({ path: `/admin/ai/upstreams/accounts/${encodeURIComponent(account.id)}`, query: { from: route.fullPath, tab } })
 }
 
 const accountDialog = shallowRef(false)
@@ -250,7 +250,7 @@ onMounted(async () => {
       <template #pagination><DsPagination v-model:page="page" v-model:page-size="pageSize" :page-sizes="[20, 50, 100]" :total="filteredAccounts.length" /></template>
     </PortalPagePanel>
 
-    <UpstreamAccountEditorDialog v-model="accountDialog" :price-books="priceBooks" @saved="fetchAccounts" />
+    <UpstreamAccountEditorDialog v-model="accountDialog" :price-books="priceBooks" @saved="openDetail($event, 'models')" />
     <UpstreamAccountTestDialog v-model="testDialog" :account="testAccount" @tested="accountTested" />
     <el-dialog v-model="exportDialog" title="导出上游账号" width="560px">
       <el-alert title="导出文件会包含上游 API key 明文，请只在可信环境保存和传输。" type="warning" show-icon :closable="false" />

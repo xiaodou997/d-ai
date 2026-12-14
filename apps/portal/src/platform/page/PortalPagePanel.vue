@@ -105,6 +105,8 @@ const current = computed(() => props.breadcrumbs[props.breadcrumbs.length - 1]);
 
 .portal-page-panel__crumbs {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
@@ -129,12 +131,17 @@ const current = computed(() => props.breadcrumbs[props.breadcrumbs.length - 1]);
 
 /* 面包屑末级即页面标题:与父级同字号,只用主题色区分 */
 .portal-page-panel__current {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--ds-accent);
   font-weight: 500;
 }
 
 .portal-page-panel__desc {
+  min-width: 0;
+  max-width: 100%;
   font-size: 12.5px;
   color: var(--ds-faint);
   white-space: nowrap;

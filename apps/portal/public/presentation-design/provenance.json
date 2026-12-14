@@ -1,0 +1,40 @@
+{
+  "version": "1.2.0",
+  "date": "2026-10-20",
+  "tool": "built-in imagegen",
+  "use": "Original decorative artwork, not evidence photographs. Text and business diagrams remain native editable slide objects.",
+  "images": [
+    {
+      "id": "editorial",
+      "file": "assets/editorial.jpg",
+      "prompt": "Use case: stylized-concept. Asset type: original cover photograph for a warm editorial presentation design system. Primary request: a sculptural arrangement of large curved and folded ivory sheets of thick uncoated paper, one refined vermilion-orange sheet weaving upward through the ivory forms, on a pale warm parchment stage. A metaphor for shaping an idea into a beautiful publication. Tactile paper grain, exquisitely real physical materials, medium format studio photography, directional daylight from upper left, long soft shadow, calm premium art direction. Composition: portrait 4:5, sculptural subject fills the lower middle two-thirds, airy top margin, cropped bold close-up curves, no tiny loose objects. Color palette cream, ivory, burnt vermilion, warm charcoal shadows. No text, numbers, letters, logos, UI, cards, charts, borders or watermark. This is an art asset, not a whole slide."
+    },
+    {
+      "id": "blueprint",
+      "file": "assets/blueprint.jpg",
+      "prompt": "Use case: stylized-concept. Asset type: original artwork for a technical presentation cover. Primary request: an architectural assembly of three large translucent blue glass planes and one slender seafoam luminous curved ribbon threading through their aligned openings. A carefully composed abstract physical model suggesting information becoming structure. Sophisticated museum object photography, refractive glass edges, restrained cyan light, matte deep midnight navy environment, grounded shadows and realistic subtle reflections. Composition portrait 4:5, close-up sculpture centered, clear silhouette and quiet negative space, no busy lattice. No words, numbers, UI, panels with text, logos, circuitry icons or watermark. This is an artwork asset, not a whole slide."
+    },
+    {
+      "id": "business",
+      "file": "assets/business.jpg",
+      "prompt": "Use case: stylized-concept. Asset type: original cover artwork for a restrained business presentation. Primary request: a single continuous folded sheet of matte deep petrol-green material forming a broad architectural ascending wave above warm white sculptural planes. An elegant physical paper sculpture, precise edges with natural paper texture, realistic studio photography, soft warm daylight, gallery quality, understated and decisive. Composition portrait 4:5, one strong sweeping diagonal focal shape, enough light ivory negative space at top, full bleed, sophisticated shadows, no extraneous objects. Colors deep green teal and warm off-white with a very subtle muted brass detail. No text, numbers, logos, charts, badges or watermark. This is an artwork asset, not a whole slide."
+    },
+    {
+      "id": "editorial-workshop",
+      "prompt": "Create an original editorial photograph for a premium magazine about designing presentations. Landscape 3:2 composition. A close, tactile view of a creative director's hands arranging large unprinted ivory paper sheets and a vermilion paper rectangle on a charcoal-dark wooden studio table. Only forearms and hands, no faces. Bold diagonal arrangement, a single open blank sketchbook at lower right, thin graphite pencil, one tiny piece of cobalt tape. The paper takes up most of the scene; very few objects. Dramatic late afternoon side light, beautiful natural soft shadows, real paper fiber, subtle film grain, understated architectural photography, warm cream and near-black with restrained vermilion. Honest materiality. The hands and paper arrangement concentrated in the left two-thirds so it can crop vertically. No legible writing, no text, typography, numbers, brands, screens, interface, watermark. Not a finished slide or a presentation mockup; this is a standalone photograph used as a replaceable image behind native text.",
+      "file": "assets/editorial-workshop.jpg",
+      "note": "AI-created editorial illustration; not documentary evidence."
+    },
+    {
+      "id": "editorial-archive",
+      "prompt": "Create an original editorial still-life photograph for a premium design magazine about accumulating a visual style archive. Landscape 3:2. Overhead view of an art director's collected paper and print materials on a large warm ivory tabletop. An open oversize unprinted art book, three broad vermilion and cobalt paper swatches, one small monochrome architectural photo print of curved concrete, loose ivory paper proofs. Sparse sculptural organization with deliberate diagonals and large overlapping rectangular sheets, not a grid of tiny samples. Strong natural sunlight from the upper left makes crisp long architectural shadows. Texture of uncoated cotton paper, carefully refined gallery photography, high-end print editorial mood. Warm beige/cream, charcoal, vermilion red and a touch of cobalt. No legible letters, writing, text, numbers, logos, screens or watermark. This is a standalone image asset, not a whole presentation slide.",
+      "file": "assets/editorial-archive.jpg",
+      "note": "AI-created editorial illustration; not documentary evidence."
+    }
+  ],
+  "detail": {
+    "file": "assets/paper-study.jpg",
+    "source": "apps/presentation-editor/samples/assets/editorial-still-life.png",
+    "note": "Original imagegen artwork from the previous visual exploration. Displayed only in editorial illustration mode, with a visible illustration caption."
+  }
+}

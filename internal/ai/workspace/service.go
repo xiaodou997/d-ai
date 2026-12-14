@@ -8,6 +8,7 @@ import (
 	"xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/core/surface"
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/workspace/ports"
 )
 
 const (
@@ -20,6 +21,11 @@ type Service struct {
 	catalog       ChatCatalog
 	chatWriter    ChatWriter
 	runtimeWriter ChatRuntimeWriter
+	assistants    ports.AssistantRuntime
+}
+
+func WithAssistantRuntime(runtime ports.AssistantRuntime) Option {
+	return func(s *Service) { s.assistants = runtime }
 }
 
 type Option func(*Service)
@@ -102,6 +108,28 @@ func (s *Service) CreateChatSession(ctx context.Context, owner Owner, input Crea
 	}
 	if s.chatWriter == nil {
 		return ChatSession{}, fmt.Errorf("workspace chat writer is not configured")
+	}
+	if input.AssistantID != "" {
+		if s.assistants == nil {
+			return ChatSession{}, domain.ErrForbidden
+		}
+		template, err := s.assistants.ResolveNew(ctx, input.Actor, input.AssistantID, input.Values)
+		if err != nil {
+			return ChatSession{}, err
+		}
+		models, err := s.ListChatModels(ctx, owner)
+		if err != nil {
+			return ChatSession{}, err
+		}
+		if err := selectAssistantModel(owner, &input, template, models); err != nil {
+			return ChatSession{}, err
+		}
+		input.AssistantID, input.AssistantVersionID = template.AssistantID, template.VersionID
+		if strings.TrimSpace(input.Title) == "" {
+			input.Title = template.Name
+		}
+	} else if input.AssistantVersionID != "" || len(input.Values) > 0 {
+		return ChatSession{}, domain.NewValidationError("assistant_id", "assistant inputs require an assistant")
 	}
 	input.Title = normalizeWorkspaceSessionTitle(input.Title)
 	input.ModelCode = strings.TrimSpace(input.ModelCode)

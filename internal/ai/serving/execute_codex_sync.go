@@ -49,8 +49,8 @@ func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Re
 		}
 		if len(event.data) > 0 && !bytes.Equal(bytes.TrimSpace(event.data), []byte("[DONE]")) {
 			observeReportedUsage(req, event.data, event.event)
-			observeProviderStreamFrame(req, event.data, event.event)
 			outcome := formats.InspectStreamOutcome(event.data, event.event)
+			observeProviderStreamOutcome(req, outcome)
 			if req.ProviderTerminalState == domain.ProviderTerminalFailed || req.ProviderTerminalState == domain.ProviderTerminalIncomplete || req.ProviderTerminalState == domain.ProviderTerminalCancelled {
 				// A bare error may be followed by a failure snapshot carrying
 				// usage. Preserve that accounting before terminating the attempt.

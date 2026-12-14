@@ -1,0 +1,117 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+test.use({ serviceWorkers: "allow" });
+const frameSelector = 'iframe[title="内容页实时预览"]';
+async function start(page: Page) {
+  await page.goto("/content-page-validation.html");
+  await expect(page.getByText("已保存到当前浏览器", { exact: true })).toBeVisible();
+  await expect(page.frameLocator(frameSelector).getByRole("heading", { name: "宋代，城市如何生长", exact: true })).toBeVisible();
+}
+
+test("reader switches between a continuous page and slides while retaining interactions", async ({ page, isMobile }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await start(page);
+  const reader = page.frameLocator(frameSelector);
+  await page.getByRole("button", { name: "翻页演示", exact: true }).click();
+  await expect(reader.locator("[data-page-slide]:visible")).toHaveCount(1);
+  await expect(reader.locator("[data-page-status]")).toHaveText("1 / 7");
+  await expect(reader.getByRole("button", { name: "上一页", exact: true })).toBeDisabled();
+  await reader.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(reader.getByRole("heading", { name: "画中有哪些谋生方式？", exact: true })).toBeVisible();
+  await reader.getByText("一幅繁华的城市图，能证明整个社会都富裕吗？", { exact: true }).click();
+  await expect(reader.getByText("不能直接证明。", { exact: false })).toBeVisible();
+  await reader.getByLabel("跳转页面", { exact: true }).selectOption("section-timeline");
+  await expect(reader.locator("[data-page-status]")).toHaveText("4 / 7");
+  await reader.getByRole("button", { name: "下一阶段", exact: true }).click();
+  await expect(reader.locator(".timeline li:visible")).toHaveCount(2);
+  await reader.getByRole("button", { name: "下一页", exact: true }).click();
+  await reader.getByRole("button", { name: "上一页", exact: true }).click();
+  await expect(reader.locator(".timeline li:visible")).toHaveCount(2);
+  await reader.getByRole("button", { name: "滚动阅读", exact: true }).click();
+  await expect(page.getByRole("button", { name: "滚动阅读", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(reader.locator("[data-page-slide]:visible")).toHaveCount(7);
+  await expect(reader.locator("#section-observe details")).toHaveAttribute("open", "");
+  await page.getByRole("button", { name: "翻页演示", exact: true }).click();
+  await expect(reader.locator("[data-page-status]")).toHaveText("4 / 7");
+  await reader.getByLabel("跳转页面", { exact: true }).selectOption("section-observe");
+  await expect(reader.getByText("不能直接证明。", { exact: false })).toBeVisible();
+  await expect(reader.getByRole("heading", { name: "画中有哪些谋生方式？", exact: true })).toBeInViewport({ ratio: 1 });
+  const bodyFits = await reader.locator("body").evaluate(el => ({ horizontal: el.scrollWidth <= innerWidth + 2, vertical: el.scrollHeight <= innerHeight + 2 }));
+  expect(bodyFits).toEqual({ horizontal: true, vertical: true });
+  await expect(reader.getByRole("button", { name: "下一页", exact: true })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath(isMobile ? "slides-mobile.png" : "slides-desktop.png"), fullPage: true });
+  expect(errors).toEqual([]);
+});
+
+test("keyboard navigation, source links, fullscreen and editor updates keep the current slide", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop keyboard and editor workflow");
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await start(page);
+  const reader = page.frameLocator(frameSelector);
+  await page.getByRole("button", { name: "翻页演示", exact: true }).click();
+  // Wait for the sandbox's mode message and focus handoff before sending keys.
+  await expect(reader.locator("#page-cover")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(reader.locator("[data-page-status]")).toHaveText("2 / 7");
+  await page.keyboard.press("PageDown");
+  await expect(reader.locator("[data-page-status]")).toHaveText("3 / 7");
+  await page.keyboard.press("End");
+  await expect(reader.getByRole("button", { name: "下一页", exact: true })).toBeDisabled();
+  await page.keyboard.press("Home");
+  await expect(reader.locator("[data-page-status]")).toHaveText("1 / 7");
+  await reader.getByLabel("跳转页面", { exact: true }).selectOption("section-observe");
+  await reader.getByRole("link", { name: "来源 · 用户提供的历史课件", exact: true }).click();
+  await expect(reader.locator("[data-page-status]")).toHaveText("7 / 7");
+  await expect(reader.getByRole("heading", { name: "让每个判断都有来处", exact: true })).toBeVisible();
+  await reader.getByLabel("跳转页面", { exact: true }).selectOption("section-observe");
+  await reader.getByRole("button", { name: "全屏", exact: true }).click();
+  await expect(reader.getByRole("button", { name: "退出全屏", exact: true })).toBeVisible();
+  await reader.getByRole("button", { name: "退出全屏", exact: true }).click();
+  await expect(reader.getByRole("button", { name: "全屏", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "编辑内容", exact: true }).click();
+  await page.getByLabel("正文 1", { exact: true }).fill("这段人工修改在演示模式中也应显示。");
+  await page.getByRole("button", { name: "应用内容修改", exact: true }).click();
+  await expect(reader.locator("[data-page-status]")).toHaveText("2 / 7");
+  await expect(reader.getByText("这段人工修改在演示模式中也应显示。", { exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "章节列表" }).getByRole("button", { name: /经济重心南移/ }).click();
+  await expect(reader.locator("[data-page-status]")).toHaveText("4 / 7");
+  await expect(page.getByLabel("章节标题", { exact: true })).toHaveValue("经济重心南移，是长期过程");
+  await page.getByLabel("章节标题", { exact: true }).press("ArrowLeft");
+  await expect(reader.locator("[data-page-status]")).toHaveText("4 / 7");
+});
+
+test("offline slides preserve long content, all-page printing and a switch back to reading", async ({ page, isMobile }, info) => {
+  test.skip(isMobile, "Desktop offline export workflow");
+  await start(page);
+  await page.getByRole("button", { name: "编辑内容", exact: true }).click();
+  const prose = Array.from({ length: 75 }, (_, i) => `第 ${i + 1} 条材料：保留完整资料，不能因为翻页而截断。`).join("\n");
+  await page.getByLabel("正文 1", { exact: true }).fill(prose);
+  await page.getByRole("button", { name: "应用内容修改", exact: true }).click();
+  await page.getByRole("button", { name: "翻页演示", exact: true }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "下载 HTML", exact: true }).click();
+  const download = await downloadPromise;
+  await download.saveAs(info.outputPath("lesson-slides.html"));
+  const html = await readFile((await download.path())!, "utf8");
+  expect(html).toContain("data:image/jpeg;base64,");
+  await page.goto("file://" + info.outputPath("lesson-slides.html"));
+  await expect(page.locator("[data-page-status]")).toHaveText("1 / 7");
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(page.getByText("本页内容较长，可在页内滚动阅读。", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-block="observe-text"] .block-text p')).toHaveText(prose);
+  const scrollable = await page.locator("#section-observe").evaluate(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === "auto");
+  expect(scrollable).toBe(true);
+  await expect(page.getByRole("button", { name: "下一页", exact: true })).toBeInViewport();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("[data-page-slide]:visible")).toHaveCount(7);
+  await expect(page.locator(".page-pagination")).not.toBeVisible();
+  await page.emulateMedia({ media: "screen", reducedMotion: "reduce" });
+  await expect(page.locator("[data-page-slide]:visible")).toHaveCount(1);
+  expect(await page.locator("#section-observe").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+  await page.getByRole("button", { name: "滚动阅读", exact: true }).click();
+  await expect(page.locator("[data-page-slide]:visible")).toHaveCount(7);
+  await page.getByRole("button", { name: "翻页演示", exact: true }).click();
+  await expect(page.locator("[data-page-status]")).toHaveText("2 / 7");
+});

@@ -7,6 +7,10 @@ import (
 	"testing"
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/testsupport"
+	workspacepg "xiaodou/dai/internal/ai/workspace/adapters/postgres"
+	workspaceapp "xiaodou/dai/internal/ai/workspace/application"
+	workspacedomain "xiaodou/dai/internal/ai/workspace/domain"
+	workspaceports "xiaodou/dai/internal/ai/workspace/ports"
 )
 
 func TestDebugScrubsSecretsAndInlineMedia(t *testing.T) {
@@ -42,8 +46,10 @@ func TestDebugRequiresScopeAndRemainsOptional(t *testing.T) {
 	if _, err = store.StartDebug(ctx, domain.DebugSessionInput{TenantID: "t", Hours: 25}, "admin"); err == nil {
 		t.Fatal("unbounded recording accepted")
 	}
-	session, err := store.StartDebug(ctx, domain.DebugSessionInput{TenantID: "t"}, "admin")
-	if err != nil {
+	if _, err = store.StartDebug(ctx, domain.DebugSessionInput{TenantID: "t"}, "admin"); err == nil {
+		t.Fatal("legacy broad filter accepted")
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO ai_debug_sessions(tenant_id,created_by,expires_at) VALUES('t','admin',now()+interval '1 hour')`); err != nil {
 		t.Fatal(err)
 	}
 	req := usageCompletionRequest("debug-request", "t", "u")
@@ -51,27 +57,91 @@ func TestDebugRequiresScopeAndRemainsOptional(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer req.RecordLeaseStop()
-	if !req.CaptureBody || req.RecordDebugSessionID != session.ID {
-		t.Fatal("matching scope not captured")
+	if req.CaptureBody || len(req.DiagnosticGrantIDs) > 0 {
+		t.Fatal("legacy session enabled capture")
 	}
-	req.AuditResponseMessage = []byte(`{"text":"hello","access_token":"secret"}`)
+	req.AuditResponseMessage = []byte(`{"text":"private sentinel"}`)
 	if err = store.Log(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	store.CaptureDebug(ctx, req)
-	raw, err := store.DebugPayload(ctx, req.RequestID)
-	if err != nil {
-		t.Fatal(err)
+	if _, err = store.DebugPayload(ctx, req.RequestID); err == nil {
+		t.Fatal("legacy reader opened")
 	}
-	if strings.Contains(string(raw), "secret") || !strings.Contains(string(raw), "hello") {
-		t.Fatalf("incorrect debug content: %s", raw)
+	var n int
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM ai_request_debug_payloads`).Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
 	}
-	other := usageCompletionRequest("debug-other", "other", "u")
-	if err = store.Execute(ctx, other); err != nil {
-		t.Fatal(err)
+}
+
+func TestDiagnosticCaptureRequiresTrustedConversationBinding(t *testing.T) {
+	ctx := t.Context()
+	pool, cleanup, e := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 4})
+	if e != nil {
+		t.Fatal(e)
 	}
-	defer other.RecordLeaseStop()
-	if other.CaptureBody {
-		t.Fatal("scope leaked across tenants")
+	defer cleanup(context.Background())
+	thread := "54000000-0000-4000-8000-000000000001"
+	_, e = pool.Exec(ctx, `INSERT INTO iam_tenants(tenant_id,tenant_name) VALUES('t','tenant'); INSERT INTO iam_accounts(user_id,tenant_id,username,password_hash,user_type) VALUES('u','t','owner','test',4),('admin',NULL,'admin','test',2); INSERT INTO ai_workspace_threads(id,owner_scope,tenant_id,user_id,target_model_code) VALUES('54000000-0000-4000-8000-000000000001','user','t','u','test-model');`)
+	if e != nil {
+		t.Fatal(e)
+	}
+	diagnostics := workspacepg.NewDiagnosticStore(pool)
+	service := workspaceapp.NewDiagnosticService(diagnostics, nil, 0)
+	owner := workspacedomain.Actor{UserID: "u", TenantID: "t", Role: workspacedomain.RoleCustomer}
+	admin := workspacedomain.Actor{UserID: "admin", Role: workspacedomain.RolePlatformAdmin}
+	grant, e := service.Create(ctx, owner, workspaceports.DiagnosticConsent{TargetKind: "thread", TargetID: thread, AdminID: "admin", Purpose: "排查"}, workspaceports.Mutation{IdempotencyKey: "create"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	store := NewRequestStore(pool, nil, nil).WithDiagnostics(diagnostics)
+	forged := usageCompletionRequest("forged", "t", "u")
+	forged.ConversationID = thread
+	if e = store.Execute(ctx, forged); e != nil {
+		t.Fatal(e)
+	}
+	forged.RecordLeaseStop()
+	if forged.CaptureBody {
+		t.Fatal("untrusted conversation id enabled capture")
+	}
+	trusted := usageCompletionRequest("trusted", "t", "u")
+	trusted.WorkspaceThreadID = thread
+	if e = store.Execute(ctx, trusted); e != nil {
+		t.Fatal(e)
+	}
+	defer trusted.RecordLeaseStop()
+	if !trusted.CaptureBody || len(trusted.DiagnosticGrantIDs) != 1 {
+		t.Fatal("authorized request not captured")
+	}
+	trusted.AuditResponseMessage = []byte(`{"text":"consented sentinel","access_token":"secret"}`)
+	if e = store.Log(ctx, trusted); e != nil {
+		t.Fatal(e)
+	}
+	store.CaptureDebug(ctx, trusted)
+	raw, e := service.RequestPayload(ctx, admin, grant.ID, trusted.RequestID)
+	if e != nil || !strings.Contains(string(raw), "consented sentinel") || strings.Contains(string(raw), "secret") {
+		t.Fatal(string(raw), e)
+	}
+	foreign := usageCompletionRequest("foreign", "t", "other")
+	foreign.WorkspaceThreadID = thread
+	if e = store.Execute(ctx, foreign); e == nil {
+		foreign.RecordLeaseStop()
+		t.Fatal("foreign trusted binding accepted")
+	}
+	// Revocation between sampling and persistence must discard the new snapshot.
+	running := usageCompletionRequest("running", "t", "u")
+	running.WorkspaceThreadID = thread
+	if e = store.Execute(ctx, running); e != nil {
+		t.Fatal(e)
+	}
+	defer running.RecordLeaseStop()
+	if _, e = service.Revoke(ctx, owner, grant.ID, workspaceports.Mutation{IdempotencyKey: "revoke", ExpectedRevision: grant.Revision}); e != nil {
+		t.Fatal(e)
+	}
+	running.AuditResponseMessage = []byte(`{"text":"must not persist"}`)
+	store.CaptureDebug(ctx, running)
+	var n int
+	if e = pool.QueryRow(ctx, `SELECT count(*) FROM ai_workspace_diagnostic_payloads WHERE request_id='running'`).Scan(&n); e != nil || n != 0 {
+		t.Fatal(n, e)
 	}
 }

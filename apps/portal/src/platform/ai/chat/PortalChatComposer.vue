@@ -74,7 +74,7 @@ function handleKeydown(event: KeyboardEvent) {
         v-model="draft"
         class="composer-input"
         type="textarea"
-        :autosize="{ minRows: 1, maxRows: 8 }"
+        :autosize="{ minRows: 1, maxRows: 4 }"
         resize="none"
         placeholder="输入消息，Enter 发送，Shift + Enter 换行"
         @keydown="handleKeydown"
@@ -197,8 +197,10 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 .pill-model {
-  min-width: 168px;
-  max-width: 240px;
+  min-width: 0;
+  flex: 1 1 160px;
+  width: min(240px, 100%);
+  max-width: 100%;
 }
 
 .pill :deep(.el-select__wrapper) {

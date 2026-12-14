@@ -24,23 +24,8 @@ defineSlots<{ "topbar-actions"(): unknown }>();
     <template v-if="$slots['topbar-actions']" #topbar-actions>
       <slot name="topbar-actions" />
     </template>
-    <RouterView v-slot="{ Component }">
-      <transition name="ds-fade" mode="out-in">
-        <component :is="Component" />
-      </transition>
+    <RouterView v-slot="{ Component, route }">
+      <component :is="Component" :key="route.path" />
     </RouterView>
   </DsAppShell>
 </template>
-
-<style>
-/* 路由切换淡入淡出（全局类名，配合 transition name="ds-fade"） */
-.ds-fade-enter-active,
-.ds-fade-leave-active {
-  transition: opacity 150ms ease-out;
-}
-
-.ds-fade-enter-from,
-.ds-fade-leave-to {
-  opacity: 0;
-}
-</style>

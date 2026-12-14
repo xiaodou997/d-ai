@@ -52,3 +52,20 @@ func TestBuildHeadersUsesEndpointAuthScheme(t *testing.T) {
 		t.Fatalf("headers = %#v", headers)
 	}
 }
+
+func TestCompactionUsesNativePaths(t *testing.T) {
+	for _, tc := range []struct{ base, path, want string }{
+		{"https://example.test", "", "https://example.test/v1/responses/compact"},
+		{"https://example.test/v1", "", "https://example.test/v1/responses/compact"},
+		{"https://example.test", "/custom/responses?api-version=1", "https://example.test/custom/responses/compact?api-version=1"},
+		{"https://example.test", "/custom/responses/compact", "https://example.test/custom/responses/compact"},
+	} {
+		got, err := BuildURL(&domain.RouteCandidate{Protocol: domain.ProtocolOpenAIResponses, BaseURL: tc.base, RequestPath: tc.path}, RequestMeta{ClientPath: domain.ResponsesCompactPath})
+		if got != tc.want || err != nil {
+			t.Errorf("%q %q => %s, %v", tc.base, tc.path, got, err)
+		}
+	}
+	if _, err := BuildURL(&domain.RouteCandidate{Protocol: domain.ProtocolOpenAIChat}, RequestMeta{ClientPath: domain.ResponsesCompactPath}); err == nil {
+		t.Fatal("compact accidentally sent to chat/completions")
+	}
+}

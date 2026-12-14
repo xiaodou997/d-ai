@@ -13,11 +13,11 @@ function leavesFor(userType: number, path = defaultPortalPathForUserType(userTyp
 }
 
 describe("portal module registry", () => {
-  it("keeps the destructive V2 navigation within the agreed role budgets", () => {
-    expect(leavesFor(1)).toHaveLength(20);
-    expect(leavesFor(2)).toHaveLength(19);
-    expect(leavesFor(3)).toHaveLength(17);
-    expect(leavesFor(4)).toHaveLength(9);
+  it("exposes the approved workbench navigation for each role", () => {
+    expect(leavesFor(1)).toHaveLength(22);
+    expect(leavesFor(2)).toHaveLength(21);
+    expect(leavesFor(3)).toHaveLength(20);
+    expect(leavesFor(4)).toHaveLength(15);
   });
 
   it("builds separate admin overview pages instead of legacy page entries", () => {
@@ -32,12 +32,14 @@ describe("portal module registry", () => {
       "管理员与身份",
       "资金中心",
       "支付设置",
+      "官方助手",
       "上游账号",
       "账号池",
       "价格表",
       "使用记录",
       "网关审计",
       "风控中心",
+      "数据访问",
       "公告管理",
       "敏感信息保护",
       "代理出口",
@@ -45,11 +47,17 @@ describe("portal module registry", () => {
     ]);
     expect(leavesFor(4).map((item) => item.label)).toEqual([
       "工作台",
+      "助手",
       "AI 对话",
       "AI 生图",
+      "我的项目",
+      "内容页",
       "任务记录",
+      "资料与成果",
+      "数据访问",
       "模型定价",
       "订阅套餐",
+      "用量概览",
       "使用记录",
       "API 密钥",
       "账户中心"
@@ -284,6 +292,13 @@ describe("portal module registry", () => {
         active: true
       },
       {
+        id: "customer-usage-overview",
+        label: "用量概览",
+        to: "/customer/usage/overview",
+        icon: "chart-column",
+        active: false
+      },
+      {
         id: "customer-usage",
         label: "使用记录",
         to: "/customer/usage",
@@ -356,6 +371,7 @@ describe("portal module registry", () => {
     const aiGatewayMenus = buildPortalNav(1, "/admin/ai/upstreams/accounts")
       .find((item) => item.id === "admin-ai")?.children;
     expect(aiGatewayMenus).toMatchObject([
+      { id: "admin-assistants", label: "官方助手", active: false },
       {
         id: "admin-upstream-accounts",
         label: "上游账号",
@@ -379,7 +395,8 @@ describe("portal module registry", () => {
       },
       { id: "admin-usage", label: "使用记录", active: false },
       { id: "admin-gateway-audit", label: "网关审计", active: false },
-      { id: "admin-risk-control", label: "风控中心", active: false }
+      { id: "admin-risk-control", label: "风控中心", active: false },
+      { id: "admin-data-access", label: "数据访问", active: false }
     ]);
   });
 

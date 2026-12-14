@@ -105,6 +105,7 @@ type Prepared struct {
 type Task struct {
 	// CreatedAt is persisted at submission and never refreshed by a retry.
 	CreatedAt time.Time
+	ExpiresAt *time.Time
 	ID        string
 	Type      string
 	ModelCode string

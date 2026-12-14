@@ -83,28 +83,28 @@ function removeRow(index: number) {
 
 <template>
   <div class="kv">
-    <div v-if="rows.length === 0" class="empty">无上游覆盖参数</div>
-    <div v-else class="rows">
+    <div v-if="rows.length" class="rows">
       <div class="row head">
-        <span>参数名</span>
-        <span>参数值</span>
-        <span></span>
+        <span>请求头名称</span>
+        <span>值</span>
       </div>
       <div v-for="(row, idx) in rows" :key="idx" class="row">
         <el-input
           :model-value="row.key"
-          placeholder="如 temperature"
+          aria-label="请求头名称"
+          placeholder="如 X-Trace-Id"
           @update:model-value="(v: string) => updateRow(idx, { key: v })"
         />
         <el-input
           :model-value="row.value"
-          placeholder="如 0.7 / true / json"
+          aria-label="请求头值"
+          placeholder="输入请求头值"
           @update:model-value="(v: string) => updateRow(idx, { value: v })"
         />
-        <el-button link type="danger" :icon="Delete" @click="removeRow(idx)" />
+        <el-button link type="danger" :icon="Delete" aria-label="移除请求头" @click="removeRow(idx)" />
       </div>
     </div>
-    <el-button :icon="Plus" plain size="small" @click="addRow">添加参数</el-button>
+    <el-button :icon="Plus" plain size="small" class="add-header" @click="addRow">添加请求头</el-button>
   </div>
 </template>
 
@@ -113,6 +113,7 @@ function removeRow(index: number) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
 }
 
 .rows {
@@ -123,8 +124,8 @@ function removeRow(index: number) {
 
 .row {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) 40px;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -135,12 +136,7 @@ function removeRow(index: number) {
   padding: 0 4px;
 }
 
-.empty {
-  padding: 10px;
-  border: 1px dashed var(--ds-line);
-  border-radius: var(--ds-radius-sm);
-  color: var(--ds-faint);
-  font-size: 12px;
-  text-align: center;
+.add-header {
+  align-self: flex-start;
 }
 </style>

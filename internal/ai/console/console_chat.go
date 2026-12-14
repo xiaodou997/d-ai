@@ -31,6 +31,7 @@ var consoleChatProtocolOrder = []domain.UpstreamProtocol{
 }
 
 type consoleChatSessionDTO struct {
+	AssistantBound    bool   `json:"assistant_bound"`
 	ID                string `json:"id"`
 	Title             string `json:"title"`
 	ModelCode         string `json:"model_code"`
@@ -234,6 +235,10 @@ func (s *Console) handleConsoleChatStream(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	if session.AssistantBound {
+		writeErr(w, http.StatusConflict, BizErrBadRequest, "assistant sessions require the durable assistant task endpoint")
+		return
+	}
 	sessionSubject := consoleSubjectForSession(subject, session.GroupID)
 	req.ModelCode = strings.TrimSpace(req.ModelCode)
 	modelCode := req.ModelCode
@@ -294,6 +299,7 @@ func (s *Console) handleConsoleChatStream(w http.ResponseWriter, r *http.Request
 	if persistence != nil {
 		defer func() { persistence.close(routeID, !completed) }()
 	}
+	r = r.WithContext(coreidentity.WithWorkspaceThread(r.Context(), sessionID))
 	runtimeResult := s.gateway.ExecuteRuntime(capture, r, domain.CapabilityChat, gateway.RuntimeOverride{
 		Model: modelCode, Stream: true, Apply: true,
 		ClientProtocol: protocol,
@@ -498,6 +504,7 @@ const (
 
 func workspaceChatSessionToConsoleDTO(session workspace.ChatSession) consoleChatSessionDTO {
 	return consoleChatSessionDTO{
+		AssistantBound:    session.AssistantBound,
 		ID:                session.ID,
 		Title:             session.Title,
 		ModelCode:         session.ModelCode,

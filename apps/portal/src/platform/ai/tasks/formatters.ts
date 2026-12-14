@@ -42,7 +42,8 @@ export function portalTaskTypeLabel(type: PortalTaskType): string {
   return {
     "images.generation": "文生图",
     "images.edit": "图生图",
-    "chat.completions": "AI 对话"
+    "chat.completions": "AI 对话",
+    "presentations.design": "演示文稿"
   }[type];
 }
 

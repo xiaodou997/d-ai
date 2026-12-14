@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -34,6 +35,7 @@ type BanChecker interface {
 // Deps are the runtime-plane dependencies assembled in cmd/server.
 type Deps struct {
 	CodexCatalog  CodexCatalog
+	ImageTaskTTL  func(context.Context) (time.Duration, error)
 	Logger        *zap.Logger
 	Postgres      *pgxpool.Pool
 	Pipeline      *serving.Pipeline
@@ -49,6 +51,7 @@ type Deps struct {
 // requests through the serving pipeline.
 type Gateway struct {
 	codexCatalog  CodexCatalog
+	imageTaskTTL  func(context.Context) (time.Duration, error)
 	logger        *zap.Logger
 	postgres      *pgxpool.Pool
 	queries       *dbgen.Queries
@@ -81,6 +84,7 @@ func New(deps Deps) *Gateway {
 		runtimeEngine: deps.RuntimeEngine,
 		asyncTasks:    deps.AsyncTasks,
 		taskAdmission: deps.TaskAdmission,
+		imageTaskTTL:  deps.ImageTaskTTL,
 	}
 }
 
@@ -124,7 +128,8 @@ func (s *Gateway) Routes(r chi.Router) {
 			r.Get("/models", s.handleListModels)
 			r.Get("/codex/models", s.handleCodexModels)
 			r.Post("/chat/completions", s.handleRuntime(domain.CapabilityChat))
-			r.Post("/responses", s.handleRuntime(domain.CapabilityChat)) // Responses API uses chat capability
+			r.Post("/responses", s.handleRuntime(domain.CapabilityChat))
+			r.Post("/responses/compact", s.handleRuntime(domain.CapabilityChat))
 			r.Post("/embeddings", s.handleRuntime(domain.CapabilityEmbedding))
 			r.Post("/images/generations", s.handleRuntime(domain.CapabilityImage))
 			r.Post("/images/edits", s.handleRuntime(domain.CapabilityImage))
@@ -139,6 +144,7 @@ func (s *Gateway) Routes(r chi.Router) {
 		r.Use(s.runtimeAuth)
 		r.With(canonicalRuntimePath("/v1/models")).Get("/models", s.handleListModels)
 		r.With(canonicalRuntimePath("/v1/chat/completions")).Post("/chat/completions", s.handleRuntime(domain.CapabilityChat))
+		r.With(canonicalRuntimePath(domain.ResponsesCompactPath)).Post("/responses/compact", s.handleRuntime(domain.CapabilityChat))
 		r.With(canonicalRuntimePath("/v1/responses")).Post("/responses", s.handleRuntime(domain.CapabilityChat))
 		r.With(canonicalRuntimePath("/v1/embeddings")).Post("/embeddings", s.handleRuntime(domain.CapabilityEmbedding))
 		r.With(canonicalRuntimePath("/v1/images/generations")).Post("/images/generations", s.handleRuntime(domain.CapabilityImage))

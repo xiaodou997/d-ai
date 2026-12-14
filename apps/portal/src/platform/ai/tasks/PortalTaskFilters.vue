@@ -59,6 +59,7 @@ function applySelect(): void {
       <el-select v-model="taskType" class="task-filter__select" placeholder="全部类型" @change="emit('search')">
         <el-option label="全部类型" value="" />
         <el-option label="AI 对话" value="chat.completions" />
+        <el-option label="演示文稿" value="presentations.design" />
         <el-option label="文生图" value="images.generation" />
         <el-option label="图生图" value="images.edit" />
       </el-select>

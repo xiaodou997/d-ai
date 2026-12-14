@@ -191,7 +191,7 @@ async function installMockApi(page: Page, role: PortalRole, options: Partial<Moc
     if (url.pathname.startsWith("/api/v1/payments/topup-orders/") && request.method() === "GET") {
       state.topupPollCount += 1;
       state.balanceUsd = 15;
-      await fulfillJson(route, topupOrderStatusFixture());
+      await fulfillJson(route, state.topupPollCount === 1 ? topupOrderCreatedFixture() : topupOrderStatusFixture());
       return;
     }
 
@@ -334,6 +334,107 @@ async function loginAs(page: Page, role: PortalRole, redirect = "/overview", opt
   return state;
 }
 
+test("upstream model batch delete confirmation fits and centers in the viewport", async ({ page }) => {
+  test.skip(!useMockApi, "Uses isolated upstream fixtures");
+  const account = {
+    id: "batch-account", name: "Batch upstream", tenant_access_mode: "public", status: "active"
+  };
+  const bindings = ["model-a", "model-b"].map((model) => ({
+    id: model, model_code: model, upstream_model_name: model, capability_type: "chat", status: "active"
+  }));
+  await loginAs(page, roles[0], roles[0].defaultPath);
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+  await page.route("**/api/v1/upstream-accounts", (route) => fulfillJson(route, { items: [account], total: 1 }));
+  await page.route(`**/api/v1/upstream-accounts/${account.id}/model-bindings`,
+    (route) => fulfillJson(route, { items: bindings, total: bindings.length }));
+  await page.goto(`/admin/ai/upstreams/accounts/${account.id}?tab=models`);
+
+  await expect(page.getByText("2 条显式绑定", { exact: true })).toBeVisible();
+  await page.getByRole("columnheader").locator(".el-checkbox").click();
+  const deleteSelected = page.getByRole("button", { name: "删除所选" });
+  await deleteSelected.click();
+  const dialog = page.getByRole("dialog", { name: "批量删除模型绑定" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/将删除选中的 2 条/)).toBeVisible();
+
+  const { width, height } = page.viewportSize()!;
+  await expect.poll(async () => {
+    const box = await dialog.locator(".el-message-box").boundingBox();
+    if (!box) return null;
+    return {
+      fits: box.width <= Math.min(420, width - 24),
+      centered: Math.abs(box.x + box.width / 2 - width / 2) < 2 &&
+        Math.abs(box.y + box.height / 2 - height / 2) < 2
+    };
+  }).toEqual({ fits: true, centered: true });
+
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(deleteSelected).toBeEnabled();
+});
+
+test("upstream account creation starts with connection fields and opens model bindings", async ({ page }, testInfo) => {
+  test.skip(!useMockApi, "Uses isolated upstream fixtures");
+  const listPath = "/admin/ai/upstreams/accounts";
+  const apiPath = "/api/v1/upstream-accounts";
+  const account = {
+    id: "created-upstream", name: "New upstream", tenant_display_name: "New upstream",
+    tenant_access_mode: "public", status: "disabled", tenant_multiplier: 1,
+    endpoints: [{ id: "new-endpoint", api_format: "openai_responses", base_url: "https://upstream.example", status: "active" }]
+  };
+  let created = false;
+  const state = await installMockApi(page, roles[0]);
+  await page.route(`**${apiPath}`, async (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      state.requests.push({ method: "POST", path: apiPath, body: readPostData(request) });
+      created = true;
+      await fulfillJson(route, account, 201);
+    } else {
+      await fulfillJson(route, { items: created ? [account] : [], total: created ? 1 : 0 });
+    }
+  });
+  await page.goto(`/login?redirect=${encodeURIComponent(listPath)}`);
+  await page.locator('input[name="username"]').fill(roles[0].username);
+  await page.locator('input[name="password"]').fill(credentialsFor(roles[0]).password);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "新增账号", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "新增上游账号" });
+  const create = dialog.getByRole("button", { name: "创建并配置模型" });
+  await expect(dialog.getByRole("heading", { name: "租户展示" })).toBeHidden();
+  await expect(dialog.getByRole("combobox", { name: "认证方式" })).toBeHidden();
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => {
+    const panel = await dialog.locator(".upstream-connection-dialog").boundingBox();
+    const button = await create.boundingBox();
+    return panel && button ? panel.y + panel.height - button.y - button.height : Infinity;
+  }).toBeLessThanOrEqual(24);
+  await page.screenshot({ path: testInfo.outputPath("upstream-account-create.png"), animations: "disabled" });
+
+  await dialog.getByPlaceholder("如 OpenAI 官方 / 某中转").fill(account.name);
+  await dialog.getByPlaceholder("https://api.example.com").fill(account.endpoints[0].base_url);
+  await dialog.getByPlaceholder("输入上游 API Key（密文存储）").fill("test-new-key");
+  const options = dialog.getByText("租户、计费与并发（可选）", { exact: true });
+  await options.click();
+  await expect(dialog.getByPlaceholder("默认使用账号名称")).toBeVisible();
+  const concurrency = dialog.getByRole("spinbutton", { name: "最大并发数" });
+  await concurrency.fill("10");
+  await concurrency.fill("");
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await create.click();
+
+  await expect(page.getByRole("tab", { name: "模型绑定" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "导入模型", exact: true })).toBeVisible();
+  const writes = state.requests.filter(request => request.method === "POST" && request.path === apiPath);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toMatchObject({
+    name: account.name, tenant_display_name: account.name, tenant_access_mode: "public", tenant_multiplier: 1,
+    api_key: "test-new-key", endpoints: [{ api_format: "openai_responses", base_url: account.endpoints[0].base_url, status: "active" }]
+  });
+  expect(writes[0].body).not.toHaveProperty("concurrency_limit");
+});
+
 test("upstream node URL and credential save through one editor", async ({ page }, testInfo) => {
   test.skip(!useMockApi, "Uses isolated upstream fixtures");
   const errors = watchBrowserErrors(page);
@@ -369,13 +470,25 @@ test("upstream node URL and credential save through one editor", async ({ page }
   await page.getByRole("button", { name: "编辑连接", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "编辑上游连接" });
   await expect(dialog).toBeVisible();
+  const save = dialog.getByRole("button", { name: "保存", exact: true });
+  const advanced = dialog.getByText("高级连接设置", { exact: true });
+  const headers = dialog.getByRole("textbox", { name: "请求头名称" });
+  await expect(dialog.getByRole("heading", { name: "连接配置" })).toBeVisible();
+  await expect(headers).toBeHidden();
+  await expect(save).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByPlaceholder("https://api.example.com")).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "添加格式" })).toHaveCount(0);
   await dialog.getByPlaceholder("留空不改；密文存储").fill("replacement-test-key");
   await dialog.getByPlaceholder("https://api.example.com").fill("https://replacement.example");
   expect(state.requests.filter(request => request.method === "PATCH")).toHaveLength(0);
   await page.screenshot({ path: testInfo.outputPath("upstream-connection-editor.png"), animations: "disabled" });
-  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await advanced.press("Enter");
+  await expect(headers).toHaveValue("X-Token");
+  await expect(headers).toBeVisible();
+  await dialog.getByRole("spinbutton", { name: "最大并发数" }).scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect(await dialog.locator(".el-dialog__body").evaluate((body) => body.scrollWidth <= body.clientWidth)).toBe(true);
+  await save.click();
   await expect(dialog).not.toBeVisible();
   const writes = state.requests.filter(request => request.method === "PATCH");
   expect(writes).toHaveLength(1);
@@ -386,6 +499,7 @@ test("upstream node URL and credential save through one editor", async ({ page }
   await page.getByRole("button", { name: "编辑连接", exact: true }).click();
   await expect(dialog.getByPlaceholder("https://api.example.com")).toHaveValue("https://replacement.example");
   await expect(dialog.getByPlaceholder("留空不改；密文存储")).toHaveValue("");
+  await expect(headers).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -483,7 +597,7 @@ test("tenant group priority edits persist after reload", async ({ page }, testIn
   const target = () => ({
     id: "binding-1", group_id: "priority-group", account_id: "account-1", target_type: "account",
     account_name: "Primary", api_formats: ["openai_chat"], status: "active", available: true,
-    priority, health_state: "open"
+    priority
   });
   await page.route(/\/api\/v1\/tenants\/me\/groups\/priority-group(?:\/[^?]*)?(?:\?.*)?$/, async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -521,7 +635,6 @@ test("tenant group priority edits persist after reload", async ({ page }, testIn
   await expect(input).toBeEnabled();
   await page.reload();
   await expect(input).toHaveValue("10");
-  await expect(page.locator(".targets-panel").getByText("熔断", { exact: true }).last()).toBeVisible();
   await input.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("group-priority.png"), fullPage: true });
   expect(errors).toEqual([]);
@@ -595,7 +708,7 @@ test("tenant user management creates an activation credential", async ({ page })
   await page.getByRole("button", { name: "创建用户" }).first().click();
   const createDialog = page.getByRole("dialog", { name: "创建终端用户" });
   const createButton = createDialog.getByRole("button", { name: "创建", exact: true });
-  await expect(createButton).toHaveCSS("display", "inline-flex");
+  await expect(createButton).toBeInViewport({ ratio: 1 });
   expect(await createButton.evaluate((button) => {
     const style = getComputedStyle(button);
     return style.getPropertyValue("--el-color-primary").trim() === style.getPropertyValue("--ds-accent").trim();
@@ -721,7 +834,7 @@ test("tenant and customer AI, user, usage, account, recharge, and subscription p
     ["/tenant/workbench/chat", "AI 对话"],
     ["/tenant/workbench/images", "AI 生图"],
     ["/tenant/workbench/tasks", "任务中心"],
-    ["/tenant/ai/usage", "使用记录"]
+    ["/tenant/ai/usage", "使用分析"]
   ];
   for (const [path, label] of tenantPaths) {
     await page.goto(path);
@@ -729,6 +842,12 @@ test("tenant and customer AI, user, usage, account, recharge, and subscription p
   }
 
   await loginAs(page, roles[3], "/customer/workbench");
+  await page.getByRole("button", { name: "用量与费用" }).click();
+  await expect(page).toHaveURL(/\/customer\/usage\/overview$/);
+  await expect(page.getByText("模型消耗分布", { exact: true })).toBeVisible();
+  await expect(page.getByText("近 7 天 Token 趋势", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "使用记录", exact: true }).click();
+  await expect(page).toHaveURL(/\/customer\/usage$/);
   const customerPaths: Array<[string, string]> = [
     ["/customer/workbench/chat", "AI 对话"],
     ["/customer/workbench/images", "AI 生图"],
@@ -1386,7 +1505,7 @@ function fixtureFor(path: string, method: string, state: MockState): unknown {
   if (path.includes("public/invitations")) return invitationFixture();
   if (path.startsWith("/runtime/")) return runtimeFixture(path, method, state);
   if (path.includes("/models") || path.includes("/sessions") || path.includes("/api-keys") || path.includes("/groups") || path.includes("subscription") || path.includes("usage") || path.includes("tasks") || path.includes("users") || path.includes("tenants") || path.includes("recharge") || path.includes("orders") || path.includes("ledger") || path.includes("announcements") || path.includes("audit")) {
-    return { items: [], total: 0, page: 1, size: 20, included: [], records: [] };
+    return { items: [], total: 0, page: 1, size: 20, included: [], records: [], unreadCount: 0 };
   }
   if (method === "DELETE") return { deleted: true };
   return { success: true, items: [], total: 0 };
@@ -1457,3 +1576,135 @@ for (const role of [roles[0], roles[2], roles[3]]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const role of roles) {
+  test(`responsive page inventory for role ${role.userType}`, async ({ page, isMobile }, info) => {
+    test.skip(!useMockApi, 'Responsive audit uses fixtures and never submits production operations');
+    test.setTimeout(240_000);
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const { inspectResponsiveLayout } = await import('./responsive-layout');
+    const manifest = JSON.parse(await readFile('e2e/fixtures/production-responsive-routes.json', 'utf8')) as { routes: Record<string, string[]> };
+    await loginAs(page, role);
+    const registered = manifest.routes[String(role.userType)];
+    const navigation = await page.locator('.ds-sidebar a[href]').evaluateAll(links => links.map(link => link.getAttribute('href')!));
+    const paths = [...new Set([...registered, ...navigation.filter(path => !registered.some(known => known === path || known.startsWith(path + '/')))])];
+    const sizes = isMobile ? [{ width: 390, height: 700 }, { width: 320, height: 568 }, { width: 844, height: 390 }] : [{ width: 1280, height: 600 }, { width: 1024, height: 600 }, { width: 1440, height: 900 }];
+    const results: Array<Record<string, unknown>> = [];
+    const issues: Array<Record<string, unknown>> = [];
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      for (const path of paths) {
+        const errors: string[] = [];
+        const onError = (e: Error) => errors.push(e.message);
+        page.on('pageerror', onError);
+        try {
+          await page.goto(path, { waitUntil: 'networkidle' });
+          await expect(page.locator('.ds-app-shell__content')).toBeVisible();
+          expect(new URL(page.url()).pathname).toBe(path);
+          expect((await page.locator('.ds-app-shell__content').innerText()).trim().length).toBeGreaterThan(10);
+          const geometry = await inspectResponsiveLayout(page);
+          const record = { path, ...size, ...geometry, errors };
+          results.push(record);
+          if (size === sizes[0] && ['/admin/dashboard', '/admin/system-modules', '/customer/account/topup', '/customer/workbench/library', '/tenant/workbench/assistants'].includes(path)) {
+            await page.screenshot({ path: info.outputPath(`checked-${path.replace(/\W/g, '-')}-${size.width}.png`), animations: 'disabled' });
+          }
+          if (geometry.horizontalOverflow || geometry.clippedControls.length || geometry.crushedScrollers.length || errors.length) {
+            issues.push(record);
+            await page.screenshot({ path: info.outputPath(`${path.replace(/\W/g, '-')}-${size.width}x${size.height}.png`) });
+          }
+        } catch (error) {
+          const record = { path, ...size, error: String(error).slice(0, 300) };results.push(record);issues.push(record);
+        } finally { page.off('pageerror', onError); }
+      }
+    }
+    await writeFile(info.outputPath('responsive-audit.json'), JSON.stringify({ role: role.userType, results, issues }, null, 2));
+    expect(issues, JSON.stringify(issues, null, 2)).toEqual([]);
+  });
+}
+
+test('responsive chat keeps history readable with a long draft', async ({ page }) => {
+  test.skip(!useMockApi, 'Uses isolated chat fixtures');
+  await loginAs(page, roles[3], '/customer/workbench/chat');
+  await page.getByPlaceholder('输入消息，Enter 发送，Shift + Enter 换行').fill('这里是尚未发送的长消息。\n'.repeat(20));
+  for (const size of [{width:1280,height:600},{width:1024,height:600},{width:390,height:700},{width:844,height:390}]) {
+    await page.setViewportSize(size);
+    await expect.poll(() => page.locator('.message-list').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(200);
+    const send = page.getByRole('button', {name:'发送消息'});
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ratio:1});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
+});
+
+test('responsive tenant form keeps its fields and footer inside the viewport', async ({ page, isMobile }, info) => {
+  test.skip(!useMockApi, 'Uses isolated tenant fixtures');
+  const {expectInsideViewport}=await import('./responsive-layout');
+  await loginAs(page, roles[2], '/tenant/users/directory');
+  await page.setViewportSize(isMobile ? {width:320,height:568} : {width:844,height:390});
+  await page.getByRole('button', {name:'创建用户',exact:true}).first().click();
+  const dialog = page.getByRole('dialog', {name:'创建终端用户'});
+  await expectInsideViewport(page,dialog);
+  await expectInsideViewport(page,dialog.getByRole('button', {name:'创建',exact:true}));
+  await page.screenshot({path:info.outputPath('tenant-form-fit.png'),animations:'disabled'});
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await dialog.getByLabel('用户名').fill('responsive-form');
+  await dialog.getByRole('button', {name:'取消',exact:true}).click();
+  await expect(dialog).toBeHidden();
+});
+
+test('responsive navigation restores labels on mobile and hides closed links from focus', async ({ page }) => {
+  test.skip(!useMockApi, 'Uses isolated navigation fixtures');
+  await page.setViewportSize({width:1280,height:600});
+  await loginAs(page, roles[3]);
+  await page.getByRole('button',{name:'收起侧栏',exact:true}).click();
+  await page.setViewportSize({width:390,height:700});
+  await expect(page.locator('.ds-app-shell__sidebar')).toHaveAttribute('inert','');
+  await page.getByRole('button',{name:'打开导航',exact:true}).click();
+  await expect(page.locator('.ds-sidebar.is-collapsed')).toHaveCount(0);
+  await expect(page.locator('.ds-sidebar').getByText('AI 对话',{exact:true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ds-app-shell__sidebar')).toHaveAttribute('inert','');
+  await page.setViewportSize({width:1280,height:600});
+  await expect(page.locator('.ds-sidebar.is-collapsed')).toHaveCount(1);
+});
+
+test('responsive public pages keep forms and legal navigation reachable', async ({ page, isMobile }, info) => {
+  test.skip(!useMockApi, 'Uses isolated public fixtures');
+  test.setTimeout(90000);
+  await installMockApi(page, roles[3]);
+  const {inspectResponsiveLayout}=await import('./responsive-layout');
+  const paths=['/login','/register/ABCD2345','/activate#token=responsive-test-token','/legal/privacy','/legal/terms','/legal/cookies','/legal/acceptable-use'];
+  const sizes=isMobile?[{width:320,height:568},{width:390,height:700}]:[{width:1280,height:600},{width:844,height:390}];
+  for(const size of sizes){
+    await page.setViewportSize(size);
+    for(const path of paths){
+      await page.goto(path,{waitUntil:'networkidle'});
+      const geometry=await inspectResponsiveLayout(page);
+      expect(geometry.horizontalOverflow,`${path} ${size.width}`).toBe(false);
+      expect(geometry.clippedControls,`${path} ${size.width}`).toEqual([]);
+    }
+  }
+  await page.screenshot({path:info.outputPath('public-page.png')});
+});
+
+test('responsive date range popup fits phone and landscape windows', async ({page,isMobile},info) => {
+  test.skip(!useMockApi, 'Uses isolated usage fixtures');
+  await loginAs(page,roles[3],'/customer/usage');
+  await page.setViewportSize(isMobile?{width:320,height:568}:{width:844,height:390});
+  await page.getByRole('button',{name:'自定义',exact:true}).click();
+  await page.getByRole('combobox',{name:'开始时间',exact:true}).click();
+  const popup=page.locator('.el-picker__popper:visible');
+  await expect(popup).toBeVisible();
+  const dates=popup.locator('.el-date-range-picker__content.is-left td.available:not(.prev-month):not(.next-month)');
+  await dates.nth(0).click();
+  await dates.nth(1).click();
+  await page.screenshot({path:info.outputPath('date-range.png'),animations:'disabled'});
+  await expect.poll(async () => { const r=await popup.boundingBox(); const size=page.viewportSize()!; return !!r && r.x>=-1 && r.y>=-1 && r.x+r.width<=size.width+1 && r.y+r.height<=size.height+1; }).toBe(true);
+  const confirm=popup.locator('.el-picker-panel__footer button').last();
+  await confirm.scrollIntoViewIfNeeded();
+  await expect(confirm).toBeInViewport({ratio:1});
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1)).toBe(true);
+  await page.keyboard.press('Escape');
+});

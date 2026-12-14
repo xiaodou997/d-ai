@@ -300,3 +300,40 @@ the repository audit. Check those consumers for the deployment before opting
 out. Replicas still using snapshots can keep writing them during a rolling
 restart. Existing entries expire under their 60-second TTL. To roll back,
 remove the setting or set it to false and restart the affected instances.
+
+## Request-path follow-up (2026-12-10)
+
+On the working tree based on `bb67a454`, the diagnostic capture query first
+finds the registered thread, assistant-run thread and async task targets. It
+checks live consent and request ownership on those candidates within the same
+statement. In a PostgreSQL 16.15 fixture with 16,301 tasks and 300 live grants,
+the generic-plan median for a miss fell from 104.15 to 0.090 ms. One hit fell
+from 101.23 to 2.91 ms. With zero grants, a miss took 0.058 versus 0.074 ms.
+These are six interleaved warm server execution timings per case, with
+planning and network time excluded.
+
+A local Responses stream with 1,024 text deltas and a terminal usage frame
+took 4.71–4.85 ms before and 2.17–2.26 ms after reusing its terminal outcome
+and skipping unnecessary semantic and choice parsing. Each of two rounds
+processed 200 streams on an M1 Max with GOMAXPROCS=4, an in-memory upstream
+and response recorder, and no financial store. Allocation fell from 2.78 to
+1.95 MB/stream.
+
+Registration, seal and late delivery now commit once each for an existing,
+owned execution record, including the single-candidate case. Posting still
+commits separately. Missing recovery detail is registered durably before
+sealing is retried. The storage fixture checks both balances and the posted
+count. On one PostgreSQL CPU and 512 MiB with durability enabled, two
+100-request blocks per revision gave 73.44–75.13 versus 61.70–75.47 posted/s.
+A second, 200-request series in reverse block order gave 12.08–14.69 versus
+16.56–19.57 posted/s. This establishes fewer transactions and allocations,
+with insufficient evidence for a sustained throughput improvement.
+
+A Portal fixture with 20 versioned previews checks one metadata request and
+zero additional blob reads at the next 30-second refresh. The runtime route
+tests use real task ownership and stored image files. In a separate authenticated
+HTTP-handler fixture, 20 valid 128×128 private PNG previews returned 1,315,260
+body bytes across 20 GETs. Rechecking the same 20 versions used one 1,631-byte
+POST body and a 1,380-byte response, excluding headers in both cases. Legacy remote sources
+are rechecked individually so a single metadata request cannot trigger a
+batch of outbound downloads. A version change requires a new authorized GET.

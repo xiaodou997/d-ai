@@ -1,16 +1,17 @@
 {
   "name": "dai",
-  "version": "0.3.27",
+  "version": "0.4.5",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
   "description": "D-AI — 统一 AI 服务（单后端 + 单 Portal，单二进制部署）",
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "dev:frontend": "vite --config apps/portal/vite.config.ts",
-    "build:frontend": "node apps/portal/scripts/validate-portal-architecture.mjs && node apps/portal/scripts/validate-source-styles.mjs && vite build --config apps/portal/vite.config.ts && node apps/portal/scripts/validate-built-styles.mjs && node apps/portal/scripts/validate-bundle-size.mjs",
-    "build:portal-static": "node apps/portal/scripts/validate-portal-architecture.mjs && node apps/portal/scripts/validate-source-styles.mjs && DAI_PORTAL_OUT_DIR=../../release/portal vite build --config apps/portal/vite.config.ts && DAI_PORTAL_DIST=../../../release/portal node apps/portal/scripts/validate-built-styles.mjs && DAI_PORTAL_DIST=../../../release/portal node apps/portal/scripts/validate-bundle-size.mjs && bash scripts/checksum_portal.sh release/portal",
+    "dev:frontend": "bun run build:presentation-editor && vite --config apps/portal/vite.config.ts",
+    "build:frontend": "bun run build:presentation-editor && node apps/portal/scripts/validate-portal-architecture.mjs && node apps/portal/scripts/validate-source-styles.mjs && vite build --config apps/portal/vite.config.ts && node apps/portal/scripts/validate-built-styles.mjs && node apps/portal/scripts/validate-bundle-size.mjs",
+    "build:portal-static": "bun run build:presentation-editor && node apps/portal/scripts/validate-portal-architecture.mjs && node apps/portal/scripts/validate-source-styles.mjs && DAI_PORTAL_OUT_DIR=../../release/portal vite build --config apps/portal/vite.config.ts && DAI_PORTAL_DIST=../../../release/portal node apps/portal/scripts/validate-built-styles.mjs && DAI_PORTAL_DIST=../../../release/portal node apps/portal/scripts/validate-bundle-size.mjs && bash scripts/checksum_portal.sh release/portal",
     "test:e2e": "playwright test --config=e2e/playwright.config.ts",
+    "test:responsive": "playwright test --config=e2e/playwright.config.ts e2e/portal.spec.ts e2e/lanmiao.spec.ts e2e/image-studio-responsive.spec.ts --grep 'responsive|image downloads'",
     "test:e2e:install": "playwright install chromium",
     "validate:portal-architecture": "node apps/portal/scripts/validate-portal-architecture.mjs",
     "validate:portal-styles": "node apps/portal/scripts/validate-source-styles.mjs",
@@ -19,7 +20,10 @@
     "generate:api": "node apps/portal/scripts/generate.mjs --generate",
     "ensure:api": "node apps/portal/scripts/generate.mjs --ensure && node apps/portal/scripts/check-openapi-contract.mjs",
     "typecheck": "vue-tsc --noEmit -p apps/portal/tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:presentation-editor": "vite build --config apps/presentation-editor/vite.config.ts",
+    "build:presentation-preview": "DAI_PRESENTATION_PREVIEW=1 DAI_PORTAL_OUT_DIR=../../release/presentation-preview DAI_PORTAL_DIST=../../../release/presentation-preview bun run build:frontend",
+    "build:content-page-preview": "DAI_CONTENT_PAGE_PREVIEW=1 DAI_PORTAL_OUT_DIR=../../release/content-page-preview DAI_PORTAL_DIST=../../../release/content-page-preview bun run build:frontend"
   },
   "engines": {
     "bun": ">=1.4.5"
@@ -36,10 +40,13 @@
     "tailwindcss": "^4.3.2",
     "vue": "3.5.47",
     "vue-router": "^5.1.0",
-    "vue-sonner": "^2.0.9"
+    "vue-sonner": "^2.0.9",
+    "@dai/pptist": "github:pipipi-pikachu/PPTist#04e06cb397b7f146c6e3e4f62ccddc0b72c041d2"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.10.2",
+    "@iconify-json/icon-park-outline": "1.2.4",
+    "@iconify-json/icon-park-solid": "1.2.2",
     "@playwright/test": "1.55.1",
     "@tailwindcss/vite": "^4.3.2",
     "@types/node": "^24.13.2",
@@ -49,9 +56,11 @@
     "@vue/test-utils": "2.4.6",
     "@vue/tsconfig": "^0.7.0",
     "happy-dom": "21.0.4",
+    "jsdom": "26.1.0",
     "openapi-typescript": "7.10.1",
-    "postcss": "^8.5.16",
+    "sass": "1.93.2",
     "typescript": "^6.0.3",
+    "unplugin-icons": "22.5.0",
     "unplugin-vue-components": "^32.1.0",
     "vite": "^8.4.1",
     "vitest": "4.1.12",

@@ -24,7 +24,7 @@ describe("buildApiKeyUsageFiles", () => {
 
     expect(config.content).toBe(buildCodexConfig({ baseUrl: options.baseUrl }));
     expect(config.content).toContain('model = "gpt-6.1-sol"');
-    expect(config.content).toContain('model_reasoning_effort = "xhigh"');
+    expect(config.content).not.toContain("model_reasoning_effort");
     expect(config.content).not.toContain("web_search");
     expect(config.content).not.toContain("disable_response_storage");
     expect(config.content).not.toContain("service_tier");

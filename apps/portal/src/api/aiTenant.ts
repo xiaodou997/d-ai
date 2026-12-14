@@ -675,7 +675,8 @@ function toWorkspaceImageJob(value: WorkspaceImageJobTransport): ConsoleImageJob
     error_message: value.error_message,
     error_reason: value.error_reason,
     created_at: value.created_at,
-    completed_at: value.completed_at
+    completed_at: value.completed_at,
+    expires_at: value.expires_at
   };
 }
 
@@ -1315,7 +1316,7 @@ export const runtimeChatApi = {
     return aiTenantApi.listWorkspaceChatModels().then((res) => res.items ?? []);
   },
   listSessions() {
-    return aiTenantApi.listWorkspaceChatSessions().then((res) => res.items ?? []);
+    return aiTenantApi.listWorkspaceChatSessions().then((res) => (res.items ?? []).filter(session => !session.assistant_bound));
   },
   createSession(body: {
     model_code: string;
@@ -1333,6 +1334,9 @@ export const runtimeChatApi = {
 };
 
 export const runtimeImageApi = {
+  readAsset: runtimeTransport.readAsset,
+  previewVersions: runtimeTransport.previewVersions,
+  assetIdentity: () => useAuthStore().accessToken,
   async listModels(signal?: AbortSignal) {
     return runtimeTransport.request<ConsoleImageModel[]>("GET", `${runtimeBasePath}/images/models`, undefined, undefined, signal);
   },

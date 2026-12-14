@@ -158,6 +158,51 @@ func TestRuntimeRouteSelectorAppliesSubscriptionGroupsBeforePlanning(t *testing.
 	}
 }
 
+func TestRuntimeRouteSelectorCompactionNeedsNativeResponses(t *testing.T) {
+	chat := plannedDirectTarget("chat", "group", 0, "chat")
+	native := plannedDirectTarget("responses", "group", 0, "responses")
+	native.Binding.ModelBinding.RequestSurface = surface.OpenAIResponses
+	native.Binding.ModelBinding.ResponseSurface = surface.OpenAIResponses
+	for _, tc := range []struct {
+		name, path, body        string
+		requiresNative, classic bool
+	}{
+		{"standalone", "/responses/compact", `{"input":"hello"}`, true, true},
+		{"trigger", "/v1/responses", `{"input":[{"type":"compaction_trigger"}]}`, true, false},
+		{"replay", "/responses", `{"input":[{"type":"compaction"}]}`, true, false},
+		{"legacy replay", "/responses", `{"input":[{"type":"compaction_summary"}]}`, true, false},
+		{"context replay", "/responses", `{"input":[{"type":"context_compaction"}]}`, true, false},
+		{"escaped type", "/responses", `{"input":[{"type":"\u0063ompaction_trigger"}]}`, true, false},
+		{"nested", "/v1/responses", `{"input":[{"type":"message","content":[{"type":"compaction_trigger"}]}]}`, false, false},
+		{"text", "/v1/responses", `{"input":"what is compaction?"}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &serving.Request{Subject: &coreidentity.Subject{TenantID: "tenant"}, ClientProtocol: domain.ProtocolOpenAIResponses, RuntimeCapability: catalog.CapabilityChat, ClientPath: tc.path, Envelope: &serving.RequestEnvelope{ClientBody: []byte(tc.body)}}
+			planner := &routePlannerStub{plan: coreruntime.RoutePlan{Candidates: []coreruntime.PlannedTarget{chat, native}}}
+			selector := NewRuntimeRouteSelector(planner, nil)
+			candidates, err := selector.SelectCandidates(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.requiresNative {
+				if len(candidates) != 2 {
+					t.Fatalf("ordinary request lost its conversion route: %+v", candidates)
+				}
+				return
+			}
+			if len(candidates) != 1 || candidates[0].RouteID != "responses" || strings.HasSuffix(candidates[0].Operation, ":compact") != tc.classic {
+				t.Fatalf("compaction route: %+v", candidates)
+			}
+			planner.plan.Candidates = []coreruntime.PlannedTarget{chat}
+			_, err = selector.SelectCandidates(t.Context(), req)
+			var apiErr *serving.APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != "no_compaction_route" {
+				t.Fatalf("expected no_compaction_route, got %v", err)
+			}
+		})
+	}
+}
+
 func TestBuildRuntimeServingRequestNormalizesImageMetadata(t *testing.T) {
 	body := []byte(`{"model":"gpt-image-1","n":3,"size":"1024x1024"}`)
 	httpReq := httptest.NewRequest("POST", "/v1/images/generations", strings.NewReader(string(body)))

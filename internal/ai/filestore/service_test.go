@@ -443,3 +443,43 @@ func (r *memoryRepository) finalizeExpired(_ context.Context, ids []string, owne
 	}
 	return assetsDeleted, linksDeleted, nil
 }
+
+func TestGeneratedImageDeadlineOverridesStorageDefaultsAndNeverRefreshesTaskTTL(t *testing.T) {
+	repo := newMemoryRepository()
+	calls := 0
+	store, e := newService(repo, Config{StorageDir: t.TempDir(), AssetTTL: 30 * 24 * time.Hour, GeneratedImageTTL: func(context.Context) (time.Duration, error) { calls++; return time.Hour, nil }})
+	if e != nil {
+		t.Fatal(e)
+	}
+	imageBody := []byte(`{"data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/lAAAAABJRU5ErkJggg=="}]}`)
+	if _, e = store.NormalizeImageResponse(t.Context(), imageBody, "url"); e != nil {
+		t.Fatal(e)
+	}
+	for _, a := range repo.assets {
+		if time.Until(a.expiresAt) > time.Hour || time.Until(a.expiresAt) < 59*time.Minute {
+			t.Fatal("generated image used generic file TTL", a.expiresAt)
+		}
+	}
+	fixed := time.Now().Add(48 * time.Hour).Truncate(time.Microsecond)
+	if _, e = store.NormalizeImageResponse(WithImageExpiry(t.Context(), &fixed), imageBody, "url"); e != nil {
+		t.Fatal(e)
+	}
+	matched := false
+	for _, a := range repo.assets {
+		matched = matched || a.expiresAt.Equal(fixed)
+	}
+	if !matched || calls != 1 {
+		t.Fatal("task deadline was recomputed", matched, calls)
+	}
+	past := time.Now().Add(-time.Second)
+	if _, e = store.NormalizeImageResponse(WithImageExpiry(t.Context(), &past), imageBody, "url"); e == nil {
+		t.Fatal("expired generation created new bytes")
+	}
+	if len(repo.assets) != 2 {
+		t.Fatal("expired generation persisted metadata", len(repo.assets))
+	}
+	entries, e := os.ReadDir(store.storageDir)
+	if e != nil || len(entries) != 2 {
+		t.Fatal("expired generation left bytes", len(entries), e)
+	}
+}

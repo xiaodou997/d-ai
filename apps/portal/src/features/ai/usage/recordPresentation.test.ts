@@ -47,3 +47,11 @@ it("formats duration boundaries and unavailable values", () => {
   expect(ms(6172)).toBe("6.2 秒"); expect(ms(59999)).toBe("1 分");
   expect(ms(100665)).toBe("1 分 40.7 秒"); expect(ms(120000)).toBe("2 分");
 });
+
+it("shows service-tier receipts to customers and explains missing reports", () => {
+  const record = { pricing: { tier_receipt: { requested: "ultrafast", settled: "ultrafast", basis: "unreported" } } } as unknown as RequestRecord;
+  expect(receiptFacts(record, "customer")).toEqual(expect.arrayContaining([
+    { label: "请求档位", value: "ultrafast" }, { label: "上游回执", value: "未回报" },
+    { label: "档位依据", value: "上游未回报，沿用请求档位" }
+  ]));
+});

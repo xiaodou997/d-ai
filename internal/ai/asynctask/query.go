@@ -44,6 +44,7 @@ type TaskView struct {
 	CreatedAt   time.Time
 	StartedAt   *time.Time
 	CompletedAt *time.Time
+	ExpiresAt   *time.Time
 }
 
 // ListFilter selects one newest-first page. StartingAfter is the task id at the
@@ -87,6 +88,7 @@ func viewFromRow(row taskRow) TaskView {
 		CreatedAt:      row.CreatedAt,
 		StartedAt:      row.StartedAt,
 		CompletedAt:    row.CompletedAt,
+		ExpiresAt:      row.ExpiresAt,
 	}
 }
 
@@ -108,7 +110,7 @@ func (e *Engine) Get(ctx context.Context, viewer identity.Subject, taskID string
 		// ids must not learn which ones exist.
 		return TaskView{}, ErrNotFound
 	}
-	return viewFromRow(row), nil
+	return viewForViewer(viewer, row), nil
 }
 
 // Inspect returns a current task without applying caller visibility. It is for
@@ -162,6 +164,7 @@ func (e *Engine) List(ctx context.Context, viewer identity.Subject, filter ListF
 	}
 
 	rows, err := e.store.list(ctx, listRecord{
+		ViewerScope: viewer.Scope, ViewerUserID: viewer.UserID,
 		TenantID:   viewer.TenantID,
 		OwnerScope: ownerScope,
 		UserID:     ownerUserID,
@@ -179,7 +182,7 @@ func (e *Engine) List(ctx context.Context, viewer identity.Subject, filter ListF
 	}
 	data := make([]TaskView, 0, len(rows))
 	for _, row := range rows {
-		data = append(data, viewFromRow(row))
+		data = append(data, viewForViewer(viewer, row))
 	}
 	return ListResult{Data: data, HasMore: hasMore}, nil
 }
@@ -241,7 +244,7 @@ func (e *Engine) Cancel(ctx context.Context, viewer identity.Subject, taskID str
 	if row.ExpiresAt != nil && !row.ExpiresAt.After(time.Now()) {
 		return TaskView{}, ErrNotFound
 	}
-	if !visible(viewer, row) {
+	if !ownsTask(viewer, row) {
 		return TaskView{}, ErrNotFound
 	}
 	if row.Status != domain.TaskPending && row.Status != domain.TaskRunning {
@@ -284,7 +287,7 @@ func (e *Engine) DeleteTerminal(ctx context.Context, viewer identity.Subject, ta
 	if row.ExpiresAt != nil && !row.ExpiresAt.After(time.Now()) {
 		return ErrNotFound
 	}
-	if !visible(viewer, row) {
+	if !ownsTask(viewer, row) {
 		return ErrNotFound
 	}
 	if !isTerminal(row.Status) {
@@ -311,6 +314,8 @@ func isTerminal(status domain.TaskStatus) bool {
 
 func taskFromRow(row taskRow) Task {
 	return Task{
+		CreatedAt: row.CreatedAt,
+		ExpiresAt: row.ExpiresAt,
 		ID:        row.ID,
 		Type:      row.Type,
 		ModelCode: row.ModelCode,
@@ -328,5 +333,22 @@ func visible(viewer identity.Subject, row taskRow) bool {
 	if viewer.Scope == identity.ScopeUser {
 		return viewer.UserID != "" && viewer.UserID == row.UserID
 	}
+	if row.OwnerOnly {
+		return viewer.Scope == identity.ScopeTenant && row.UserID == ""
+	}
 	return true
+}
+
+// Operational visibility never implies access to another user's content.
+func ownsTask(viewer identity.Subject, row taskRow) bool {
+	return viewer.TenantID != "" && viewer.TenantID == row.TenantID && ((viewer.Scope == identity.ScopeUser && viewer.UserID != "" && viewer.UserID == row.UserID) || (viewer.Scope == identity.ScopeTenant && row.UserID == ""))
+}
+func viewForViewer(viewer identity.Subject, row taskRow) TaskView {
+	v := viewFromRow(row)
+	if !ownsTask(viewer, row) {
+		v.Input, v.Output, v.Metadata = nil, nil, nil
+		v.IdempotencyKey, v.WebhookURL = "", ""
+		v.ErrorMessage = ""
+	}
+	return v
 }

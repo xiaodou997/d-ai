@@ -42,6 +42,9 @@ release. The license files shipped by each dependency are authoritative.
 | Scope | Dependency | Resolved version | License |
 |---|---|---:|---|
 | development | `@axe-core/playwright` | `4.10.2` | MPL-2.0 |
+| production | `@dai/pptist` (upstream PPTist) | `04e06cb397b7f146c6e3e4f62ccddc0b72c041d2` | AGPL-3.0 |
+| development / bundled icons | `@iconify-json/icon-park-outline` | `1.2.4` | Apache-2.0 |
+| development / bundled icons | `@iconify-json/icon-park-solid` | `1.2.2` | Apache-2.0 |
 | development | `@playwright/test` | `1.55.1` | Apache-2.0 |
 | production | `@element-plus/icons-vue` | `2.3.2` | MIT |
 | production | `dompurify` | `3.5.1` | Apache-2.0 OR MPL-2.0 |
@@ -63,9 +66,11 @@ release. The license files shipped by each dependency are authoritative.
 | development | `@vue/test-utils` | `2.4.6` | MIT |
 | development | `@vue/tsconfig` | `0.7.0` | MIT |
 | development | `happy-dom` | `21.0.4` | MIT |
+| development | `jsdom` | `26.1.0` | MIT |
 | development | `openapi-typescript` | `7.10.1` | MIT |
-| development | `postcss` | `8.5.25` | MIT |
+| development | `sass` | `1.93.2` | MIT |
 | development | `typescript` | `6.0.3` | Apache-2.0 |
+| development | `unplugin-icons` | `22.5.0` | MIT |
 | development | `unplugin-vue-components` | `32.1.0` | MIT |
 | development | `vite` | `8.4.1` | MIT |
 | development | `vitest` | `4.1.12` | MIT |
@@ -73,6 +78,11 @@ release. The license files shipped by each dependency are authoritative.
 
 ## Distribution Notes
 
+- PPTist is built as an isolated editor from the exact revision above. Its
+  LICENSE is copied to `presentation-editor/LICENSE.txt`; integration and
+  adapter sources are in `apps/presentation-editor`. Upstream fonts and demo
+  images are not bundled. The existing D-AI commercial terms do not replace
+  the third-party dependency's license.
 - DOMPurify is available under either Apache-2.0 or MPL-2.0; D-AI distributions
   may rely on the Apache-2.0 option.
 - Frontend build tooling includes MPL-2.0 components such as Lightning CSS.

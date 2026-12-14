@@ -11,6 +11,8 @@ export interface CreatePortalRuntimeTransportOptions {
 }
 
 export interface PortalRuntimeTransport {
+  readAsset: (source: string, signal?: AbortSignal, onVersion?: (version: string) => void) => Promise<Blob>;
+  previewVersions: (sources: string[], signal: AbortSignal) => Promise<string[]>;
   request: <T>(
     method: string,
     path: string,
@@ -142,10 +144,55 @@ export function createPortalRuntimeTransport(options: CreatePortalRuntimeTranspo
   }
 
   return {
+    readAsset,
+    previewVersions,
     request,
     formRequest,
     streamChatMessage
   };
+
+  function privateImageURL(source: string) {
+    const base = new URL(options.baseUrl() || "/", window.location.origin);
+    const target = new URL(source, window.location.origin);
+    const prefix = `${base.pathname.replace(/\/$/, "")}${runtimeBasePath}/images/tasks/`;
+    if (target.origin !== base.origin || !target.pathname.startsWith(prefix) ||
+      !/\/images\/tasks\/[a-f0-9-]{36}\/assets\/\d+\/(original|preview)$/.test(target.pathname)) {
+      throw new Error("不支持的图片地址");
+    }
+    target.search = "";
+    return target;
+  }
+
+  async function readAsset(source: string, signal?: AbortSignal, onVersion?: (version: string) => void): Promise<Blob> {
+    const target = privateImageURL(source);
+    const response = await executeWithRecovery(() => fetch(target.toString(), {
+      headers: runtimeHeaders(), signal, cache: "no-store", redirect: "error", credentials: "omit"
+    }));
+    if (!response?.ok) throw new Error("图片访问已失效，请刷新重试。");
+    const blob = await response.blob();
+    const version = response.headers.get("ETag")?.match(/^"((?:remote-)?[a-f0-9]{64})"$/)?.[1];
+    if (version) onVersion?.(version);
+    return blob;
+  }
+
+  async function previewVersions(sources: string[], signal: AbortSignal): Promise<string[]> {
+    const items = sources.map(source => {
+      const match = privateImageURL(source).pathname.match(/\/tasks\/([a-f0-9-]{36})\/assets\/(\d+)\/(preview|original)$/);
+      if (!match) throw new Error("不支持的图片预览地址");
+      return { task_id: match[1], index: Number(match[2]), variant: match[3] };
+    });
+    const url = joinUrl(options.baseUrl(), runtimeBasePath + "/images/preview-versions");
+    const response = await executeWithRecovery(() => fetch(url, {
+      method: "POST", headers: runtimeHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ items }), signal, cache: "no-store", redirect: "error", credentials: "omit"
+    }));
+    if (!response?.ok) throw new Error("图片复核失败");
+    const versions = await parseRuntimeEnvelope<string[]>(response);
+    if (!Array.isArray(versions) || versions.length !== items.length || !versions.every(v => typeof v === "string")) {
+      throw new Error("图片复核结果无效");
+    }
+    return versions;
+  }
 
   async function executeWithRecovery(execute: () => Promise<Response>): Promise<Response | null> {
     let response = await execute();

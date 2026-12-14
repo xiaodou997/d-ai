@@ -14,11 +14,14 @@ import (
 // particular provider's JSON envelope. The protocol-specific bridge handles
 // richer conversion; this observer only records settlement facts.
 func observeProviderStreamFrame(req *Request, payload []byte, eventType string) {
+	observeProviderStreamOutcome(req, formats.InspectStreamOutcome(payload, eventType))
+}
+
+func observeProviderStreamOutcome(req *Request, outcome formats.StreamOutcome) {
 	if req == nil {
 		return
 	}
 	initializeSettlementState(req)
-	outcome := formats.InspectStreamOutcome(payload, eventType)
 	if outcome.Event == "[DONE]" && req.Candidate != nil && req.Candidate.Protocol == domain.ProtocolOpenAIResponses {
 		return // Responses requires an explicit response terminal, not just EOF/[DONE].
 	}

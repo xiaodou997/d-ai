@@ -2,11 +2,13 @@ package transport
 
 import "github.com/danielgtaylor/huma/v2"
 import "xiaodou/dai/internal/ai/domain"
+import "xiaodou/dai/internal/ai/workspace/ports"
 
 // UsageHTTPDeps is the dependency boundary for management usage query
 // routes. Tenant, end-user and workspace routes receive shared query ports
 // through their own explicit modules.
 type UsageHTTPDeps struct {
+	Diagnostics                ports.DiagnosticLibrary
 	Records                    domain.RequestRecordRepository
 	Auth                       HTTPAuthDeps
 	UsageQueries               UsageQueryReader

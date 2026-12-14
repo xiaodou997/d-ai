@@ -37,10 +37,10 @@ describe('UpstreamAccountEditorDialog', () => {
     await wrapper.get('input[placeholder="如 OpenAI 官方 / 某中转"]').setValue('OpenAI')
     await wrapper.get('input[placeholder="https://api.example.com"]').setValue('https://api.openai.com')
     await wrapper.get('input[placeholder="输入上游 API Key（密文存储）"]').setValue('secret')
-    await wrapper.findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '创建并配置模型')!.trigger('click')
     await flushPromises()
     expect(api.createUpstreamAccount).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'OpenAI', price_book_id: 'active',
+      name: 'OpenAI', tenant_display_name: 'OpenAI', price_book_id: 'active', tenant_multiplier: 1,
       endpoints: [expect.objectContaining({ api_format: 'openai_responses', base_url: 'https://api.openai.com' })]
     }))
   })

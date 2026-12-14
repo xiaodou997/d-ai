@@ -9,6 +9,7 @@
        注：listCredentialPools/listPoolCredentials 接口本身不支持分页，本页不渲染 DsPagination。
 -->
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Plus, Refresh, Setting } from '@element-plus/icons-vue'
@@ -780,7 +781,7 @@ const expiryTone = (ms: any) => {
             <el-input v-model="credForm.refresh_token" type="textarea" :rows="2" />
           </el-form-item>
           <el-form-item label="到期时间">
-            <el-date-picker
+            <el-date-picker :popper-options="viewportPopperOptions"
               v-model="credForm.expires_at"
               type="datetime"
               value-format="x"

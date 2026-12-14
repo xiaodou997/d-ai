@@ -20,11 +20,8 @@ export const recordsApi = {
   summary(query: RecordQuery, signal?: AbortSignal) {
     return request<"ai-v2-record-summary">({ ...common, method: "GET", path: "/api/v2/request-summary", query, signal });
   },
-  startDebug(body: { tenant_id: string; api_key_id: string; model: string; hours: number }) {
-    return request<"ai-v2-debug-session">({ ...common, method: "POST", path: "/api/v2/request-debug-sessions", body });
-  },
-  debug(id: string, signal?: AbortSignal) {
-    return request<"ai-v2-debug-payload">({ ...common, method: "GET", path: `/api/v2/requests/${encodeURIComponent(id)}/debug`, pathParams: { requestID: id }, signal });
+  debug(id: string, grantID: string, signal?: AbortSignal) {
+    return request<"ai-v2-debug-payload">({ ...common, method: "GET", path: `/api/v2/requests/${encodeURIComponent(id)}/debug`, pathParams: { requestID: id }, query: { grant_id: grantID }, signal });
   },
   refund(id: string, reason: string) {
     return request<"ai-v2-refund-settlement">({ ...common, method: "POST", path: `/api/v2/billing/settlements/${encodeURIComponent(id)}/refund`, pathParams: { requestID: id }, body: { reason } });

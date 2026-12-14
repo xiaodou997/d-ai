@@ -30,6 +30,8 @@ const platform = vi.hoisted(() => ({
 
 vi.mock("@/api/aiTenant", () => ({ runtimeImageApi: tenantRuntimeApi, formatUSD: tenantFormatUSD }));
 vi.mock("@/api/aiCustomer", () => ({ runtimeImageApi: customerRuntimeApi, formatUSD: customerFormatUSD }));
+vi.mock("@/api/workspaceAssets", () => ({ assetsApi: { save: vi.fn() } }));
+vi.mock("../workbench/useWorkspaceContext", () => ({ useWorkspaceContext: () => ({ identity: { value: "test-identity" } }) }));
 vi.mock("@/api/request", () => ({ apiBaseUrl: "https://api.example.test" }));
 vi.mock("@/platform", () => platform);
 

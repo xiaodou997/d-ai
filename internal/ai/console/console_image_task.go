@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -17,6 +18,7 @@ import (
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	coreruntime "xiaodou/dai/internal/ai/core/runtime"
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/filestore"
 	"xiaodou/dai/internal/ai/gateway"
 	"xiaodou/dai/internal/ai/imageassets"
 	"xiaodou/dai/internal/ai/imageedit"
@@ -55,6 +57,7 @@ type consoleImageTaskAssets interface {
 }
 
 type consoleImageTaskHandler struct {
+	ttl       func(context.Context) (time.Duration, error)
 	resolver  consoleImageTaskResolver
 	operation string
 	replayer  consoleImageReplayer
@@ -72,11 +75,11 @@ func (s *Console) RegisterImageTaskHandlers(engine *asynctask.Engine) {
 	}
 	s.asyncTasks = engine
 	engine.Register(consoleImageGenerationTaskType, &consoleImageTaskHandler{
-		resolver: s, operation: "generation", replayer: s.gateway, assets: s.imageAssets,
-	}, asynctask.Options{MaxAttempts: 1, TTL: s.asyncTaskConfig.Retention})
+		ttl: s.imageTaskTTL, resolver: s, operation: "generation", replayer: s.gateway, assets: s.imageAssets,
+	}, asynctask.Options{MaxAttempts: 1, OwnerOnly: true, TTL: s.asyncTaskConfig.Retention})
 	engine.Register(consoleImageEditTaskType, &consoleImageTaskHandler{
-		resolver: s, operation: "edit", replayer: s.gateway, assets: s.imageAssets,
-	}, asynctask.Options{MaxAttempts: 1, TTL: s.asyncTaskConfig.Retention})
+		ttl: s.imageTaskTTL, resolver: s, operation: "edit", replayer: s.gateway, assets: s.imageAssets,
+	}, asynctask.Options{MaxAttempts: 1, OwnerOnly: true, TTL: s.asyncTaskConfig.Retention})
 }
 
 func (h *consoleImageTaskHandler) OnExpire(_ context.Context, task asynctask.Task) error {
@@ -95,7 +98,14 @@ func (h *consoleImageTaskHandler) Prepare(ctx context.Context, sub asynctask.Sub
 	if err != nil {
 		return asynctask.Prepared{}, err
 	}
-	return asynctask.Prepared{Input: resolved.Input, ModelCode: resolved.ModelCode}, nil
+	var ttl time.Duration
+	if h.ttl != nil {
+		ttl, err = h.ttl(ctx)
+		if err != nil {
+			return asynctask.Prepared{}, err
+		}
+	}
+	return asynctask.Prepared{Input: resolved.Input, ModelCode: resolved.ModelCode, TTL: ttl}, nil
 }
 
 func (h *consoleImageTaskHandler) Execute(ctx context.Context, task asynctask.Task) (asynctask.Result, error) {
@@ -127,7 +137,7 @@ func (h *consoleImageTaskHandler) Execute(ctx context.Context, task asynctask.Ta
 	replay.RequestID = task.RequestID
 	replay.BillingOriginAt = task.CreatedAt
 	replay.ExecutionMode = coreruntime.ExecutionModeAsync
-	result := h.replayer.Replay(ctx, replay)
+	result := h.replayer.Replay(filestore.WithImageExpiry(filestore.WithPrivateWebTask(ctx, task.ID), task.ExpiresAt), replay)
 	if err := ctx.Err(); err != nil {
 		return asynctask.Result{}, err
 	}
@@ -298,7 +308,7 @@ func (s *Console) handleConsoleImageCancelTask(w http.ResponseWriter, r *http.Re
 		}
 	}
 	dto := consoleImageTaskDTOFromView(view)
-	s.refreshConsoleImageAssetURLs(r.Context(), dto.Assets)
+	setPrivateImageAssetURLs(view.ID, dto.Assets)
 	writeOK(w, dto)
 }
 
@@ -334,7 +344,7 @@ func (s *Console) getConsoleImageTask(ctx context.Context, subject *coreidentity
 		return consoleImageTaskDTO{}, err
 	}
 	dto := consoleImageTaskDTOFromView(view)
-	s.refreshConsoleImageAssetURLs(ctx, dto.Assets)
+	setPrivateImageAssetURLs(view.ID, dto.Assets)
 	return dto, nil
 }
 
@@ -347,6 +357,9 @@ func (s *Console) getConsoleImageTaskView(ctx context.Context, subject coreident
 		return asynctask.TaskView{}, err
 	}
 	if view.Type != consoleImageGenerationTaskType && view.Type != consoleImageEditTaskType {
+		return asynctask.TaskView{}, asynctask.ErrNotFound
+	}
+	if !portalCanManageTask(subject, view) {
 		return asynctask.TaskView{}, asynctask.ErrNotFound
 	}
 	return view, nil
@@ -364,6 +377,10 @@ func consoleImageTaskDTOFromView(view asynctask.TaskView) consoleImageTaskDTO {
 	dto.ErrorMessage = view.ErrorMessage
 	dto.ErrorReason = domain.BalanceFailureReason(view.ErrorCode)
 	dto.CreatedAt = view.CreatedAt.UnixMilli()
+	if view.ExpiresAt != nil {
+		v := view.ExpiresAt.UnixMilli()
+		dto.ExpiresAt = &v
+	}
 	if view.CompletedAt != nil {
 		completedAt := view.CompletedAt.UnixMilli()
 		dto.CompletedAt = &completedAt

@@ -1,0 +1,5120 @@
+{
+  "format": "dai.presentation",
+  "version": 2,
+  "engineRevision": "04e06cb397b7f146c6e3e4f62ccddc0b72c041d2",
+  "design": {
+    "version": 1,
+    "styleId": "business",
+    "styleVersion": "1.0.0",
+    "compilerVersion": "1.0.0",
+    "source": "conversation",
+    "plan": {
+      "title": "蓝喵演示文稿：从想法到可编辑交付",
+      "pages": [
+        {
+          "kind": "cover",
+          "title": "让想法成为好演示",
+          "body": "内容先行，风格成体系。人与 AI 在同一份文稿中，共同完成每一次表达。",
+          "points": []
+        },
+        {
+          "kind": "statement",
+          "title": "好演示需要内容与设计一起成形",
+          "body": "内容回答讲什么，结构决定怎样讲，视觉帮助观众看懂。只有把三者连起来，生成的页面才值得继续打磨。",
+          "points": [
+            {
+              "title": "内容有重点",
+              "body": "围绕听众与目标，明确每页最需要传达的一个判断。"
+            },
+            {
+              "title": "结构有节奏",
+              "body": "在观点、证据、流程与对比之间，组织叙事的变化。"
+            },
+            {
+              "title": "画面可接手",
+              "body": "保留独立文字和图形，让用户能继续修改细节。"
+            }
+          ]
+        },
+        {
+          "kind": "columns",
+          "title": "把风格积累成下一次创作的起点",
+          "body": "可复用风格由视觉规范、版式与容量规则共同构成。",
+          "points": [
+            {
+              "title": "视觉规范",
+              "body": "统一字体、色彩和层级，让不同页面保持同一种气质。"
+            },
+            {
+              "title": "版式家族",
+              "body": "按内容任务组织封面、观点、流程、对比和收尾页面。"
+            },
+            {
+              "title": "内容槽位",
+              "body": "为标题、正文和要点规定容量，长文案先调整再排版。"
+            }
+          ]
+        },
+        {
+          "kind": "process",
+          "title": "先确认方向，再生成完整文稿",
+          "body": "将一次生成拆成清楚的创作阶段，每一步都保留用户的判断。",
+          "points": [
+            {
+              "title": "明确目标",
+              "body": "输入主题、听众与材料，说明希望达成的结论。"
+            },
+            {
+              "title": "规划内容",
+              "body": "生成十页内容安排，确定页面任务和关键要点。"
+            },
+            {
+              "title": "选择风格",
+              "body": "使用相同内容比较风格，确认版式与表达气质。"
+            },
+            {
+              "title": "进入画布",
+              "body": "继续修改文字、调整元素，并保存可编辑工程。"
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "让每次修改都能够被接住",
+          "body": "AI 提出建议，用户保留决定权。画布、工程和历史版本需要保持一致。",
+          "points": []
+        },
+        {
+          "kind": "comparison",
+          "title": "明确人与 AI 的协作边界",
+          "body": "生成速度与编辑自由需要同时保留，避免一次重生成覆盖已有调整。",
+          "points": [
+            {
+              "title": "AI 生成",
+              "body": "输出结构化内容与页面任务，提供可校验的修改建议。"
+            },
+            {
+              "title": "浏览器排版",
+              "body": "按照选定风格编译页面，检查文字容量并展示实际效果。"
+            },
+            {
+              "title": "人工编辑",
+              "body": "在画布中修改文字、位置和尺寸，编辑后的画面成为工程依据。"
+            },
+            {
+              "title": "版本保存",
+              "body": "记录云端版本，遇到并发修改时停止覆盖并保留本机草稿。"
+            }
+          ]
+        },
+        {
+          "kind": "columns",
+          "title": "三种视觉方向适应不同表达",
+          "body": "选择风格时，先考虑内容结构与听众，再考虑个人审美偏好。",
+          "points": [
+            {
+              "title": "科技蓝图",
+              "body": "深色画布与结构连线，适合技术路径、系统结构与流程说明。"
+            },
+            {
+              "title": "杂志图文",
+              "body": "暖纸色、宋体与非对称留白，适合品牌故事和观点表达。"
+            },
+            {
+              "title": "商务数据",
+              "body": "蓝绿层级与信息矩阵，适合方案比较和业务汇报。"
+            }
+          ]
+        },
+        {
+          "kind": "process",
+          "title": "让生成过程可以恢复与追踪",
+          "body": "任务与工程分别保存，刷新页面后可继续处理已完成的设计内容。",
+          "points": [
+            {
+              "title": "提交任务",
+              "body": "固定一次请求的标识，避免网络异常导致重复提交。"
+            },
+            {
+              "title": "后台生成",
+              "body": "沿用平台模型权限与计费，返回结构化设计内容。"
+            },
+            {
+              "title": "编译检查",
+              "body": "浏览器形成可编辑画面，提示需要人工调整的文字。"
+            },
+            {
+              "title": "保存交付",
+              "body": "保存工程并导出 PPTX，检查文本和图形仍可编辑。"
+            }
+          ]
+        },
+        {
+          "kind": "statement",
+          "title": "用完整流程检验产品，而不止看样图",
+          "body": "从十页生成到重新打开工程，每一步都需要验证数据和画面的一致性。",
+          "points": [
+            {
+              "title": "可继续编辑",
+              "body": "确认文字、图片和图形保留独立对象。"
+            },
+            {
+              "title": "可安全恢复",
+              "body": "验证撤销、历史版本与多窗口保存冲突。"
+            },
+            {
+              "title": "可真实交付",
+              "body": "在 PowerPoint 中检查导出效果与编辑能力。"
+            }
+          ]
+        },
+        {
+          "kind": "closing",
+          "title": "从一份好文稿开始积累",
+          "body": "先打通可靠的创作流程，再把经过使用验证的设计沉淀为风格。每一次打磨，都能成为下一次的经验。",
+          "points": []
+        }
+      ]
+    },
+    "bindings": [
+      {
+        "slideId": "p1",
+        "elementId": "p1-e3",
+        "page": 0,
+        "slot": "title",
+        "geometry": [
+          64,
+          170,
+          728,
+          250
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p1",
+        "elementId": "p1-e5",
+        "page": 0,
+        "slot": "body",
+        "geometry": [
+          64,
+          480,
+          714,
+          146
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e2",
+        "page": 1,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e3",
+        "page": 1,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e5",
+        "page": 1,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          64,
+          391,
+          351,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e6",
+        "page": 1,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          64,
+          456,
+          351,
+          145
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e7",
+        "page": 1,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          458.6666666666667,
+          391,
+          351,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e8",
+        "page": 1,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          458.6666666666667,
+          456,
+          351,
+          145
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e9",
+        "page": 1,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          853.3333333333334,
+          391,
+          351,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p2",
+        "elementId": "p2-e10",
+        "page": 1,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          853.3333333333334,
+          456,
+          351,
+          145
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e2",
+        "page": 2,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e3",
+        "page": 2,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e8",
+        "page": 2,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          84,
+          392,
+          296,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e9",
+        "page": 2,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          420,
+          392,
+          766,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e11",
+        "page": 2,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          84,
+          474,
+          296,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e12",
+        "page": 2,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          420,
+          474,
+          766,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e15",
+        "page": 2,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          84,
+          556,
+          296,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p3",
+        "elementId": "p3-e16",
+        "page": 2,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          420,
+          556,
+          766,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e2",
+        "page": 3,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e3",
+        "page": 3,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e6",
+        "page": 3,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          80,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e7",
+        "page": 3,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          80,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e10",
+        "page": 3,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          374.5,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e11",
+        "page": 3,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          374.5,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e14",
+        "page": 3,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          669,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e15",
+        "page": 3,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          669,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e18",
+        "page": 3,
+        "slot": "pointTitle",
+        "point": 3,
+        "geometry": [
+          963.5,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p4",
+        "elementId": "p4-e19",
+        "page": 3,
+        "slot": "pointBody",
+        "point": 3,
+        "geometry": [
+          963.5,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p5",
+        "elementId": "p5-e3",
+        "page": 4,
+        "slot": "title",
+        "geometry": [
+          64,
+          170,
+          728,
+          250
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p5",
+        "elementId": "p5-e5",
+        "page": 4,
+        "slot": "body",
+        "geometry": [
+          64,
+          480,
+          714,
+          146
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e2",
+        "page": 5,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e3",
+        "page": 5,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e8",
+        "page": 5,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          84,
+          392,
+          296,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e9",
+        "page": 5,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          420,
+          392,
+          766,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e11",
+        "page": 5,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          84,
+          453.5,
+          296,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e12",
+        "page": 5,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          420,
+          453.5,
+          766,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e15",
+        "page": 5,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          84,
+          515,
+          296,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e16",
+        "page": 5,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          420,
+          515,
+          766,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e18",
+        "page": 5,
+        "slot": "pointTitle",
+        "point": 3,
+        "geometry": [
+          84,
+          576.5,
+          296,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p6",
+        "elementId": "p6-e19",
+        "page": 5,
+        "slot": "pointBody",
+        "point": 3,
+        "geometry": [
+          420,
+          576.5,
+          766,
+          50.5
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e2",
+        "page": 6,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e3",
+        "page": 6,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e8",
+        "page": 6,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          84,
+          392,
+          296,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e9",
+        "page": 6,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          420,
+          392,
+          766,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e11",
+        "page": 6,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          84,
+          474,
+          296,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e12",
+        "page": 6,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          420,
+          474,
+          766,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e15",
+        "page": 6,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          84,
+          556,
+          296,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p7",
+        "elementId": "p7-e16",
+        "page": 6,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          420,
+          556,
+          766,
+          71
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e2",
+        "page": 7,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e3",
+        "page": 7,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e6",
+        "page": 7,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          80,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e7",
+        "page": 7,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          80,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e10",
+        "page": 7,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          374.5,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e11",
+        "page": 7,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          374.5,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e14",
+        "page": 7,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          669,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e15",
+        "page": 7,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          669,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e18",
+        "page": 7,
+        "slot": "pointTitle",
+        "point": 3,
+        "geometry": [
+          963.5,
+          449,
+          236.5,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p8",
+        "elementId": "p8-e19",
+        "page": 7,
+        "slot": "pointBody",
+        "point": 3,
+        "geometry": [
+          963.5,
+          514,
+          236.5,
+          96
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e2",
+        "page": 8,
+        "slot": "title",
+        "geometry": [
+          64,
+          95,
+          1152,
+          122
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e3",
+        "page": 8,
+        "slot": "body",
+        "geometry": [
+          64,
+          220,
+          1152,
+          100
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e5",
+        "page": 8,
+        "slot": "pointTitle",
+        "point": 0,
+        "geometry": [
+          64,
+          391,
+          351,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e6",
+        "page": 8,
+        "slot": "pointBody",
+        "point": 0,
+        "geometry": [
+          64,
+          456,
+          351,
+          145
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e7",
+        "page": 8,
+        "slot": "pointTitle",
+        "point": 1,
+        "geometry": [
+          458.6666666666667,
+          391,
+          351,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e8",
+        "page": 8,
+        "slot": "pointBody",
+        "point": 1,
+        "geometry": [
+          458.6666666666667,
+          456,
+          351,
+          145
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e9",
+        "page": 8,
+        "slot": "pointTitle",
+        "point": 2,
+        "geometry": [
+          853.3333333333334,
+          391,
+          351,
+          56
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p9",
+        "elementId": "p9-e10",
+        "page": 8,
+        "slot": "pointBody",
+        "point": 2,
+        "geometry": [
+          853.3333333333334,
+          456,
+          351,
+          145
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p10",
+        "elementId": "p10-e4",
+        "page": 9,
+        "slot": "title",
+        "geometry": [
+          64,
+          170,
+          728,
+          250
+        ],
+        "layoutEdited": false
+      },
+      {
+        "slideId": "p10",
+        "elementId": "p10-e6",
+        "page": 9,
+        "slot": "body",
+        "geometry": [
+          64,
+          480,
+          714,
+          146
+        ],
+        "layoutEdited": false
+      }
+    ]
+  },
+  "title": "蓝喵演示文稿：从想法到可编辑交付",
+  "viewportSize": 1280,
+  "viewportRatio": 0.5625,
+  "theme": {
+    "themeColors": [
+      "#007F72",
+      "#337A8A",
+      "#5D787D"
+    ],
+    "fontColor": "#14363E",
+    "fontName": "PingFang SC",
+    "backgroundColor": "#FAFCFB",
+    "shadow": {
+      "h": 0,
+      "v": 0,
+      "blur": 0,
+      "color": "#CDDDD6"
+    },
+    "outline": {
+      "color": "#CDDDD6",
+      "width": 1,
+      "style": "solid"
+    }
+  },
+  "slides": [
+    {
+      "id": "p1",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p1-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">01 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p1-e2",
+          "type": "shape",
+          "left": 842,
+          "top": 0,
+          "width": 438,
+          "height": 720,
+          "rotate": 0,
+          "viewBox": [
+            438,
+            720
+          ],
+          "path": "M 0 0 L 438 0 L 438 720 L 0 720 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p1-e3",
+          "type": "text",
+          "left": 64,
+          "top": 170,
+          "width": 728,
+          "height": 250,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:78px;font-weight:700\">让想法成为好演示</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p1-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 448,
+          "width": 714,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            714,
+            1
+          ],
+          "path": "M 0 0 L 714 0 L 714 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p1-e5",
+          "type": "text",
+          "left": 64,
+          "top": 480,
+          "width": 714,
+          "height": 146,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:27px;font-weight:400\">内容先行，风格成体系。人与 AI 在同一份文稿中，共同完成每一次表达。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p1-e6",
+          "type": "text",
+          "left": 881,
+          "top": 115,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">01</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e7",
+          "type": "text",
+          "left": 961,
+          "top": 115,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">好演示需要内容与设计一起成形</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e8",
+          "type": "text",
+          "left": 884,
+          "top": 180,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">内容导览</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e9",
+          "type": "shape",
+          "left": 884,
+          "top": 237,
+          "width": 330,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            330,
+            1
+          ],
+          "path": "M 0 0 L 330 0 L 330 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p1-e10",
+          "type": "text",
+          "left": 881,
+          "top": 243,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">02</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e11",
+          "type": "text",
+          "left": 961,
+          "top": 243,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">把风格积累成下一次创作的起点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e12",
+          "type": "text",
+          "left": 884,
+          "top": 308,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">内容导览</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e13",
+          "type": "shape",
+          "left": 884,
+          "top": 365,
+          "width": 330,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            330,
+            1
+          ],
+          "path": "M 0 0 L 330 0 L 330 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p1-e14",
+          "type": "text",
+          "left": 881,
+          "top": 371,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">03</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e15",
+          "type": "text",
+          "left": 961,
+          "top": 371,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">先确认方向，再生成完整文稿</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e16",
+          "type": "text",
+          "left": 884,
+          "top": 436,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">内容导览</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p1-e17",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p1-e18",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p1-e19",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">01</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p2-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">02 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p2-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">好演示需要内容与设计一起成形</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p2-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">内容回答讲什么，结构决定怎样讲，视觉帮助观众看懂。只有把三者连起来，生成的页面才值得继续打磨。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p2-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 350,
+          "width": 1152,
+          "height": 3,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            3
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 3 L 0 3 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p2-e5",
+          "type": "text",
+          "left": 64,
+          "top": 391,
+          "width": 351,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">内容有重点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p2-e6",
+          "type": "text",
+          "left": 64,
+          "top": 456,
+          "width": 351,
+          "height": 145,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:24px;font-weight:400\">围绕听众与目标，明确每页最需要传达的一个判断。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p2-e7",
+          "type": "text",
+          "left": 458.6666666666667,
+          "top": 391,
+          "width": 351,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">结构有节奏</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p2-e8",
+          "type": "text",
+          "left": 458.6666666666667,
+          "top": 456,
+          "width": 351,
+          "height": 145,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:24px;font-weight:400\">在观点、证据、流程与对比之间，组织叙事的变化。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p2-e9",
+          "type": "text",
+          "left": 853.3333333333334,
+          "top": 391,
+          "width": 351,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">画面可接手</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p2-e10",
+          "type": "text",
+          "left": 853.3333333333334,
+          "top": 456,
+          "width": 351,
+          "height": 145,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:24px;font-weight:400\">保留独立文字和图形，让用户能继续修改细节。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p2-e11",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p2-e12",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p2-e13",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">02</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p3-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">03 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p3-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">把风格积累成下一次创作的起点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p3-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">可复用风格由视觉规范、版式与容量规则共同构成。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p3-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 341,
+          "width": 1152,
+          "height": 43,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            43
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 43 L 0 43 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e5",
+          "type": "text",
+          "left": 84,
+          "top": 348,
+          "width": 290,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">视角 / 要点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e6",
+          "type": "text",
+          "left": 420,
+          "top": 348,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">说明</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e7",
+          "type": "shape",
+          "left": 64,
+          "top": 384,
+          "width": 1152,
+          "height": 82,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            82
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 82 L 0 82 Z",
+          "fill": "#E7F0EC",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e8",
+          "type": "text",
+          "left": 84,
+          "top": 392,
+          "width": 296,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">视觉规范</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e9",
+          "type": "text",
+          "left": 420,
+          "top": 392,
+          "width": 766,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">统一字体、色彩和层级，让不同页面保持同一种气质。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e10",
+          "type": "shape",
+          "left": 64,
+          "top": 466,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e11",
+          "type": "text",
+          "left": 84,
+          "top": 474,
+          "width": 296,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">版式家族</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e12",
+          "type": "text",
+          "left": 420,
+          "top": 474,
+          "width": 766,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">按内容任务组织封面、观点、流程、对比和收尾页面。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e13",
+          "type": "shape",
+          "left": 64,
+          "top": 548,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e14",
+          "type": "shape",
+          "left": 64,
+          "top": 548,
+          "width": 1152,
+          "height": 82,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            82
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 82 L 0 82 Z",
+          "fill": "#E7F0EC",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e15",
+          "type": "text",
+          "left": 84,
+          "top": 556,
+          "width": 296,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">内容槽位</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e16",
+          "type": "text",
+          "left": 420,
+          "top": 556,
+          "width": 766,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">为标题、正文和要点规定容量，长文案先调整再排版。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p3-e17",
+          "type": "shape",
+          "left": 64,
+          "top": 630,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e18",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p3-e19",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p3-e20",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">03</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p4-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">04 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p4-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">先确认方向，再生成完整文稿</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p4-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">将一次生成拆成清楚的创作阶段，每一步都保留用户的判断。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p4-e4",
+          "type": "shape",
+          "left": 80,
+          "top": 384,
+          "width": 1106,
+          "height": 2,
+          "rotate": 0,
+          "viewBox": [
+            1106,
+            2
+          ],
+          "path": "M 0 0 L 1106 0 L 1106 2 L 0 2 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p4-e5",
+          "type": "text",
+          "left": 80,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">01</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e6",
+          "type": "text",
+          "left": 80,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">明确目标</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e7",
+          "type": "text",
+          "left": 80,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">输入主题、听众与材料，说明希望达成的结论。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e8",
+          "type": "shape",
+          "left": 336.5,
+          "top": 383,
+          "width": 18,
+          "height": 12,
+          "rotate": 0,
+          "viewBox": [
+            18,
+            12
+          ],
+          "path": "M 0 5 L 8 5 L 8 0 L 18 6 L 8 12 L 8 7 L 0 7 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p4-e9",
+          "type": "text",
+          "left": 374.5,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">02</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e10",
+          "type": "text",
+          "left": 374.5,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">规划内容</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e11",
+          "type": "text",
+          "left": 374.5,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">生成十页内容安排，确定页面任务和关键要点。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e12",
+          "type": "shape",
+          "left": 631,
+          "top": 383,
+          "width": 18,
+          "height": 12,
+          "rotate": 0,
+          "viewBox": [
+            18,
+            12
+          ],
+          "path": "M 0 5 L 8 5 L 8 0 L 18 6 L 8 12 L 8 7 L 0 7 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p4-e13",
+          "type": "text",
+          "left": 669,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">03</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e14",
+          "type": "text",
+          "left": 669,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">选择风格</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e15",
+          "type": "text",
+          "left": 669,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">使用相同内容比较风格，确认版式与表达气质。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e16",
+          "type": "shape",
+          "left": 925.5,
+          "top": 383,
+          "width": 18,
+          "height": 12,
+          "rotate": 0,
+          "viewBox": [
+            18,
+            12
+          ],
+          "path": "M 0 5 L 8 5 L 8 0 L 18 6 L 8 12 L 8 7 L 0 7 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p4-e17",
+          "type": "text",
+          "left": 963.5,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">04</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e18",
+          "type": "text",
+          "left": 963.5,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">进入画布</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e19",
+          "type": "text",
+          "left": 963.5,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">继续修改文字、调整元素，并保存可编辑工程。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p4-e20",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p4-e21",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p4-e22",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">04</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p5",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p5-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">05 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p5-e2",
+          "type": "shape",
+          "left": 842,
+          "top": 0,
+          "width": 438,
+          "height": 720,
+          "rotate": 0,
+          "viewBox": [
+            438,
+            720
+          ],
+          "path": "M 0 0 L 438 0 L 438 720 L 0 720 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p5-e3",
+          "type": "text",
+          "left": 64,
+          "top": 170,
+          "width": 728,
+          "height": 250,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:65px;font-weight:700\">让每次修改都能够被接住</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p5-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 448,
+          "width": 714,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            714,
+            1
+          ],
+          "path": "M 0 0 L 714 0 L 714 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p5-e5",
+          "type": "text",
+          "left": 64,
+          "top": 480,
+          "width": 714,
+          "height": 146,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:27px;font-weight:400\">AI 提出建议，用户保留决定权。画布、工程和历史版本需要保持一致。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p5-e6",
+          "type": "text",
+          "left": 881,
+          "top": 115,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">01</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e7",
+          "type": "text",
+          "left": 961,
+          "top": 115,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">好演示需要内容与设计一起成形</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e8",
+          "type": "text",
+          "left": 884,
+          "top": 180,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">内容导览</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e9",
+          "type": "shape",
+          "left": 884,
+          "top": 237,
+          "width": 330,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            330,
+            1
+          ],
+          "path": "M 0 0 L 330 0 L 330 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p5-e10",
+          "type": "text",
+          "left": 881,
+          "top": 243,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">02</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e11",
+          "type": "text",
+          "left": 961,
+          "top": 243,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">把风格积累成下一次创作的起点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e12",
+          "type": "text",
+          "left": 884,
+          "top": 308,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">内容导览</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e13",
+          "type": "shape",
+          "left": 884,
+          "top": 365,
+          "width": 330,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            330,
+            1
+          ],
+          "path": "M 0 0 L 330 0 L 330 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p5-e14",
+          "type": "text",
+          "left": 881,
+          "top": 371,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">03</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e15",
+          "type": "text",
+          "left": 961,
+          "top": 371,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">先确认方向，再生成完整文稿</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e16",
+          "type": "text",
+          "left": 884,
+          "top": 436,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">内容导览</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p5-e17",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p5-e18",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p5-e19",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">05</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p6",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p6-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">06 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p6-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">明确人与 AI 的协作边界</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p6-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">生成速度与编辑自由需要同时保留，避免一次重生成覆盖已有调整。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p6-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 341,
+          "width": 1152,
+          "height": 43,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            43
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 43 L 0 43 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e5",
+          "type": "text",
+          "left": 84,
+          "top": 348,
+          "width": 290,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">视角 / 要点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e6",
+          "type": "text",
+          "left": 420,
+          "top": 348,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">说明</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e7",
+          "type": "shape",
+          "left": 64,
+          "top": 384,
+          "width": 1152,
+          "height": 61.5,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            61.5
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 61.5 L 0 61.5 Z",
+          "fill": "#E7F0EC",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e8",
+          "type": "text",
+          "left": 84,
+          "top": 392,
+          "width": 296,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">AI 生成</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e9",
+          "type": "text",
+          "left": 420,
+          "top": 392,
+          "width": 766,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">输出结构化内容与页面任务，提供可校验的修改建议。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e10",
+          "type": "shape",
+          "left": 64,
+          "top": 445.5,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e11",
+          "type": "text",
+          "left": 84,
+          "top": 453.5,
+          "width": 296,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">浏览器排版</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e12",
+          "type": "text",
+          "left": 420,
+          "top": 453.5,
+          "width": 766,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">按照选定风格编译页面，检查文字容量并展示实际效果。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e13",
+          "type": "shape",
+          "left": 64,
+          "top": 507,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e14",
+          "type": "shape",
+          "left": 64,
+          "top": 507,
+          "width": 1152,
+          "height": 61.5,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            61.5
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 61.5 L 0 61.5 Z",
+          "fill": "#E7F0EC",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e15",
+          "type": "text",
+          "left": 84,
+          "top": 515,
+          "width": 296,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">人工编辑</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e16",
+          "type": "text",
+          "left": 420,
+          "top": 515,
+          "width": 766,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">在画布中修改文字、位置和尺寸，编辑后的画面成为工程依据。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e17",
+          "type": "shape",
+          "left": 64,
+          "top": 568.5,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e18",
+          "type": "text",
+          "left": 84,
+          "top": 576.5,
+          "width": 296,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">版本保存</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e19",
+          "type": "text",
+          "left": 420,
+          "top": 576.5,
+          "width": 766,
+          "height": 50.5,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">记录云端版本，遇到并发修改时停止覆盖并保留本机草稿。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p6-e20",
+          "type": "shape",
+          "left": 64,
+          "top": 630,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e21",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p6-e22",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p6-e23",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">06</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p7",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p7-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">07 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p7-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">三种视觉方向适应不同表达</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p7-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">选择风格时，先考虑内容结构与听众，再考虑个人审美偏好。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p7-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 341,
+          "width": 1152,
+          "height": 43,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            43
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 43 L 0 43 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e5",
+          "type": "text",
+          "left": 84,
+          "top": 348,
+          "width": 290,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">视角 / 要点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e6",
+          "type": "text",
+          "left": 420,
+          "top": 348,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">说明</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e7",
+          "type": "shape",
+          "left": 64,
+          "top": 384,
+          "width": 1152,
+          "height": 82,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            82
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 82 L 0 82 Z",
+          "fill": "#E7F0EC",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e8",
+          "type": "text",
+          "left": 84,
+          "top": 392,
+          "width": 296,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">科技蓝图</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e9",
+          "type": "text",
+          "left": 420,
+          "top": 392,
+          "width": 766,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">深色画布与结构连线，适合技术路径、系统结构与流程说明。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e10",
+          "type": "shape",
+          "left": 64,
+          "top": 466,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e11",
+          "type": "text",
+          "left": 84,
+          "top": 474,
+          "width": 296,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">杂志图文</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e12",
+          "type": "text",
+          "left": 420,
+          "top": 474,
+          "width": 766,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">暖纸色、宋体与非对称留白，适合品牌故事和观点表达。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e13",
+          "type": "shape",
+          "left": 64,
+          "top": 548,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e14",
+          "type": "shape",
+          "left": 64,
+          "top": 548,
+          "width": 1152,
+          "height": 82,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            82
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 82 L 0 82 Z",
+          "fill": "#E7F0EC",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e15",
+          "type": "text",
+          "left": 84,
+          "top": 556,
+          "width": 296,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:700\">商务数据</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e16",
+          "type": "text",
+          "left": 420,
+          "top": 556,
+          "width": 766,
+          "height": 71,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:23px;font-weight:400\">蓝绿层级与信息矩阵，适合方案比较和业务汇报。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p7-e17",
+          "type": "shape",
+          "left": 64,
+          "top": 630,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e18",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p7-e19",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p7-e20",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">07</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p8",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p8-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">08 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p8-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">让生成过程可以恢复与追踪</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p8-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">任务与工程分别保存，刷新页面后可继续处理已完成的设计内容。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p8-e4",
+          "type": "shape",
+          "left": 80,
+          "top": 384,
+          "width": 1106,
+          "height": 2,
+          "rotate": 0,
+          "viewBox": [
+            1106,
+            2
+          ],
+          "path": "M 0 0 L 1106 0 L 1106 2 L 0 2 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p8-e5",
+          "type": "text",
+          "left": 80,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">01</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e6",
+          "type": "text",
+          "left": 80,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">提交任务</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e7",
+          "type": "text",
+          "left": 80,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">固定一次请求的标识，避免网络异常导致重复提交。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e8",
+          "type": "shape",
+          "left": 336.5,
+          "top": 383,
+          "width": 18,
+          "height": 12,
+          "rotate": 0,
+          "viewBox": [
+            18,
+            12
+          ],
+          "path": "M 0 5 L 8 5 L 8 0 L 18 6 L 8 12 L 8 7 L 0 7 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p8-e9",
+          "type": "text",
+          "left": 374.5,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">02</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e10",
+          "type": "text",
+          "left": 374.5,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">后台生成</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e11",
+          "type": "text",
+          "left": 374.5,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">沿用平台模型权限与计费，返回结构化设计内容。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e12",
+          "type": "shape",
+          "left": 631,
+          "top": 383,
+          "width": 18,
+          "height": 12,
+          "rotate": 0,
+          "viewBox": [
+            18,
+            12
+          ],
+          "path": "M 0 5 L 8 5 L 8 0 L 18 6 L 8 12 L 8 7 L 0 7 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p8-e13",
+          "type": "text",
+          "left": 669,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">03</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e14",
+          "type": "text",
+          "left": 669,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">编译检查</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e15",
+          "type": "text",
+          "left": 669,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">浏览器形成可编辑画面，提示需要人工调整的文字。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e16",
+          "type": "shape",
+          "left": 925.5,
+          "top": 383,
+          "width": 18,
+          "height": 12,
+          "rotate": 0,
+          "viewBox": [
+            18,
+            12
+          ],
+          "path": "M 0 5 L 8 5 L 8 0 L 18 6 L 8 12 L 8 7 L 0 7 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p8-e17",
+          "type": "text",
+          "left": 963.5,
+          "top": 362,
+          "width": 236.5,
+          "height": 77,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:400\">04</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e18",
+          "type": "text",
+          "left": 963.5,
+          "top": 449,
+          "width": 236.5,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">保存交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e19",
+          "type": "text",
+          "left": 963.5,
+          "top": 514,
+          "width": 236.5,
+          "height": 96,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:22px;font-weight:400\">保存工程并导出 PPTX，检查文本和图形仍可编辑。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p8-e20",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p8-e21",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p8-e22",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">08</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p9",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p9-e1",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">09 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p9-e2",
+          "type": "text",
+          "left": 64,
+          "top": 95,
+          "width": 1152,
+          "height": 122,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:52px;font-weight:700\">用完整流程检验产品，而不止看样图</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p9-e3",
+          "type": "text",
+          "left": 64,
+          "top": 220,
+          "width": 1152,
+          "height": 100,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:25px;font-weight:400\">从十页生成到重新打开工程，每一步都需要验证数据和画面的一致性。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p9-e4",
+          "type": "shape",
+          "left": 64,
+          "top": 350,
+          "width": 1152,
+          "height": 3,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            3
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 3 L 0 3 Z",
+          "fill": "#007F72",
+          "fixedRatio": false
+        },
+        {
+          "id": "p9-e5",
+          "type": "text",
+          "left": 64,
+          "top": 391,
+          "width": 351,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">可继续编辑</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p9-e6",
+          "type": "text",
+          "left": 64,
+          "top": 456,
+          "width": 351,
+          "height": 145,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:24px;font-weight:400\">确认文字、图片和图形保留独立对象。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p9-e7",
+          "type": "text",
+          "left": 458.6666666666667,
+          "top": 391,
+          "width": 351,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">可安全恢复</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p9-e8",
+          "type": "text",
+          "left": 458.6666666666667,
+          "top": 456,
+          "width": 351,
+          "height": 145,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:24px;font-weight:400\">验证撤销、历史版本与多窗口保存冲突。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p9-e9",
+          "type": "text",
+          "left": 853.3333333333334,
+          "top": 391,
+          "width": 351,
+          "height": 56,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:29px;font-weight:700\">可真实交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#14363E",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p9-e10",
+          "type": "text",
+          "left": 853.3333333333334,
+          "top": 456,
+          "width": 351,
+          "height": 145,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:24px;font-weight:400\">在 PowerPoint 中检查导出效果与编辑能力。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p9-e11",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#CDDDD6",
+          "fixedRatio": false
+        },
+        {
+          "id": "p9-e12",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#5D787D",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p9-e13",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">09</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#007F72",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "background": {
+        "type": "solid",
+        "color": "#FAFCFB"
+      },
+      "elements": [
+        {
+          "id": "p10-e1",
+          "type": "shape",
+          "left": 0,
+          "top": 0,
+          "width": 1280,
+          "height": 720,
+          "rotate": 0,
+          "viewBox": [
+            1280,
+            720
+          ],
+          "path": "M 0 0 L 1280 0 L 1280 720 L 0 720 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p10-e2",
+          "type": "text",
+          "left": 64,
+          "top": 38,
+          "width": 760,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:16px;font-weight:400\">10 / 10   商务数据</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p10-e3",
+          "type": "shape",
+          "left": 842,
+          "top": 0,
+          "width": 438,
+          "height": 720,
+          "rotate": 0,
+          "viewBox": [
+            438,
+            720
+          ],
+          "path": "M 0 0 L 438 0 L 438 720 L 0 720 Z",
+          "fill": "#123E43",
+          "fixedRatio": false
+        },
+        {
+          "id": "p10-e4",
+          "type": "text",
+          "left": 64,
+          "top": 170,
+          "width": 728,
+          "height": 250,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:72px;font-weight:700\">从一份好文稿开始积累</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "title"
+        },
+        {
+          "id": "p10-e5",
+          "type": "shape",
+          "left": 64,
+          "top": 448,
+          "width": 714,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            714,
+            1
+          ],
+          "path": "M 0 0 L 714 0 L 714 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p10-e6",
+          "type": "text",
+          "left": 64,
+          "top": 480,
+          "width": 714,
+          "height": 146,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:27px;font-weight:400\">先打通可靠的创作流程，再把经过使用验证的设计沉淀为风格。每一次打磨，都能成为下一次的经验。</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "content"
+        },
+        {
+          "id": "p10-e7",
+          "type": "text",
+          "left": 881,
+          "top": 115,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">01</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e8",
+          "type": "text",
+          "left": 961,
+          "top": 115,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">三种视觉方向适应不同表达</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e9",
+          "type": "text",
+          "left": 884,
+          "top": 180,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">回顾重点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e10",
+          "type": "shape",
+          "left": 884,
+          "top": 237,
+          "width": 330,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            330,
+            1
+          ],
+          "path": "M 0 0 L 330 0 L 330 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p10-e11",
+          "type": "text",
+          "left": 881,
+          "top": 243,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">02</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e12",
+          "type": "text",
+          "left": 961,
+          "top": 243,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">让生成过程可以恢复与追踪</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e13",
+          "type": "text",
+          "left": 884,
+          "top": 308,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">回顾重点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e14",
+          "type": "shape",
+          "left": 884,
+          "top": 365,
+          "width": 330,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            330,
+            1
+          ],
+          "path": "M 0 0 L 330 0 L 330 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p10-e15",
+          "type": "text",
+          "left": 881,
+          "top": 371,
+          "width": 62,
+          "height": 50,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:32px;font-weight:400\">03</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e16",
+          "type": "text",
+          "left": 961,
+          "top": 371,
+          "width": 260,
+          "height": 64,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:21px;font-weight:700\">用完整流程检验产品，而不止看样图</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e17",
+          "type": "text",
+          "left": 884,
+          "top": 436,
+          "width": 327,
+          "height": 55,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:19px;font-weight:400\">回顾重点</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "item"
+        },
+        {
+          "id": "p10-e18",
+          "type": "shape",
+          "left": 64,
+          "top": 660,
+          "width": 1152,
+          "height": 1,
+          "rotate": 0,
+          "viewBox": [
+            1152,
+            1
+          ],
+          "path": "M 0 0 L 1152 0 L 1152 1 L 0 1 Z",
+          "fill": "#337A8A",
+          "fixedRatio": false
+        },
+        {
+          "id": "p10-e19",
+          "type": "text",
+          "left": 64,
+          "top": 677,
+          "width": 1045,
+          "height": 26,
+          "rotate": 0,
+          "content": "<p style=\"text-align:left\"><span style=\"font-size:14px;font-weight:400\">蓝喵演示文稿：从想法到可编辑交付</span></p>",
+          "defaultFontName": "PingFang SC",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        },
+        {
+          "id": "p10-e20",
+          "type": "text",
+          "left": 1146,
+          "top": 673,
+          "width": 70,
+          "height": 32,
+          "rotate": 0,
+          "content": "<p style=\"text-align:right\"><span style=\"font-size:18px;font-weight:400\">10</span></p>",
+          "defaultFontName": "Menlo",
+          "defaultColor": "#F6FAF7",
+          "lineHeight": 1.32,
+          "paragraphSpace": 0,
+          "inset": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "fixedHeight": true,
+          "textType": "footer"
+        }
+      ]
+    }
+  ]
+}

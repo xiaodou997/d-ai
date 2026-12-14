@@ -385,3 +385,59 @@ func TestReplayPreservesBillingOriginThroughRuntime(t *testing.T) {
 		t.Fatalf("billing origin or fresh ingress time lost: origin=%v started=%v", req.BillingOriginAt, req.StartedAt)
 	}
 }
+
+func TestReplayPropagatesAssistantAttemptGuard(t *testing.T) {
+	executor := &runExecutorStub{}
+	gw := &Gateway{runtimeEngine: executor}
+	checked := false
+	gw.Replay(t.Context(), ReplayInput{
+		Subject:    coreidentity.Subject{AuthMethod: coreidentity.AuthMethodJWT, Scope: coreidentity.ScopeUser, TenantID: "t", UserID: "u"},
+		Capability: domain.CapabilityChat, Protocol: domain.ProtocolOpenAIChat, ClientPath: "/v1/chat/completions",
+		Body:          []byte(`{"model":"m","messages":[{"role":"user","content":"hello"}]}`),
+		BeforeAttempt: func(context.Context) error { checked = true; return nil },
+	})
+	req, err := buildRuntimeServingRequest(executor.input)
+	if err != nil || req.BeforeAttempt == nil {
+		t.Fatal("guard lost between replay and serving", err)
+	}
+	if err := req.BeforeAttempt(t.Context()); err != nil || !checked {
+		t.Fatal("guard not preserved", err)
+	}
+}
+
+func TestReplayStreamObserverRetainsExactBufferedResponse(t *testing.T) {
+	w := newBufferedResponseWriter()
+	var observed strings.Builder
+	w.onChunk = func(p []byte) { observed.Write(p) }
+	for _, part := range []string{"data: {\"text\":", "\"hello\"}\n\n", "data: [DONE]\n\n"} {
+		if _, err := w.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+		w.Flush()
+	}
+	if observed.String() != w.buf.String() || !strings.Contains(observed.String(), "hello") {
+		t.Fatal("observer changed response", observed.String(), w.buf.String())
+	}
+}
+
+func TestCompactAdmissionAndRequestProjection(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		executor := &runExecutorStub{}
+		gw := &Gateway{runtimeEngine: executor}
+		requestBody := `{"model":"example","input":[],"stream":false}`
+		if stream {
+			requestBody = `{"model":"example","input":[],"stream":true}`
+		}
+		r := httptest.NewRequest(http.MethodPost, domain.ResponsesCompactPath, strings.NewReader(requestBody))
+		r = r.WithContext(context.WithValue(r.Context(), runtimeAuthContextKey{}, RuntimeAuth{Subject: coreidentity.Subject{TenantID: "tenant", GroupID: "group", APIKeyID: "key"}}))
+		rec := httptest.NewRecorder()
+		gw.handleRuntime(domain.CapabilityChat).ServeHTTP(rec, r)
+		if stream {
+			if rec.Code != 400 || executor.input.Request.RequestedModel != "" {
+				t.Fatalf("unexpected stream acceptance: %d", rec.Code)
+			}
+		} else if executor.input.Request.ClientSurface != surface.OpenAIResponses || executor.input.Request.Stream || strings.Contains(string(executor.input.Envelope.ClientBody), `"stream"`) {
+			t.Fatalf("bad native compact request: %+v", executor.input.Request)
+		}
+	}
+}

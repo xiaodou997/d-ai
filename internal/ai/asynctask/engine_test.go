@@ -531,9 +531,8 @@ func TestEngineFailedTaskPreservesSettledCharge(t *testing.T) {
 	}
 }
 
-// TestEngineRedactsInternalDetail proves the injected scrubber is actually
-// applied — the engine takes it as a dependency rather than importing serving.
-func TestEngineRedactsInternalDetail(t *testing.T) {
+// Raw diagnostics must never enter the broadly visible task store.
+func TestEngineOmitsInternalDetail(t *testing.T) {
 	e, pool := newEngine(t, Config{Workers: 1})
 	e.deps.RedactDetail = func(string) string { return "[SCRUBBED]" }
 	e.Register(probeType, stubHandler{
@@ -561,11 +560,11 @@ func TestEngineRedactsInternalDetail(t *testing.T) {
 
 	var detail string
 	if err := pool.QueryRow(ctx,
-		`SELECT internal_error_detail FROM ai_async_tasks WHERE id = $1::uuid`, res.ID).Scan(&detail); err != nil {
+		`SELECT COALESCE(internal_error_detail,'') FROM ai_async_tasks WHERE id = $1::uuid`, res.ID).Scan(&detail); err != nil {
 		t.Fatalf("read detail: %v", err)
 	}
-	if detail != "[SCRUBBED]" {
-		t.Fatalf("internal_error_detail = %q; the injected scrubber was not applied", detail)
+	if detail != "" {
+		t.Fatalf("internal_error_detail = %q; unconsented private diagnostic persisted", detail)
 	}
 }
 

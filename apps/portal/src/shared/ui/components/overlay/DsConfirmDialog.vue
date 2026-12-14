@@ -144,7 +144,12 @@ const toneIcon = computed(() => {
 
 .ds-confirm__panel {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   width: min(380px, 100%);
+  max-height: calc(100dvh - 48px);
+  min-width: 0;
   border: 1px solid var(--ds-line);
   border-radius: var(--ds-radius-panel);
   background: var(--ds-panel);
@@ -159,6 +164,7 @@ const toneIcon = computed(() => {
 }
 
 .ds-confirm__icon {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -184,6 +190,8 @@ const toneIcon = computed(() => {
 }
 
 .ds-confirm__title {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
   margin: 0 0 6px;
   font-size: 16px;
   font-weight: 600;
@@ -191,6 +199,10 @@ const toneIcon = computed(() => {
 }
 
 .ds-confirm__message {
+  min-height: 0;
+  max-width: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
   color: var(--ds-ink-soft);
   font-size: 14px;
   line-height: 1.6;
@@ -199,9 +211,20 @@ const toneIcon = computed(() => {
 
 .ds-confirm__actions {
   display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 10px;
+}
+
+@media (max-width: 480px), (max-height: 480px) {
+  .ds-confirm { padding: 12px; }
+  .ds-confirm__panel { max-height: calc(100dvh - 24px); padding: 16px; }
+}
+
+@media (max-height: 480px) {
+  .ds-confirm__icon { display: none; }
 }
 
 /* Transitions */

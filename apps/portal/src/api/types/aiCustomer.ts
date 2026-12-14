@@ -252,6 +252,9 @@ export interface ChatModel {
 }
 
 export interface ChatSession {
+  assistant_bound?: boolean;
+  assistant_id?: string;
+  assistant_version_id?: string;
   id: string;
   title: string;
   model_code: string;
@@ -295,6 +298,7 @@ export interface ConsoleImageModel {
 }
 
 export interface ConsoleImageJob {
+  expires_at?: number;
   id: string;
   operation?: "generation" | "edit";
   group_id?: string;

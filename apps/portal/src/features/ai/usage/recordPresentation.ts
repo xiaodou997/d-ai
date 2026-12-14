@@ -52,12 +52,24 @@ export function receiptFacts(record: RequestRecord, role: RecordRole): Array<{ l
     if (typeof raw === "number") facts.push({ label: String(label), value: multiplier(raw) });
   }
   const calculation = object(pricing.calculation);
+  const tier = object(pricing.tier_receipt || calculation.tier_receipt);
+  if (typeof tier.requested === "string" && typeof tier.settled === "string") {
+    facts.push({ label: "请求档位", value: tier.requested }, { label: "上游回执", value: typeof tier.reported === "string" ? tier.reported : "未回报" }, { label: "结算档位", value: tier.settled });
+    const basis: Record<string, string> = {
+      unreported: "上游未回报，沿用请求档位",
+      unrecognized: "回执档位未识别，沿用请求档位",
+      capped_at_request: "上游升档，以请求档位为上限"
+    };
+    if (typeof tier.basis === "string" && basis[tier.basis]) facts.push({ label: "档位依据", value: basis[tier.basis] });
+  }
   const userLine = object(pricing.user_breakdown || calculation.user_payable);
   const priceLines = object(userLine.price_lines);
   if (Object.keys(priceLines).length) {
     if (typeof priceLines.token_price_tier_index === "number") {
       const index = Number(priceLines.token_price_tier_index);
-      const tiers = Array.isArray(retail.TokenPriceTiers) ? retail.TokenPriceTiers.map(object) : [];
+      const rates = tier.requested === "ultrafast" && tier.settled !== "ultrafast" && Array.isArray(snapshot.StandardRetailTiers)
+        ? snapshot.StandardRetailTiers : retail.TokenPriceTiers;
+      const tiers = Array.isArray(rates) ? rates.map(object) : [];
       const base = Number(tiers[0]?.input_per_token || 0) * 1_000_000;
       const selected = Number(priceLines.input_unit_price_per_1m_usd || 0);
       const ratio = index > 0 && base > 0 ? selected / base : 1;

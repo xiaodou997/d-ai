@@ -27,7 +27,16 @@ func TestCodexModelsWireContract(t *testing.T) {
 		if s.GroupID != "group" {
 			t.Fatalf("wrong subject %+v", s)
 		}
-		return []domain.CodexCatalogEntry{{Slug: "dai-test-alias", Limits: domain.CodexModelLimits{ImageInput: true, ContextWindow: 30000}}, {Slug: "dai-text-only"}}, nil
+		return []domain.CodexCatalogEntry{
+			{Slug: "dai-test-alias", Limits: domain.CodexModelLimits{
+				ImageInput: true, ContextWindow: 30000, DefaultEffort: "high",
+				ReasoningLevels: []domain.CodexReasoningLevel{
+					{Effort: "high", Description: "High"},
+					{Effort: "future-level", Description: "Model-defined effort"},
+				},
+			}},
+			{Slug: "dai-text-only"},
+		}, nil
 	})}
 	r := httptest.NewRequest("GET", "/v1/codex/models?client_version=0.172.0", nil)
 	w := httptest.NewRecorder()
@@ -45,9 +54,11 @@ func TestCodexModelsWireContract(t *testing.T) {
 		t.Helper()
 		var body struct {
 			Models []struct {
-				Slug   string
-				Window *int     `json:"context_window"`
-				Modes  []string `json:"input_modalities"`
+				Efforts []domain.CodexReasoningLevel `json:"supported_reasoning_levels"`
+				Default string                       `json:"default_reasoning_level"`
+				Slug    string
+				Window  *int     `json:"context_window"`
+				Modes   []string `json:"input_modalities"`
 			}
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
@@ -55,6 +66,9 @@ func TestCodexModelsWireContract(t *testing.T) {
 		}
 		if len(body.Models) != 2 || body.Models[0].Slug != "dai-test-alias" || body.Models[0].Window == nil || *body.Models[0].Window != 30000 || len(body.Models[0].Modes) != 2 || body.Models[0].Modes[1] != "image" || body.Models[1].Window != nil || len(body.Models[1].Modes) != 1 || body.Models[1].Modes[0] != "text" {
 			t.Fatalf("unexpected models: %+v", body.Models)
+		}
+		if len(body.Models[0].Efforts) != 2 || body.Models[0].Efforts[0].Effort != "high" || body.Models[0].Efforts[1].Effort != "future-level" || body.Models[0].Default != "high" || len(body.Models[1].Efforts) != 0 || body.Models[1].Default != "" {
+			t.Fatalf("unexpected reasoning options: %+v", body.Models)
 		}
 	}
 	check(w.Body.Bytes())

@@ -83,6 +83,8 @@ const toolingBaseUrlRules = computed(() => [
           <li>终端里安装 <code>@openai/codex</code>，然后把 Base URL 指向当前平台。</li>
           <li>在「使用 API 密钥」里填写当前密钥可调用的模型 ID，并选择模型支持的推理强度。需要实时联网且上游支持时，可将网页搜索设为实时。</li>
           <li>Codex 0.172 会用当前密钥读取 <code>/v1/codex/models</code>，模型列表包含分组别名。上下文窗口和图片输入能力取各可用上游都支持的范围。</li>
+          <li>模型清单只展示可用上游共同支持的推理强度。有一致的默认强度时，Codex 会读取该值。</li>
+          <li>Codex 使用流式 Responses 请求进行 V2 自动压缩。自行调用 API 时，也可以请求 <code>/v1/responses/compact</code>，再把返回的 <code>output</code> 整体传入下一次请求。两种方式都需要原生 Responses 路由。</li>
           <li>服务档位默认跟随客户端。上游支持优先处理时，可在密钥弹窗选择 Fast，导出的配置会写入 <code>service_tier = "priority"</code>。</li>
           <li>Ultra Fast 需要当前 Codex 账号的模型清单或已核实套餐支持该模型的档位，且分组售价和上游成本都已配置 Ultra Fast 价格。导出配置选择 Ultra Fast 后生效。</li>
           <li>Responses API 协议要保留 <code>wire_api = "responses"</code>。</li>

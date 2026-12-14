@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,6 +35,7 @@ import (
 // for URL model/action metadata; the web runtime chat layer uses it after
 // mapping the internal chat payload to a concrete upstream protocol.
 type RuntimeOverride struct {
+	BeforeAttempt  func(context.Context) error
 	Model          string // upstream model code (when provided by URL)
 	Stream         bool   // true if this URL is a streaming variant
 	Apply          bool   // false → ignore model/stream overrides and parse from body
@@ -200,6 +202,27 @@ func (s *Gateway) ExecuteRuntime(
 		WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Ultra Fast requires a Codex Responses request.", "invalid_service_tier")
 		return coreruntime.Result{}
 	}
+	if domain.IsResponsesCompactPath(r.URL.Path) {
+		if stream {
+			WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Compaction is a non-streaming operation.", "invalid_request_error")
+			return coreruntime.Result{}
+		}
+		// Some clients explicitly set stream=false. The compact API has no
+		// stream parameter. Keep every other value in its original JSON form.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(body, &fields); err != nil {
+			WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, invalidRequestObject, "invalid_body")
+			return coreruntime.Result{}
+		}
+		if _, present := fields["stream"]; present {
+			delete(fields, "stream")
+			body, err = json.Marshal(fields)
+			if err != nil {
+				WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, invalidRequestObject, "invalid_body")
+				return coreruntime.Result{}
+			}
+		}
+	}
 	if model == "" {
 		WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Missing required parameter: model.", "missing_required_parameter")
 		return coreruntime.Result{}
@@ -213,6 +236,7 @@ func (s *Gateway) ExecuteRuntime(
 	}
 
 	runtimeReq := coreruntime.Request{
+		BeforeAttempt:  override.BeforeAttempt,
 		ExecutionMode:  normalizedExecutionMode(override.ExecutionMode),
 		RequestID:      newRequestID(r),
 		TraceID:        r.Header.Get("X-Trace-Id"),

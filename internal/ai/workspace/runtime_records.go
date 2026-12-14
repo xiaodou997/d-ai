@@ -5,6 +5,7 @@ import (
 
 	"xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/domain"
+	workspacedomain "xiaodou/dai/internal/ai/workspace/domain"
 )
 
 type Owner struct {
@@ -14,6 +15,9 @@ type Owner struct {
 }
 
 type ChatSession struct {
+	AssistantBound          bool
+	AssistantID             string
+	AssistantVersionID      string
 	ID                      string
 	Title                   string
 	ModelCode               string
@@ -40,6 +44,7 @@ type ChatMessage struct {
 }
 
 type ImageJob struct {
+	ExpiresAt            *time.Time
 	ID                   string
 	Operation            string
 	ModelCode            string
@@ -98,7 +103,11 @@ type ChatModel struct {
 }
 
 type CreateChatSessionInput struct {
-	Title     string
-	ModelCode string
-	GroupID   string
+	Actor              workspacedomain.Actor
+	AssistantID        string
+	AssistantVersionID string // resolved by the service, never an HTTP input
+	Values             map[string]string
+	Title              string
+	ModelCode          string
+	GroupID            string
 }

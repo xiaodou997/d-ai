@@ -13,6 +13,7 @@ import (
 	"xiaodou/dai/internal/ai/asynctask"
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/imageassets"
 )
 
 type portalTaskOwnerDTO struct {
@@ -41,6 +42,7 @@ type portalTaskResultSummaryDTO struct {
 }
 
 type portalTaskDTO struct {
+	Assistant   *assistantTaskLink       `json:"assistant,omitempty"`
 	ID          string                   `json:"id"`
 	Type        string                   `json:"type"`
 	Source      string                   `json:"source"`
@@ -61,6 +63,12 @@ type portalTaskDTO struct {
 	CreatedAt   int64  `json:"created_at"`
 	StartedAt   *int64 `json:"started_at,omitempty"`
 	CompletedAt *int64 `json:"completed_at,omitempty"`
+}
+
+type assistantTaskLink struct {
+	SessionID   string `json:"session_id"`
+	AssistantID string `json:"assistant_id"`
+	VersionID   string `json:"assistant_version_id"`
 }
 
 type portalTaskListDTO struct {
@@ -209,15 +217,18 @@ func portalTaskRegistryTypes(wireType string) ([]string, error) {
 	switch strings.TrimSpace(wireType) {
 	case "":
 		return []string{
+			assistantChatTaskType, presentationTaskType,
 			consoleImageGenerationTaskType, consoleImageEditTaskType,
 			"api.images.generation", "api.images.edit", "api.chat.completions",
 		}, nil
+	case "presentations.design":
+		return []string{presentationTaskType}, nil
 	case "images.generation":
 		return []string{consoleImageGenerationTaskType, "api.images.generation"}, nil
 	case "images.edit":
 		return []string{consoleImageEditTaskType, "api.images.edit"}, nil
 	case "chat.completions":
-		return []string{"api.chat.completions"}, nil
+		return []string{"api.chat.completions", assistantChatTaskType}, nil
 	default:
 		return nil, asynctask.Errorf(http.StatusBadRequest, "unsupported_task_type", "task type is not supported")
 	}
@@ -225,11 +236,13 @@ func portalTaskRegistryTypes(wireType string) ([]string, error) {
 
 func portalTaskWireType(registryType string) (string, bool) {
 	switch registryType {
+	case presentationTaskType:
+		return "presentations.design", true
 	case consoleImageGenerationTaskType, "api.images.generation":
 		return "images.generation", true
 	case consoleImageEditTaskType, "api.images.edit":
 		return "images.edit", true
-	case "api.chat.completions":
+	case "api.chat.completions", assistantChatTaskType:
 		return "chat.completions", true
 	default:
 		return "", false
@@ -237,6 +250,9 @@ func portalTaskWireType(registryType string) (string, bool) {
 }
 
 func portalTaskDTOFromView(view asynctask.TaskView, viewer coreidentity.Subject, includeResult bool) portalTaskDTO {
+	if view.Type == consoleImageGenerationTaskType || view.Type == consoleImageEditTaskType {
+		view.Output = imageassets.PrivateTaskPayload(view.ID, view.Output)
+	}
 	wireType, _ := portalTaskWireType(view.Type)
 	ownerScope := coreidentity.ScopeTenant
 	if view.Subject.UserID != "" {
@@ -257,6 +273,12 @@ func portalTaskDTOFromView(view asynctask.TaskView, viewer coreidentity.Subject,
 	}
 	if view.ErrorCode != "" || view.ErrorMessage != "" {
 		dto.Error = &portalTaskErrorDTO{Code: view.ErrorCode, Message: view.ErrorMessage}
+	}
+	if view.Type == assistantChatTaskType && manageable {
+		var input assistantTaskInput
+		if json.Unmarshal(view.Input, &input) == nil {
+			dto.Assistant = &assistantTaskLink{SessionID: input.SessionID, AssistantID: input.AssistantID, VersionID: input.VersionID}
+		}
 	}
 	if terminal {
 		dto.Usage = &portalTaskUsageDTO{CostUSD: domain.MicroToUSD(view.CallerCharge)}

@@ -23,7 +23,7 @@ func (e *Engine) workerLoop(ctx context.Context) {
 	for {
 		worked, err := e.claimAndRun(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			e.logger.Warn("async task worker: claim failed", zap.Error(err))
+			e.logger.Warn("async task worker: claim failed", zap.String("error_type", fmt.Sprintf("%T", err)))
 		}
 		if worked {
 			continue
@@ -82,7 +82,7 @@ func (e *Engine) runClaimed(parent context.Context, claimed claimedTask) {
 				heartbeatCancel()
 				if err != nil {
 					e.logger.Warn("async task: heartbeat failed",
-						zap.String("task_id", claimed.ID), zap.Error(err))
+						zap.String("task_id", claimed.ID), zap.String("error_type", fmt.Sprintf("%T", err)))
 					continue
 				}
 				if !held {
@@ -102,7 +102,7 @@ func (e *Engine) runClaimed(parent context.Context, claimed claimedTask) {
 		// failed cleanly or the process died mid-task.
 		if IsRetryable(err) && claimed.Attempt < e.maxAttempts(claimed.Type) {
 			e.logger.Warn("async task: retryable failure; leaving lease to expire",
-				zap.String("task_id", claimed.ID), zap.Int("attempt", claimed.Attempt), zap.Error(err))
+				zap.String("task_id", claimed.ID), zap.Int("attempt", claimed.Attempt))
 			return
 		}
 		res = Result{
@@ -121,6 +121,14 @@ func (e *Engine) runClaimed(parent context.Context, claimed claimedTask) {
 
 // execute resolves the subject and hands off to the registered handler.
 func (e *Engine) execute(ctx context.Context, claimed claimedTask) (Result, error) {
+	if claimed.ExpiresAt != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, *claimed.ExpiresAt)
+		defer cancel()
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+	}
 	reg, ok := e.registry.lookup(claimed.Type)
 	if !ok {
 		// Claimed by type filter, so this means the row's type was registered at
@@ -145,6 +153,7 @@ func (e *Engine) execute(ctx context.Context, claimed claimedTask) (Result, erro
 
 	return reg.handler.Execute(ctx, Task{
 		CreatedAt: claimed.CreatedAt,
+		ExpiresAt: claimed.ExpiresAt,
 		ID:        claimed.ID,
 		Type:      claimed.Type,
 		ModelCode: claimed.ModelCode,
@@ -173,7 +182,7 @@ func (e *Engine) writeTerminal(ctx context.Context, claimed claimedTask, res Res
 		if res.Failure == nil {
 			res.Failure = &Failure{Code: "task_execution_failed", Message: "the task could not be executed"}
 		}
-		res.Failure.InternalDetail = e.deps.RedactDetail(res.Failure.InternalDetail)
+		res.Failure.InternalDetail = "" // Raw provider errors belong only to authorized diagnostics.
 	}
 
 	// The run context may already be cancelled (shutdown, lost lease); the
@@ -184,7 +193,7 @@ func (e *Engine) writeTerminal(ctx context.Context, claimed claimedTask, res Res
 	written, err := e.store.complete(writeCtx, claimed.ID, e.workerID, res)
 	if err != nil {
 		e.logger.Error("async task: writing terminal state failed",
-			zap.String("task_id", claimed.ID), zap.Error(err))
+			zap.String("task_id", claimed.ID), zap.String("error_type", fmt.Sprintf("%T", err)))
 		return
 	}
 	if !written {

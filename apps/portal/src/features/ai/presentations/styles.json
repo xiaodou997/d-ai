@@ -1,0 +1,24 @@
+[
+  {
+    "id": "business",
+    "name": "简约商务",
+    "description": "蓝色强调 · 清晰留白",
+    "background": "#F7F9FD",
+    "ink": "#18243A",
+    "accent": "#2563EB",
+    "soft": "#E8EEFA",
+    "muted": "#697890",
+    "font": "PingFang SC"
+  },
+  {
+    "id": "warm",
+    "name": "暖色叙事",
+    "description": "暖色纸感 · 柔和层次",
+    "background": "#F7F1E8",
+    "ink": "#302C24",
+    "accent": "#A05A3A",
+    "soft": "#E9DDCE",
+    "muted": "#827263",
+    "font": "PingFang SC"
+  }
+]

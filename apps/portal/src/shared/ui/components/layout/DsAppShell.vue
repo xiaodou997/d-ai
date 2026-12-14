@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { applyPortalTheme, type PortalThemeName } from "../../theme";
 
@@ -59,6 +59,14 @@ const sidebarGroups = computed<AppShellNavItem[]>(() => props.nav);
 // 侧栏折叠态（壳层持有，持久化到 localStorage）
 const SIDEBAR_COLLAPSED_KEY = "ds-sidebar-collapsed";
 const mobileNavigationOpen = ref(false);
+const mobileMedia = typeof window === "undefined" ? undefined : window.matchMedia("(max-width: 960px)");
+const isMobile = ref(mobileMedia?.matches ?? false);
+function syncNavigationViewport() {
+  isMobile.value = mobileMedia?.matches ?? false;
+  if (!isMobile.value) mobileNavigationOpen.value = false;
+}
+onMounted(() => mobileMedia?.addEventListener("change", syncNavigationViewport));
+onBeforeUnmount(() => mobileMedia?.removeEventListener("change", syncNavigationViewport));
 const sidebarCollapsed = ref(
   typeof window !== "undefined" &&
     window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1"
@@ -70,7 +78,7 @@ watch(sidebarCollapsed, (value) => {
 </script>
 
 <template>
-  <div class="ds-app-shell" :class="shellClass" :data-theme="theme">
+  <div class="ds-app-shell" :class="shellClass" :data-theme="theme" @keydown.esc="mobileNavigationOpen = false">
     <DsTopbar
       :brand="brand"
       :brand-icon-url="brandIconUrl"
@@ -98,11 +106,12 @@ watch(sidebarCollapsed, (value) => {
       <aside
         class="ds-app-shell__sidebar"
         :class="{ 'is-mobile-open': mobileNavigationOpen }"
+        :inert="isMobile && !mobileNavigationOpen"
         @click="mobileNavigationOpen = false"
       >
-        <DsSidebar :collapsed="sidebarCollapsed" :groups="sidebarGroups" :version="version" />
+        <DsSidebar :collapsed="!isMobile && sidebarCollapsed" :groups="sidebarGroups" :version="version" />
       </aside>
-      <main class="ds-app-shell__content">
+      <main class="ds-app-shell__content" :inert="isMobile && mobileNavigationOpen">
         <div class="ds-app-shell__canvas">
           <slot />
         </div>
@@ -179,7 +188,6 @@ watch(sidebarCollapsed, (value) => {
     z-index: 25;
     display: block;
     width: min(300px, 86vw);
-    height: auto;
     transform: translateX(-100%);
     background: var(--ds-panel);
     box-shadow: var(--ds-shadow-panel);

@@ -8,12 +8,16 @@ import { PortalPagePanel } from "@/platform";
 import { DsEmpty, DsSkeleton } from "@/shared/ui";
 import { recordsApi, type RequestRecord } from "./recordsApi";
 import { copyRecordText, object, recordPath, recordRole, recordTitle } from "./recordPresentation";
+import { workspaceProjectsApi, type ProjectOrigin } from "@/api/workspaceProjects";
+import { diagnosticsApi, type DiagnosticGrant } from "@/api/workspaceDiagnostics";
 import RecordDetailContent from "./components/RecordDetailContent.vue";
 const route = useRoute(), router = useRouter(), auth = useAuthStore();
 const role = computed(() => recordRole(auth.userInfo?.userType));
 const record = ref<RequestRecord | null>(null), busy = ref(false), error = ref("");
 const refundReason = ref(""), refundBusy = ref(false), debugBusy = ref(false), debugError = ref("");
 const debug = ref<unknown>(null);
+const debugGrants = ref<DiagnosticGrant[]>([]), debugGrantID = ref("");
+const projectOrigin = ref<ProjectOrigin | null>(null), projectError = ref("");
 const debugParts = computed(() => Object.entries(object(debug.value)).map(([key, value]) => ({ key, title: ({ request_params: "请求参数", request_messages: "请求消息", request_headers: "请求头", response_message: "响应内容", response_headers: "响应头", media_refs: "媒体引用", request: "请求", response: "响应" } as Record<string, string>)[key] || key, text: JSON.stringify(value, null, 2) })));
 const returnTo = computed(() => {
   const value = String(route.query.returnTo || "");
@@ -24,16 +28,42 @@ let controller: AbortController | undefined, debugController: AbortController | 
 async function load(id: string) {
   controller?.abort(); debugController?.abort(); debugBusy.value = false;
   const active = new AbortController(); controller = active;
-  record.value = null; busy.value = true; error.value = ""; debug.value = null; debugError.value = ""; refundReason.value = "";
-  try { const result = await recordsApi.detail(id, active.signal); if (!active.signal.aborted) record.value = result; }
+  projectOrigin.value = null; projectError.value = "";
+  record.value = null; busy.value = true; error.value = ""; debug.value = null; debugGrants.value = []; debugGrantID.value = ""; debugError.value = ""; refundReason.value = "";
+  try { const result = await recordsApi.detail(id, active.signal); if (!active.signal.aborted) {
+    record.value = result;
+    if (role.value === "customer") void loadProjectOrigin(id, active.signal);
+ if (role.value === "admin") void loadDebugGrants(active.signal);
+  } }
   catch (e) { if (!active.signal.aborted) error.value = e instanceof Error ? e.message : "读取详情失败"; }
   finally { if (!active.signal.aborted) busy.value = false; }
 }
+async function loadProjectOrigin(id: string, signal: AbortSignal) {
+  try { const origin = await workspaceProjectsApi.requestOrigin(id, signal); if (!signal.aborted) projectOrigin.value = origin; }
+  catch (e) {
+    if (signal.aborted || (e instanceof Error && "status" in e && e.status === 404)) return;
+    projectError.value = "项目来源暂时无法读取，刷新可重试。费用记录不受影响。";
+  }
+}
+async function loadDebugGrants(signal: AbortSignal) {
+ try { const page = await diagnosticsApi.grants("admin", undefined, signal); if (!signal.aborted) {
+    debugGrants.value = (page.items ?? []).filter(g => g.active && Date.parse(g.expires_at) > Date.now() && ["thread", "task"].includes(g.target_kind));
+    if (!debugGrants.value.some(g => g.id === debugGrantID.value)) { debugController?.abort(); debug.value = null; debugBusy.value = false; }
+  } }
+ catch (e) { if (!signal.aborted) { debug.value = null; debugError.value = e instanceof Error ? e.message : "授权列表读取失败"; } }
+}
+watch(debugGrantID, () => { debugController?.abort(); debug.value = null; debugBusy.value = false; });
+const debugExpiryTimer = window.setInterval(() => {
+ if (debug.value && !debugGrants.value.some(g => g.id === debugGrantID.value && Date.parse(g.expires_at) > Date.now())) { debugController?.abort(); debug.value = null; }
+}, 1000);
+const debugRefreshTimer = window.setInterval(() => {
+  if (debug.value !== null && !debugBusy.value && controller) void loadDebugGrants(controller.signal);
+}, 15000);
 async function readDebug() {
-  if (!record.value) return;
+  if (!record.value || !debugGrantID.value) return;
   debugController?.abort(); const active = new AbortController(); debugController = active;
-  debugBusy.value = true; debugError.value = "";
-  try { const payload = await recordsApi.debug(record.value.request_id, active.signal); if (!active.signal.aborted) debug.value = payload; }
+  debugBusy.value = true; debugError.value = ""; debug.value = null;
+  try { const payload = await recordsApi.debug(record.value.request_id, debugGrantID.value, active.signal); if (!active.signal.aborted && debugGrants.value.some(g => g.id === debugGrantID.value && g.active && Date.parse(g.expires_at) > Date.now())) debug.value = payload; }
   catch (e) { if (!active.signal.aborted) debugError.value = e instanceof Error ? e.message : "读取失败"; }
   finally { if (!active.signal.aborted) debugBusy.value = false; }
 }
@@ -48,8 +78,8 @@ async function refund() {
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : "退款失败"); }
   finally { refundBusy.value = false; }
 }
-watch(() => String(route.params.requestId || ""), id => { void load(id); }, { immediate: true });
-onBeforeUnmount(() => { controller?.abort(); debugController?.abort(); });
+watch(() => [String(route.params.requestId || ""), auth.userInfo] as const, ([id]) => { void load(id); }, { immediate: true });
+onBeforeUnmount(() => { controller?.abort(); debugController?.abort(); window.clearInterval(debugExpiryTimer); window.clearInterval(debugRefreshTimer); });
 </script>
 <template>
   <div class="record-detail-root">
@@ -61,9 +91,15 @@ onBeforeUnmount(() => { controller?.abort(); debugController?.abort(); });
       <template v-else>
         <p v-if="!record.execution_available" class="record-detail-note">执行详情已过保留期。以下仍展示可查询的费用、用量及请求时快照。</p>
         <RecordDetailContent :record="record" :role="role" />
+        <section v-if="role === 'customer' && (projectOrigin || projectError)" class="record-detail-section" aria-label="项目来源">
+          <h2>项目来源</h2>
+          <template v-if="projectOrigin"><p>{{ projectOrigin.project_title || '原项目已删除或不可用' }}</p><p>项目 ID：{{ projectOrigin.project_id }}</p><p>助手运行 ID：{{ projectOrigin.run_id }}</p></template>
+          <p v-else role="status">{{ projectError }}</p>
+        </section>
         <section v-if="role === 'admin'" class="record-detail-section">
-          <h2>限时调试内容</h2><p>仅展示现有采集策略保存的内容；未开启采集或内容过期时不可读取。</p>
-          <el-button :loading="debugBusy" @click="readDebug">读取调试内容</el-button>
+          <h2>限时调试内容</h2><p>先选择所有者授予你的授权，仅可读取该授权期间采集的对应请求。历史未授权内容不可读取。</p>
+          <el-select v-model="debugGrantID" placeholder="选择有效的调试授权" aria-label="调试授权"><el-option v-for="grant in debugGrants" :key="grant.id" :value="grant.id" :label="`${grant.purpose} · ${grant.target_id.slice(0, 8)}`" /></el-select>
+          <el-button :disabled="!debugGrantID" :loading="debugBusy" @click="readDebug">读取调试内容</el-button>
           <p v-if="debugError" role="alert">{{ debugError }}。若提示不可用，该请求可能未采集或已过保留期；其他读取错误可重试。</p>
           <details v-for="part in debugParts" :key="part.key"><summary>{{ part.title }}</summary><el-button link @click="copyRecordText(part.text)">复制</el-button><pre>{{ part.text }}</pre></details>
           <pre v-if="debug !== null && !debugParts.length">{{ JSON.stringify(debug, null, 2) }}</pre>

@@ -1,10 +1,11 @@
+import { defaultBrand } from "@/shared/brand";
 import { createStandardPortalEnv, type PortalEnv } from "@/platform/env";
 import type { PortalThemeName } from "@/shared/ui";
 
 export type { PortalEnv } from "@/platform/env";
 
 const standardPortalEnv = createStandardPortalEnv({
-  env: import.meta.env as unknown as Record<string, unknown>
+  env: import.meta.env as unknown as Record<string, unknown>, title: defaultBrand.name
 });
 
 export const portalEnv: PortalEnv = standardPortalEnv;

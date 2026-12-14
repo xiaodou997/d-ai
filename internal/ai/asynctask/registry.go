@@ -9,6 +9,9 @@ import (
 
 // Options tunes one registered task type.
 type Options struct {
+	// OwnerOnly excludes tenant-wide administration from private task reads,
+	// listing, cancellation and deletion. The flag is persisted with the task.
+	OwnerOnly bool
 	// MaxAttempts caps how many times a task may be claimed.
 	//
 	// The default is 1, and image generation should keep it. The engine refuses

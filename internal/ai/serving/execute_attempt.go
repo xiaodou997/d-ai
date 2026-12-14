@@ -13,7 +13,6 @@ import (
 
 	"go.uber.org/zap"
 
-	"xiaodou/dai/internal/ai/audit"
 	"xiaodou/dai/internal/ai/clientruntime"
 	corebridge "xiaodou/dai/internal/ai/core/bridge"
 	"xiaodou/dai/internal/ai/domain"
@@ -35,7 +34,7 @@ func buildClientInvocation(req *Request, candidate *domain.RouteCandidate, prepa
 	switch candidate.FixedProviderType {
 	case domain.FixedProviderCodex:
 		operation = clientruntime.OperationResponses
-		if req != nil && strings.Contains(req.ClientPath, "/responses/compact") {
+		if req != nil && domain.IsResponsesCompactPath(req.ClientPath) {
 			operation = clientruntime.OperationCompact
 		}
 	case domain.FixedProviderClaudeOAuth:
@@ -190,6 +189,12 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 	if slot != nil {
 		defer slot.Release(parentCtx)
 	}
+	if req.BeforeAttempt != nil {
+		if err := req.BeforeAttempt(parentCtx); err != nil {
+			s.releaseAvailability(req)
+			return attemptResult{finished: true, finalErr: apiErrorWithCause(http.StatusForbidden, "workspace_access_changed", "workspace execution is no longer authorized", err)}
+		}
+	}
 	dc := newDeadlineController(parentCtx, cand.Timeouts)
 	defer dc.stop()
 	attemptStartedAt := time.Now()
@@ -221,7 +226,7 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 	if upstreamContentType == "" && req.Envelope != nil && req.Envelope.R != nil {
 		upstreamContentType = req.Envelope.R.Header.Get("Content-Type")
 	}
-	upstreamRequestSummary := audit.SummarizeRequestBody(prepared.Body, upstreamContentType)
+	upstreamRequestSummary := "" // Content is captured only by owner-authorized diagnostics.
 	startFields := []zap.Field{
 		zap.String("upstream_url", upstreamURL),
 		zap.String("model_code", req.ModelCode),
@@ -230,11 +235,8 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 		zap.Bool("is_stream", req.IsStream),
 	}
 	startFields = append(startFields, timeoutLogFields(cand.Timeouts)...)
-	startFields = append(requestLogFields(req), startFields...)
+	startFields = requestLogFields(req, startFields...)
 	zap.L().Info("upstream call started", startFields...)
-	zap.L().Debug("upstream request body",
-		requestLogFields(req, zap.String("body", upstreamRequestSummary))...,
-	)
 	if req.SelectedCredential != nil {
 		if usage, ok := s.OAuthPool.(interface{ RecordUsed(context.Context, string) }); ok {
 			usage.RecordUsed(parentCtx, req.SelectedCredential.ID)

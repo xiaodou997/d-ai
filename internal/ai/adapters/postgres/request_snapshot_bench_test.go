@@ -15,9 +15,12 @@ import (
 
 // Count only the full map of candidate prices bound to the request detail
 // insert. The winning price stored in financial evidence is a separate write.
-type registrationPayloads struct{ sends, bytes atomic.Int64 }
+type registrationPayloads struct{ sends, bytes, commits atomic.Int64 }
 
 func (p *registrationPayloads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.EqualFold(q.SQL, "commit") {
+		p.commits.Add(1)
+	}
 	if strings.Contains(q.SQL, "INSERT INTO ai_requests(") && len(q.Args) == 8 {
 		if raw, ok := q.Args[7].([]byte); ok {
 			p.sends.Add(1)

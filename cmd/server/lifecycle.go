@@ -60,6 +60,7 @@ const (
 	healthDataCleanup       = "data_cleanup"
 	healthHourlyImage       = "hourly_image_cleanup"
 	healthHourlyFile        = "hourly_file_cleanup"
+	healthWorkspaceAssets   = "workspace_assets"
 	healthHourlyAuthSession = "hourly_auth_session_cleanup"
 	healthHourlyActivation  = "hourly_activation_cleanup"
 	healthHTTPPublic        = "http_public"

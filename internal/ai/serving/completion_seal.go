@@ -52,6 +52,9 @@ func newStreamChoiceTracker(req *Request) *streamChoiceTracker {
 	return t
 }
 func (t *streamChoiceTracker) observe(data []byte, protocol domain.UpstreamProtocol) {
+	if protocol != domain.ProtocolOpenAIChat && protocol != domain.ProtocolGeminiGenerate {
+		return
+	}
 	var body struct {
 		Choices []struct {
 			Index  int    `json:"index"`
@@ -91,8 +94,7 @@ func (t *streamChoiceTracker) incomplete(protocol domain.UpstreamProtocol) bool 
 	return (protocol == domain.ProtocolOpenAIChat || protocol == domain.ProtocolGeminiGenerate) &&
 		(t.expected > 1 || len(t.finished) > 1) && !t.complete()
 }
-func providerFinalEvent(protocol domain.UpstreamProtocol, data []byte, event string) bool {
-	o := formats.InspectStreamOutcome(data, event)
+func providerFinalEvent(protocol domain.UpstreamProtocol, data []byte, o formats.StreamOutcome) bool {
 	if protocol == domain.ProtocolOpenAIChat {
 		return bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]"))
 	}

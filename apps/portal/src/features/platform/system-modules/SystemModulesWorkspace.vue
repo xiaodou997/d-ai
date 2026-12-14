@@ -13,6 +13,7 @@ import {
   type DataCleanupRun,
   type SystemModuleStatus
 } from "@/api/systemModules";
+import ImageRetentionSection from "./ImageRetentionSection.vue";
 import RequestRecordingSection from "./RequestRecordingSection.vue";
 
 const loading = ref(false);
@@ -206,6 +207,7 @@ onBeforeUnmount(() => { if (cleanupPollTimer) clearTimeout(cleanupPollTimer); })
           </article>
         </div>
 
+        <ImageRetentionSection />
         <RequestRecordingSection />
 
         <PortalContentCard title="数据生命周期" description="按保留策略清理历史内容和运营日志，不触碰计费、用户、配置与结算数据。">
@@ -339,7 +341,7 @@ onBeforeUnmount(() => { if (cleanupPollTimer) clearTimeout(cleanupPollTimer); })
 .cleanup-danger-zone__copy p { margin: 6px 0 0; color: var(--ds-ink-soft); font-size: 12px; line-height: 1.6; }
 .cleanup-danger-zone__preview strong { color: var(--ds-danger); font-weight: 700; }
 .cleanup-danger-zone__progress { color: var(--ds-accent) !important; font-weight: 600; }
-.notification-form { display: grid; grid-template-columns: 180px 220px minmax(180px, 1fr) minmax(220px, 1.5fr) auto; align-items: center; gap: 10px; }
+.notification-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: center; gap: 10px; }
 @media (max-width: 1100px) { .module-grid { grid-template-columns: 1fr; } .cleanup-policy { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cleanup-workspace { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .notification-form { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .cleanup-danger-zone { align-items: stretch; flex-direction: column; } .cleanup-danger-zone .ds-btn { width: 100%; } }

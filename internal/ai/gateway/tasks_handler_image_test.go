@@ -8,6 +8,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"xiaodou/dai/internal/ai/asynctask"
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
@@ -144,5 +145,13 @@ func TestImageTaskExecuteReplaysPersistedRequest(t *testing.T) {
 	}
 	if replayer.input.Subject.APIKeyID != subject.APIKeyID {
 		t.Fatalf("replay subject = %+v", replayer.input)
+	}
+}
+
+func TestAPIImageTaskUsesConfiguredRetention(t *testing.T) {
+	h := imageTaskHandler{operation: "generation", admission: allowImageTaskAdmission{}, ttl: func(context.Context) (time.Duration, error) { return 48 * time.Hour, nil }}
+	p, e := h.Prepare(t.Context(), asynctask.Submission{ContentType: "application/json", Body: []byte(`{"model":"gpt-image-1","prompt":"cat"}`)})
+	if e != nil || p.TTL != 48*time.Hour {
+		t.Fatal("API generation ignored image retention", p, e)
 	}
 }

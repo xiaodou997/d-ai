@@ -8,6 +8,8 @@ import SystemModulesWorkspace from "./SystemModulesWorkspace.vue";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
+  getImageRetention: vi.fn(),
+  updateImageRetention: vi.fn(),
   setEnabled: vi.fn(),
   getRequestRecordingSettings: vi.fn(),
   updateRequestRecordingSettings: vi.fn(),
@@ -52,6 +54,7 @@ describe("SystemModulesWorkspace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.list.mockResolvedValue([module]);
+    api.getImageRetention.mockResolvedValue({ hours: 24 });
     api.setEnabled.mockResolvedValue({ ...module, enabled: false, active: false });
     api.getRequestRecordingSettings.mockResolvedValue({
       level: "basic",

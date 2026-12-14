@@ -121,7 +121,7 @@
           <p class="invite-codes-form-hint">填写 0 表示不限使用次数</p>
         </el-form-item>
         <el-form-item label="过期时间" prop="expire_time">
-          <el-date-picker
+          <el-date-picker :popper-options="viewportPopperOptions"
             v-model="createForm.expire_time"
             type="datetime"
             placeholder="不填则永不过期"
@@ -142,6 +142,7 @@
 </template>
 
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { reactive, ref } from "vue";
 import { CopyDocument, Plus } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";

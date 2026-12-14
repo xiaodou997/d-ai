@@ -10,6 +10,8 @@ import (
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/gateway"
 	"xiaodou/dai/internal/ai/httpx"
+	workspaceapp "xiaodou/dai/internal/ai/workspace/application"
+	workspacedomain "xiaodou/dai/internal/ai/workspace/domain"
 )
 
 // bannedMessage checks tenantID (always) and userID (when non-empty)
@@ -80,31 +82,29 @@ func (s *Console) consoleRuntimeSubject(w http.ResponseWriter, r *http.Request) 
 
 	role := roleForUserType(claims.UserType)
 	scope := coreidentity.ScopeTenant
-	userID := ""
-	switch role {
-	case apiRoleTenant:
-	case apiRoleUser:
+	if role == apiRoleUser {
 		scope = coreidentity.ScopeUser
-		userID = claims.UserID
-	default:
+	}
+	actor := workspacedomain.Actor{
+		UserID: claims.UserID, TenantID: claims.TenantID, Role: workspacedomain.Role(claims.UserType),
+		Delegated: claims.TenantOperations || claims.OperatorID != "" || claims.OperatorUserType != 0,
+	}
+	owner, err := workspaceapp.CreationOwner(actor, workspacedomain.KindThread, scope)
+	if err != nil {
 		gateway.WriteRuntimeErrorByProtocol(w, domain.ProtocolOpenAIChat, http.StatusForbidden,
-			"Web runtime is only available for tenant and user accounts.", "forbidden")
+			"Web runtime requires the content owner's tenant or user account.", "forbidden")
 		return nil, false
 	}
 
-	authUserType := claims.UserType
-	if claims.TenantOperations {
-		authUserType = claims.OperatorUserType
-	}
-	httpx.SetIdentity(r.Context(), claims.TenantID, userID, string(role))
+	httpx.SetIdentity(r.Context(), owner.TenantID, owner.UserID, string(role))
 	return &coreidentity.Subject{
 		AuthMethod:           coreidentity.AuthMethodJWT,
 		RequestSource:        coreidentity.RequestSourceWebChat,
-		Scope:                scope,
-		TenantID:             claims.TenantID,
-		UserID:               userID,
+		Scope:                owner.Scope,
+		TenantID:             owner.TenantID,
+		UserID:               owner.UserID,
 		JWTAuthUserID:        claims.UserID,
-		JWTAuthUserType:      authUserType,
+		JWTAuthUserType:      claims.UserType,
 		JWTSessionID:         claims.SessionID,
 		JWTCredentialVersion: claims.CredentialVersion,
 	}, true

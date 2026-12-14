@@ -32,14 +32,14 @@ const emit = defineEmits<{
 const activeTool = shallowRef<ApiKeyUsageTool>("codex");
 const activePlatform = shallowRef<ApiKeyUsagePlatform>("macos");
 const codexModel = shallowRef(DEFAULT_CODEX_MODEL);
-const reasoningEffort = shallowRef<NonNullable<ApiKeyUsageConfigOptions["reasoningEffort"]>>("xhigh");
+const reasoningEffort = shallowRef<NonNullable<ApiKeyUsageConfigOptions["reasoningEffort"]>>("default");
 const webSearch = shallowRef<NonNullable<ApiKeyUsageConfigOptions["webSearch"]>>("default");
 const serviceTier = shallowRef<ApiKeyUsageConfigOptions["serviceTier"]>();
 const searchLabels = { disabled: "关闭", cached: "缓存", live: "实时" };
 
 watch(() => props.apiKey?.id, () => {
   codexModel.value = DEFAULT_CODEX_MODEL;
-  reasoningEffort.value = "xhigh";
+  reasoningEffort.value = "default";
   webSearch.value = "default";
   serviceTier.value = undefined;
 });

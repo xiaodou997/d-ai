@@ -11,6 +11,7 @@ export type PortalCapability =
   | "admin.billing"
   | "admin.settlement"
   | "admin.ai.monitor"
+  | "admin.ai.assistants"
   | "admin.ai.upstream"
   | "admin.ai.security"
   | "admin.announcements"
@@ -44,6 +45,7 @@ const capabilityUserTypes: Record<PortalCapability, readonly PortalUserType[]> =
   "admin.billing": [1, 2],
   "admin.settlement": [1, 2],
   "admin.ai.monitor": [1, 2],
+  "admin.ai.assistants": [1, 2],
   "admin.ai.upstream": [1, 2],
   "admin.ai.security": [1, 2],
   "admin.announcements": [1, 2],
@@ -118,6 +120,25 @@ const customerServices = { id: "customer-services", label: "我的服务", order
 const customerAccount = { id: "customer-account", label: "账户与开发", order: 30 };
 
 export const portalModules: PortalModule[] = [
+  { id: "admin-assistants", label: "官方助手", path: "/admin/ai/assistants", icon: "sparkles", capability: "admin.ai.assistants", order: 5, navGroup: adminAi, component: () => import("@/features/ai/assistants/AssistantsWorkspace.vue") },
+  { id: "admin-data-access", label: "数据访问", path: "/admin/ai/data-access", icon: "shield-check", capability: "admin.ai.assistants", order: 90, navGroup: adminAi, component: () => import("@/features/ai/diagnostics/DataAccessWorkspace.vue") },
+  { id: "tenant-assistants", label: "助手管理", path: "/tenant/workbench/assistants", icon: "sparkles", capability: "tenant.workbench", order: 5, navGroup: tenantWorkbench, component: () => import("@/features/ai/assistants/AssistantsWorkspace.vue") },
+  { id: "tenant-assistant-run", label: "使用助手", path: "/tenant/workbench/assistants/:assistantId/run", icon: "sparkles", capability: "tenant.workbench", order: 0, nav: false, component: () => import("@/features/ai/assistants/AssistantRunWorkspace.vue") },
+  { id: "tenant-assistant-session", label: "助手会话", path: "/tenant/workbench/sessions/:sessionId", icon: "sparkles", capability: "tenant.workbench", order: 0, nav: false, component: () => import("@/features/ai/assistants/AssistantRunWorkspace.vue") },
+  { id: "tenant-library", label: "资料与成果", path: "/tenant/workbench/library", icon: "folder-open", capability: "tenant.workbench", order: 35, navGroup: tenantWorkbench, component: () => import("@/features/ai/assets/LibraryWorkspace.vue") },
+  { id: "tenant-data-access", label: "数据访问", path: "/tenant/workbench/data-access", icon: "shield-check", capability: "tenant.workbench", order: 45, navGroup: tenantWorkbench, component: () => import("@/features/ai/diagnostics/DataAccessWorkspace.vue") },
+  { id: "tenant-workbench-home", label: "AI 工作台", path: "/tenant/workbench", icon: "sparkles", capability: "tenant.workbench", order: 0, nav: false, component: () => import("@/features/ai/assistants/AssistantsWorkspace.vue") },
+  { id: "customer-assistants", label: "助手", path: "/customer/workbench/assistants", icon: "sparkles", capability: "customer.workbench", order: 5, navGroup: customerWorkbench, component: () => import("@/features/ai/assistants/AssistantsWorkspace.vue") },
+  { id: "customer-assistant-run", label: "使用助手", path: "/customer/workbench/assistants/:assistantId/run", icon: "sparkles", capability: "customer.workbench", order: 0, nav: false, component: () => import("@/features/ai/assistants/AssistantRunWorkspace.vue") },
+  { id: "customer-assistant-session", label: "助手会话", path: "/customer/workbench/sessions/:sessionId", icon: "sparkles", capability: "customer.workbench", order: 0, nav: false, component: () => import("@/features/ai/assistants/AssistantRunWorkspace.vue") },
+  { id: "customer-library", label: "资料与成果", path: "/customer/workbench/library", icon: "folder-open", capability: "customer.workbench", order: 35, navGroup: customerWorkbench, component: () => import("@/features/ai/assets/LibraryWorkspace.vue") },
+  { id: "customer-data-access", label: "数据访问", path: "/customer/workbench/data-access", icon: "shield-check", capability: "customer.workbench", order: 45, navGroup: customerWorkbench, component: () => import("@/features/ai/diagnostics/DataAccessWorkspace.vue") },
+  { id: "customer-projects", label: "我的项目", path: "/customer/workbench/projects", icon: "folder-open", capability: "customer.workbench", order: 25, navGroup: customerWorkbench, component: () => import("@/features/ai/projects/ProjectsWorkspace.vue") },
+  { id: "customer-content-pages", label: "内容页", path: "/customer/workbench/content-pages", icon: "file-text", capability: "customer.workbench", order: 30, navGroup: customerWorkbench, component: () => import("@/features/ai/content-pages/ContentPagesWorkspace.vue") },
+  { id: "customer-presentations", nav: false, label: "历史演示文稿", path: "/customer/workbench/presentations", icon: "file-text", capability: "customer.workbench", order: 30, navGroup: customerWorkbench, component: () => import("@/features/ai/presentations/PresentationStudio.vue") },
+  { id: "customer-presentations-validation", label: "演示文稿验证", path: "/customer/workbench/presentations/validation", icon: "file-text", capability: "customer.workbench", order: 0, nav: false, component: () => import("@/features/ai/presentations/PresentationWorkspace.vue") },
+  { id: "customer-project-detail", label: "项目详情", path: "/customer/workbench/projects/:projectId", icon: "folder-open", capability: "customer.workbench", order: 0, nav: false, component: () => import("@/features/ai/projects/ProjectsWorkspace.vue") },
+  { id: "customer-usage-overview", label: "用量概览", path: "/customer/usage/overview", icon: "chart-column", capability: "customer.usage", order: 15, navGroup: customerServices, component: () => import("@/features/ai/workspace/CustomerWorkspace.vue") },
   {
     id: "admin-dashboard",
     label: "仪表盘",

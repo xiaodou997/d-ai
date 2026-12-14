@@ -3,6 +3,7 @@
   el-select 固定 160px 宽;查询条件与原有字段完全一致。
 -->
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { Search } from "@element-plus/icons-vue";
 import { DsFilterBar, DsFilterField } from "@/shared/ui";
 import { requestSourceOptions } from "@/platform/ai/usage";
@@ -35,7 +36,7 @@ function rangeFromDays(days: number) {
 <template>
   <DsFilterBar>
     <DsFilterField label="时间范围">
-      <el-date-picker
+      <el-date-picker :popper-options="viewportPopperOptions"
         v-model="filters.dateRange"
         type="datetimerange"
         range-separator="至"

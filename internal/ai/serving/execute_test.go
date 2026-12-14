@@ -22,7 +22,7 @@ import (
 	"xiaodou/dai/internal/ai/upstreamcompat"
 )
 
-func TestLogUpstreamFailureIncludesSafeRequestSummary(t *testing.T) {
+func TestLogUpstreamFailureExcludesPrivateContent(t *testing.T) {
 	core, logs := observer.New(zap.ErrorLevel)
 	undo := zap.ReplaceGlobals(zap.New(core))
 	defer undo()
@@ -38,10 +38,15 @@ func TestLogUpstreamFailureIncludesSafeRequestSummary(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("error log count = %d, want 1", len(entries))
 	}
-	requestSummary, ok := entries[0].ContextMap()["upstream_request"].(string)
-	if !ok || !strings.Contains(requestSummary, `"images"`) || !strings.Contains(requestSummary, "<truncated") {
-		t.Fatalf("upstream_request = %#v", entries[0].ContextMap()["upstream_request"])
+	for _, key := range []string{"upstream_request", "upstream_body", "upstream_url", "transport_error"} {
+		if _, present := entries[0].ContextMap()[key]; present {
+			t.Fatalf("private field logged: %s", key)
+		}
 	}
+	if entries[0].ContextMap()["upstream_status"] != int64(400) {
+		t.Fatal("operational status missing")
+	}
+
 	if entries[0].ContextMap()["upstream_content_type"] != "application/json" {
 		t.Fatalf("upstream_content_type = %#v", entries[0].ContextMap()["upstream_content_type"])
 	}
@@ -1371,5 +1376,45 @@ func TestExecuteSyncSanitizesModel(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"model":"public-model"`) {
 		t.Fatalf("sync response did not sanitize model: %q", w.Body.String())
+	}
+}
+
+func TestExecuteSyncCompactRejectsOrdinaryResponsesAndPreservesHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name, body   string
+		codex, valid bool
+	}{
+		{"public compact", `{"object":"response.compaction","model":"upstream-model","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"previous reply"}]}]}`, false, true},
+		{"native compact", `{"output":[]}`, true, true},
+		{"ordinary response", `{"object":"response","output":[]}`, false, false},
+		{"missing window", `{"object":"response.compaction","output":null}`, false, false},
+		{"implicit object on direct route", `{"output":[]}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dc := genTestDC()
+			defer dc.stop()
+			dc.headersReceived()
+			resp := &UpstreamResponse{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}
+			req := &Request{ClientPath: domain.ResponsesCompactPath, ModelCode: "public-model", Candidate: &domain.RouteCandidate{
+				Protocol: domain.ProtocolOpenAIResponses, UpstreamModel: "upstream-model",
+			}}
+			if tc.codex {
+				req.Candidate.FixedProviderType = domain.FixedProviderCodex
+			}
+			w := httptest.NewRecorder()
+			err := newExecuteStepForTests().executeSync(dc, req, resp, w)
+			if !tc.valid {
+				if err == nil || req.ResponseCommitted {
+					t.Fatalf("accepted invalid compact body: %s", w.Body)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(w.Body.String(), `"object":"response.compaction"`) || strings.Contains(w.Body.String(), "upstream-model") {
+				t.Fatalf("compact response=%s err=%v", w.Body, err)
+			}
+			if strings.Contains(tc.body, "previous reply") && (!strings.Contains(w.Body.String(), "previous reply") || strings.Contains(string(req.AuditResponseMessage), "previous reply")) {
+				t.Fatalf("historical reply mishandled: output=%s audit=%s", w.Body, req.AuditResponseMessage)
+			}
+		})
 	}
 }

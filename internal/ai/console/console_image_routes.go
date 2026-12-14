@@ -24,6 +24,7 @@ type consoleImageModelDTO struct {
 }
 
 type consoleImageJobDTO struct {
+	ExpiresAt            *int64                      `json:"expires_at,omitempty"`
 	ID                   string                      `json:"id"`
 	Operation            string                      `json:"operation"`
 	GroupID              string                      `json:"group_id,omitempty"`

@@ -11,6 +11,8 @@ import (
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/moneyfmt"
 	"xiaodou/dai/internal/ai/workspace"
+	workspaceapp "xiaodou/dai/internal/ai/workspace/application"
+	workspacedomain "xiaodou/dai/internal/ai/workspace/domain"
 	"xiaodou/dai/libs/go/httpx"
 )
 
@@ -29,9 +31,11 @@ type workspaceSessionDetailInput struct {
 }
 
 type workspaceChatSessionCreateBody struct {
-	ModelCode string `json:"model_code"`
-	GroupID   string `json:"group_id"`
-	Title     string `json:"title,omitempty"`
+	ModelCode   string            `json:"model_code,omitempty"`
+	GroupID     string            `json:"group_id,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	AssistantID string            `json:"assistant_id,omitempty" format:"uuid"`
+	Values      map[string]string `json:"values,omitempty"`
 }
 
 type workspaceChatSessionCreateInput struct {
@@ -50,6 +54,9 @@ type workspaceUsageSummaryDTO struct {
 }
 
 type workspaceChatSessionDTO struct {
+	AssistantBound          bool    `json:"assistant_bound"`
+	AssistantID             string  `json:"assistant_id,omitempty"`
+	AssistantVersionID      string  `json:"assistant_version_id,omitempty"`
 	ID                      string  `json:"id"`
 	Title                   string  `json:"title"`
 	ModelCode               string  `json:"model_code"`
@@ -89,6 +96,7 @@ type workspaceChatMessageDTO struct {
 }
 
 type workspaceImageJobDTO struct {
+	ExpiresAt            *int64                      `json:"expires_at,omitempty"`
 	ID                   string                      `json:"id"`
 	Operation            string                      `json:"operation"`
 	ModelCode            string                      `json:"model_code"`
@@ -436,7 +444,12 @@ func buildWorkspaceChatSessionCreate(ctx context.Context, d WorkspaceHTTPDeps, s
 	if err != nil {
 		return nil, err
 	}
+	actor, err := workspaceActorFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	session, err := d.WorkspaceManager.CreateChatSession(ctx, owner, workspace.CreateChatSessionInput{
+		Actor: actor, AssistantID: in.Body.AssistantID, Values: in.Body.Values,
 		ModelCode: in.Body.ModelCode,
 		GroupID:   in.Body.GroupID,
 		Title:     in.Body.Title,
@@ -491,18 +504,30 @@ func buildWorkspaceImageJobs(ctx context.Context, d WorkspaceHTTPDeps, scope ide
 }
 
 func workspaceOwnerFromContext(ctx context.Context, scope identity.Scope) (workspace.Owner, error) {
-	tenantID := tenantIDFromContext(ctx)
-	if tenantID == "" {
-		return workspace.Owner{}, httpx.ErrBadRequest.WithDetail("tenant id is required")
+	actor, err := workspaceActorFromContext(ctx)
+	if err != nil {
+		return workspace.Owner{}, err
 	}
-	owner := workspace.Owner{Scope: scope, TenantID: tenantID}
-	if scope == identity.ScopeUser {
-		owner.UserID = userIDFromContext(ctx)
-		if owner.UserID == "" {
-			return workspace.Owner{}, httpx.ErrBadRequest.WithDetail("user id is required")
-		}
+	owner, err := workspaceapp.CreationOwner(actor, workspacedomain.KindThread, scope)
+	if err != nil {
+		return workspace.Owner{}, mapServiceError(err)
 	}
-	return owner, nil
+	return workspace.Owner{Scope: owner.Scope, TenantID: owner.TenantID, UserID: owner.UserID}, nil
+}
+
+func workspaceActorFromContext(ctx context.Context) (workspacedomain.Actor, error) {
+	claims := claimsFromContext(ctx)
+	if claims == nil {
+		return workspacedomain.Actor{}, httpx.ErrUnauthorized
+	}
+	actor := workspacedomain.Actor{
+		UserID: claims.UserID, TenantID: claims.TenantID, Role: workspacedomain.Role(claims.UserType),
+		Delegated: claims.TenantOperations || claims.OperatorID != "" || claims.OperatorUserType != 0,
+	}
+	if !actor.Valid() {
+		return workspacedomain.Actor{}, httpx.ErrForbidden
+	}
+	return actor, nil
 }
 
 func workspaceLogsAndSummary(ctx context.Context, d WorkspaceHTTPDeps, owner workspace.Owner, requestSource string, limit int32) ([]domain.UsageLog, workspaceUsageSummaryDTO, error) {
@@ -579,6 +604,7 @@ func workspaceItemLimitFromInput(limit int32) (int, error) {
 
 func workspaceChatSessionToDTO(session workspace.ChatSession) workspaceChatSessionDTO {
 	return workspaceChatSessionDTO{
+		AssistantBound: session.AssistantBound, AssistantID: session.AssistantID, AssistantVersionID: session.AssistantVersionID,
 		ID:                      session.ID,
 		Title:                   session.Title,
 		ModelCode:               session.ModelCode,
@@ -645,6 +671,10 @@ func workspaceImageJobToDTO(job workspace.ImageJob) workspaceImageJobDTO {
 		ErrorMessage:         job.ErrorMessage,
 		ErrorReason:          job.ErrorReason,
 		CreatedAt:            job.CreatedAt.UnixMilli(),
+	}
+	if job.ExpiresAt != nil {
+		expiry := job.ExpiresAt.UnixMilli()
+		dto.ExpiresAt = &expiry
 	}
 	if job.CompletedAt != nil {
 		completedAt := job.CompletedAt.UnixMilli()

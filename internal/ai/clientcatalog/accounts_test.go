@@ -273,3 +273,25 @@ func TestUltraFastRevalidatesProPlanOnUnchangedModelManifest(t *testing.T) {
 		entry = cacheEntry{identity: ref, result: r, etag: etag}
 	}
 }
+
+func TestObservedCodexEffortsIntersectByID(t *testing.T) {
+	card := func(defaultID string, ids ...string) domain.CodexModelLimits {
+		var levels []any
+		for _, id := range ids {
+			levels = append(levels, map[string]any{"effort": id, "description": "Description for " + id})
+		}
+		return observedCodexLimits(clientruntime.ModelCard{Capabilities: map[string]any{"supported_reasoning_levels": levels, "default_reasoning_level": defaultID}})
+	}
+	a := card("high", "high", "medium", "low", "future-level", "high")
+	b := card("high", "future-level", "high", "medium")
+	common := a.Intersect(b)
+	if len(common.ReasoningLevels) != 3 || common.ReasoningLevels[0].Effort != "medium" || common.ReasoningLevels[1].Effort != "high" || common.ReasoningLevels[2].Effort != "future-level" || common.DefaultEffort != "high" {
+		t.Fatalf("common=%+v", common)
+	}
+	if conflict := a.Intersect(card("low", "high", "low")); conflict.DefaultEffort != "" {
+		t.Fatalf("conflicting defaults %+v", conflict)
+	}
+	if unknown := a.Intersect(domain.CodexModelLimits{}); len(unknown.ReasoningLevels) != 0 || unknown.DefaultEffort != "" {
+		t.Fatal("unknown route advertised reasoning")
+	}
+}

@@ -596,7 +596,15 @@ func WholeUSDToMicro(usd int64) (int64, bool) {
 
 // BillingResult uses microcredit precision end to end, including lease
 // settlement and the remaining V2 strict-debit subscription path.
+type ServiceTierReceipt struct {
+	Requested ServiceTier `json:"requested"`
+	Reported  string      `json:"reported,omitempty"`
+	Settled   ServiceTier `json:"settled"`
+	Basis     string      `json:"basis"`
+}
+
 type BillingResult struct {
+	TierReceipt                *ServiceTierReceipt
 	CatalogBaseMicro           int64 // 目录基准价（倍率 1），谁都不付这个数，只作基数与参照
 	TenantPayableMicro         int64 // 平台向租户应收：目录价 x 租户结算倍率
 	RetailBaseMicro            int64 // 分组零售价格表原价；订阅套餐额度计量基数
@@ -618,6 +626,9 @@ type BillingResult struct {
 // candidate. It is resolved before the first upstream byte is sent; completion
 // applies actual usage without reading control-plane tables again.
 type BillingSnapshot struct {
+	// Only premium requests need an alternative tariff for a provider downgrade.
+	StandardRetailTiers        []TokenPriceTier `json:",omitempty"`
+	StandardAccountTiers       []TokenPriceTier `json:",omitempty"`
 	RetailEntry                PriceBookEntry
 	AccountEntry               PriceBookEntry
 	GroupName                  string

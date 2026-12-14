@@ -1,19 +1,15 @@
-import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus from "element-plus";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
 import RequestRecordingSection from "./RequestRecordingSection.vue";
-const startDebug = vi.hoisted(() => vi.fn());
-vi.mock("@/features/ai/usage/recordsApi", () => ({ recordsApi: { startDebug } }));
-describe("scoped debug recording", () => {
-  beforeEach(() => { startDebug.mockReset(); startDebug.mockResolvedValue({ id: "debug1", expires_at: "2026-09-14T12:00:00Z" }); });
-  it("requires scope and defaults to one hour", async () => {
-    const wrapper = mount(RequestRecordingSection, { global: { plugins: [ElementPlus] } });
-    expect(wrapper.get("button.el-button").attributes("disabled")).toBeDefined();
-    await wrapper.findAll("input")[0].setValue("tenant1");
-    await wrapper.get("button.el-button").trigger("click");
-    await flushPromises();
-    expect(startDebug).toHaveBeenCalledWith({ tenant_id: "tenant1", api_key_id: "", model: "", hours: 1 });
-    expect(wrapper.text()).toContain("自动停止");
+describe("owner-consented diagnostic recording", () => {
+  it("replaces broad filters with the owner consent workflow", () => {
+    const wrapper = mount(RequestRecordingSection);
+    expect(wrapper.find("input").exists()).toBe(false);
+    expect(wrapper.find("button").exists()).toBe(false);
+    expect(wrapper.text()).toContain("内容所有者");
+    expect(wrapper.text()).toContain("默认 30 分钟，最长 1 小时");
+    expect(wrapper.text()).toContain("旧入口已停用");
+    expect(wrapper.text()).toContain("访问记录不保存正文");
     wrapper.unmount();
   });
 });

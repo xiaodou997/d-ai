@@ -121,6 +121,7 @@ function onEscape() {
 
 .ds-drawer__head {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
@@ -129,6 +130,7 @@ function onEscape() {
 }
 
 .ds-drawer__title {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 17px;
   font-weight: 600;
@@ -136,6 +138,7 @@ function onEscape() {
 }
 
 .ds-drawer__subtitle {
+  overflow-wrap: anywhere;
   margin: 4px 0 0;
   color: var(--ds-muted);
   font-size: 13px;
@@ -169,17 +172,26 @@ function onEscape() {
 
 .ds-drawer__body {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
   padding: 22px;
 }
 
 .ds-drawer__foot {
   display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   border-top: 1px solid var(--ds-line);
   padding: 14px 22px;
+}
+
+@media (max-width: 560px) {
+  .ds-drawer__panel { max-width: 100vw; }
+  .ds-drawer__head, .ds-drawer__body, .ds-drawer__foot { padding: 16px; }
 }
 
 .ds-drawer-enter-active,

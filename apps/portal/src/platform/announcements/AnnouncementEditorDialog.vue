@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { computed, reactive, ref, watch } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
 import { ElMessage } from "element-plus";
@@ -161,10 +162,10 @@ async function submit() {
 
       <div class="announcement-editor__grid announcement-editor__grid--time">
         <el-form-item label="生效时间">
-          <el-date-picker v-model="form.startsAt" type="datetime" placeholder="发布后立即生效" />
+          <el-date-picker :popper-options="viewportPopperOptions" v-model="form.startsAt" type="datetime" placeholder="发布后立即生效" />
         </el-form-item>
         <el-form-item label="结束时间">
-          <el-date-picker v-model="form.endsAt" type="datetime" placeholder="不自动结束" />
+          <el-date-picker :popper-options="viewportPopperOptions" v-model="form.endsAt" type="datetime" placeholder="不自动结束" />
         </el-form-item>
       </div>
 

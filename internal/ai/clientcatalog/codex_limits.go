@@ -2,6 +2,7 @@ package clientcatalog
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"xiaodou/dai/internal/ai/clientruntime"
@@ -75,6 +76,40 @@ func observedCodexLimits(card clientruntime.ModelCard) domain.CodexModelLimits {
 			}
 		}
 	}
+	levels, _ := card.Capabilities["supported_reasoning_levels"].([]any)
+	preferred, _ := card.Capabilities["default_reasoning_level"].(string)
+	seen := map[string]bool{}
+	for _, raw := range levels {
+		preset, _ := raw.(map[string]any)
+		id, _ := preset["effort"].(string)
+		if len(id) == 0 || len(id) > 64 || strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789_-") != "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		description, _ := preset["description"].(string)
+		if strings.TrimSpace(description) == "" || len(description) > 512 {
+			description = id
+		}
+		out.ReasoningLevels = append(out.ReasoningLevels, domain.CodexReasoningLevel{Effort: id, Description: description})
+		if preferred == id {
+			out.DefaultEffort = id
+		}
+	}
+	// Stable order across account and route enumeration, including future efforts.
+	order := []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+	slices.SortFunc(out.ReasoningLevels, func(a, b domain.CodexReasoningLevel) int {
+		i, j := slices.Index(order, a.Effort), slices.Index(order, b.Effort)
+		if i < 0 {
+			i = len(order)
+		}
+		if j < 0 {
+			j = len(order)
+		}
+		if i != j {
+			return i - j
+		}
+		return strings.Compare(a.Effort, b.Effort)
+	})
 	return out
 }
 

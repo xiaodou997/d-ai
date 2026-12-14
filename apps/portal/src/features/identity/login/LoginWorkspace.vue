@@ -1,5 +1,7 @@
 <!-- Unified identity login workspace. -->
 <script setup lang="ts">
+import { defaultBrand } from "@/shared/brand";
+import LanmiaoMark from "@/shared/brand/LanmiaoMark.vue";
 import { computed, ref } from "vue";
 import { Eye, EyeOff } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
@@ -58,11 +60,7 @@ async function verifyMFA() {
 <template>
   <main class="login-page">
     <section class="login-card" aria-label="账号密码表单">
-      <img
-        class="login-logo"
-        src="/brand/dai-logo.png"
-        alt="D-AI Unified Intelligence Platform"
-      />
+      <div class="login-brand"><LanmiaoMark /><strong>{{ defaultBrand.name }}</strong><p>{{ defaultBrand.tagline }}</p></div>
 
       <form v-if="!mfaRequired" class="login-form" @submit.prevent="startLogin">
         <label class="login-field">
@@ -123,6 +121,9 @@ async function verifyMFA() {
 </template>
 
 <style scoped>
+.login-brand { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+.login-brand strong { font-size: 26px; color: var(--ds-brand-blue); }
+.login-brand p { flex-basis: 100%; margin: 0; color: var(--ds-muted); font-size: 14px; }
 .login-page {
   min-height: 100dvh;
   display: grid;

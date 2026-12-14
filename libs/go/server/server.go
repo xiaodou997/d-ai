@@ -76,8 +76,8 @@ func New(opts Options) (*chi.Mux, huma.API) {
 		r.Use(cors.Handler(cors.Options{
 			AllowedOrigins:   opts.CORSOrigins,
 			AllowedMethods:   []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
-			AllowedHeaders:   []string{"Authorization", "Content-Type", "X-Request-ID"},
-			ExposedHeaders:   []string{"X-Request-ID"},
+			AllowedHeaders:   []string{"Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key", "X-Expected-Revision", "X-File-Name"},
+			ExposedHeaders:   []string{"X-Request-ID", "ETag"},
 			AllowCredentials: true,
 			MaxAge:           300,
 		}))

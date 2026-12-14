@@ -1,0 +1,158 @@
+import {test,expect,type Page,type Route} from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+const aid='11111111-1111-4111-8111-111111111111',sid='22222222-2222-4222-8222-222222222222',pid='33333333-3333-4333-8333-333333333333',tid='44444444-4444-4444-8444-444444444444',fid='55555555-5555-4555-8555-555555555555',rid='66666666-6666-4666-8666-666666666666';
+const input={name:'content',label:'需要处理的内容',type:'long_text',required:true};
+const names=['写作润色','翻译助手','学习讲解','周报整理','资料总结','生图提示词'];
+const assistants=names.map((name,i)=>({id:i?`${i+1}1111111-1111-4111-8111-111111111111`:aid,name,description:['让表达更清楚，保留你的原意','自然、准确地理解与表达','把复杂问题一步步讲明白','把零散记录整理成清晰周报','抓住重点，保留值得追溯的细节','把画面想法变成可编辑的提示词'][i],example_input:'',inputs:[input],source:i<2?'platform':i<4?'tenant':'user',output_mode:i===5?'image_prompt':'chat',version_id:'77777777-7777-4777-8777-777777777777',version_number:1,can_copy:true,allow_copy:true,state:'active',revision:1}));
+const project={id:pid,title:'我的学习计划',state:'active',revision:1,created_at:new Date().toISOString()};
+const session={id:sid,title:'写作润色',model_code:'daily-model',group_id:'group',status:'active',assistant_bound:true,assistant_id:aid,assistant_version_id:assistants[0].version_id,created_at:Date.now(),updated_at:Date.now(),provider_api_format:'openai_chat',selected_route_id:''};
+const file={id:fid,name:'写作成果.txt',bytes:42,content_type:'text/plain',state:'ready',created_at:new Date().toISOString(),checksum:''};
+async function json(route:Route,data:unknown,status=200){await route.fulfill({status,contentType:status>=400?'application/problem+json':'application/json',body:JSON.stringify(data)});}
+async function setup(page:Page,userType=4,uncertain=false){
+ const state={submitKeys:[] as string[],submitBodies:[] as Record<string,unknown>[],projectKinds:[] as string[],saveKeys:[] as string[],completed:false,polls:0,created:false,revoked:false,uploads:0};
+ await page.route('**/*',async route=>{const req=route.request(),path=new URL(req.url()).pathname,method=req.method();if(!path.startsWith('/api/')&&!path.startsWith('/runtime/'))return route.continue();
+ if(path==='/api/auth/login'||path==='/api/auth/refresh')return json(route,{accessToken:'test-session',expiresIn:900,refreshExpiresIn:604800});
+ if(path==='/api/auth/me')return json(route,{sub:rid,username:'小蓝',userType,tenantId:pid,tenantName:'蓝喵空间',mfaEnabled:false});
+ if(path==='/api/v1/customer/portal-brand')return json(route,{siteName:'蓝喵',faviconPath:''});
+ if(path.endsWith('/assistant-catalog'))return json(route,{items:assistants,next_cursor:''});
+ if(path.endsWith('/assistants')&&method==='GET')return json(route,{items:assistants.filter(a=>a.source===(userType<=2?'platform':userType===3?'tenant':'user')),next_cursor:''});
+ if(path.endsWith('/official-assistants'))return json(route,{items:[{...assistants[0],enabled:true,usable:true,latest_version_id:assistants[0].version_id,accepted_version_id:'old-version',update_available:true,latest_version_revoked:false}],next_cursor:''});
+ if(path.endsWith('/assistant-submissions'))return json(route,{items:[],next_cursor:''});
+ if(path.endsWith('/settings')&&method==='PUT')return json(route,{...assistants[0],enabled:false});
+ if(path.endsWith('/draft'))return json(route,{assistant_id:aid,revision:1,draft_revision:1,definition:{name:'写作润色',description:'',category:'日常',icon:'sparkles',instructions:'请润色 {{content}}',inputs:[input],output_mode:'chat',example_input:'',model_preference:''}});
+ if(path.endsWith('/projects')&&method==='GET')return json(route,{items:[project],next_cursor:''});
+ if(path.endsWith(`/projects/${pid}`))return json(route,project);
+ if(path.endsWith(`/projects/${pid}/items`)){if(method==='POST')state.projectKinds.push(req.postDataJSON().kind);return json(route,method==='GET'?{items:[{id:rid,kind:'artifact',resource_id:rid,title:file.name}],next_cursor:''}:project);}
+ if(path.endsWith('/chat/models'))return json(route,{items:[{model_code:'daily-model',group_id:'group',status:'active'}],total:1});
+ if(path.endsWith('/chat/sessions')&&method==='POST'){state.created=true;return json(route,session,201);}
+ if(path.endsWith('/chat/sessions'))return json(route,{items:[session],total:1});
+ if(path.endsWith(`/chat/sessions/${sid}`))return json(route,{session,messages:state.completed?[{id:fid,role:'user',content:'请润色这段介绍',created_at:Date.now()},{id:rid,role:'assistant',content:'这是整理后的清晰介绍，保留了你的原意。',created_at:Date.now()}]:[]});
+ if(path===`/runtime/v1/chat/sessions/${sid}/tasks`){state.submitKeys.push(req.headers()['idempotency-key']);state.submitBodies.push(req.postDataJSON());if(uncertain&&state.submitKeys.length===1)return route.abort('failed');return json(route,{id:tid,duplicate:state.submitKeys.length>1},202);}
+ if(path===`/runtime/v1/chat/sessions/${sid}/tasks/${tid}`){state.polls++;state.completed=state.polls>1;return json(route,{data:{task:{id:tid,status:state.completed?'completed':'running'},run:{assistant_message_id:rid,user_message_id:fid,status:state.completed?'completed':'running',content:'这是整理后的清晰介绍，保留了你的原意。',caller_charge_micro:120,assistant_version_id:assistants[0].version_id}}});}
+ if(path.endsWith('/artifacts')&&method==='POST'){state.saveKeys.push(req.headers()['idempotency-key']);if(uncertain&&state.saveKeys.length===1)return json(route,{detail:'保存暂时失败'},503);return json(route,{id:rid,file,kind:'text',source_id:rid,source_kind:'message',output_index:0,created_at:new Date().toISOString()},201);}
+ if(path.endsWith('/artifacts'))return json(route,{items:[{id:rid,file,kind:'text',source_id:rid,source_kind:'message',output_index:0}],next_cursor:''});
+ if(path.endsWith(`/artifacts/${rid}`))return json(route,{id:rid,file,kind:'text',source_id:rid,source_kind:'message',output_index:0});
+ if(path.endsWith('/files')&&method==='POST'){state.uploads++;return json(route,file,202);}
+ if(path.endsWith('/files'))return json(route,{items:[file],next_cursor:''});
+ if(path.endsWith(`/files/${fid}`))return state.revoked?json(route,{detail:'not found'},404):json(route,file);
+ if(path.endsWith(`/files/${fid}/content`))return route.fulfill({status:200,contentType:'text/plain',body:'只属于当前用户的资料正文'});
+ return json(route,{items:[],total:0,next_cursor:'',has_more:false,unreadCount:0});
+ });
+ const root=userType<=2?'/admin/ai/assistants':userType===3?'/tenant/workbench/assistants':'/customer/workbench';
+ await page.goto(`/login?redirect=${encodeURIComponent(root)}`);await page.locator('input[name="username"]').fill('test-user');await page.locator('input[name="password"]').fill('Correct-Horse-47');await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page).toHaveURL(new RegExp(root+'$'));return state;
+}
+async function noOverflow(page:Page){expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);}
+test('sidebar keeps its version visible while menus and the long page scroll', async ({page, isMobile}, info) => {
+ await setup(page);
+ await expect(page.getByRole('heading', {name:'小蓝，今天想做点什么？'})).toBeVisible();
+ if (isMobile) await page.getByRole('button', {name:'打开导航', exact:true}).click();
+ const sidebar = page.locator('.ds-sidebar');
+ const version = sidebar.locator('.ds-sidebar__version');
+ await expect.poll(() => sidebar.evaluate(el => Math.abs(el.getBoundingClientRect().bottom - innerHeight))).toBeLessThan(1);
+ await expect(version).toBeInViewport({ratio:1});
+ const versionBounds = await version.boundingBox();
+ await sidebar.getByRole('link', {name:'账户中心', exact:true}).scrollIntoViewIfNeeded();
+ await expect(sidebar.getByRole('link', {name:'账户中心', exact:true})).toBeInViewport({ratio:1});
+ await expect(version).toBeInViewport({ratio:1});
+ expect((await version.boundingBox())?.y).toBe(versionBounds?.y);
+ await page.screenshot({path:info.outputPath('lanmiao-sidebar.png')});
+ if (!isMobile) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(version).toBeInViewport({ratio:1});
+  expect((await version.boundingBox())?.y).toBe(versionBounds?.y);
+  await page.getByRole('button', {name:'收起侧栏', exact:true}).click();
+  await expect.poll(() => sidebar.evaluate(el => el.getBoundingClientRect().width)).toBe(64);
+  await expect(version).toBeInViewport({ratio:1});
+  await expect.poll(() => sidebar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('lanmiao-sidebar-collapsed.png')});
+  await page.getByRole('button', {name:'展开侧栏', exact:true}).click();
+  await expect.poll(() => sidebar.evaluate(el => el.getBoundingClientRect().width)).toBe(232);
+  await page.setViewportSize({width:1440,height:900});
+  await page.evaluate(() => {
+   window.scrollTo(0, 0);
+   document.querySelector('.ds-sidebar__menu')?.scrollTo(0, 0);
+  });
+  await page.screenshot({path:info.outputPath('lanmiao-sidebar.png')});
+ }
+ await noOverflow(page);
+});
+test('workbench preview and primary flow survive uncertain submission and save',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));const state=await setup(page,4,true);
+ await expect(page.getByRole('heading',{name:'小蓝，今天想做点什么？'})).toBeVisible();await noOverflow(page);
+ await page.screenshot({path:info.outputPath('lanmiao-workbench.png'),fullPage:true});
+ const a11y=await new AxeBuilder({page}).analyze();expect(a11y.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+ await page.getByLabel('任务描述').fill('请润色这段介绍');await page.getByRole('button',{name:'开始任务',exact:true}).click();await expect(page).toHaveURL(new RegExp('/assistants/'+aid+'/run'));
+ await expect(page.getByLabel('需要处理的内容')).toHaveValue('请润色这段介绍');
+ await page.getByText('添加自己的文本资料（可选）',{exact:true}).click();await page.getByRole('button',{name:'选择 TXT / Markdown'}).click();await page.getByRole('checkbox',{name:'写作成果.txt'}).check();await page.getByRole('combobox',{name:'关联项目'}).selectOption(pid);
+ await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试本次提交');
+ await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('button',{name:'保存成果',exact:true})).toBeVisible();
+ expect(state.submitBodies[1].file_ids).toEqual([fid]);expect(state.submitKeys).toHaveLength(2);expect(state.submitKeys[0]).toBe(state.submitKeys[1]);
+ await page.getByRole('button',{name:'保存成果',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试保存');await page.getByRole('button',{name:'保存成果',exact:true}).click();await expect(page.getByRole('status')).toContainText('加入当前项目');expect(state.projectKinds).toContain('thread');expect(state.projectKinds).toContain('artifact');expect(state.saveKeys[0]).toBe(state.saveKeys[1]);expect(state.submitKeys).toHaveLength(2);await noOverflow(page);
+ await page.screenshot({path:info.outputPath('lanmiao-assistant-result.png'),fullPage:true});expect(errors).toEqual([]);
+});
+test('files, project navigation and revocation clear private preview',async({page})=>{
+ const state=await setup(page);await page.goto(`/customer/workbench/projects/${pid}`);await page.getByRole('button',{name:'打开',exact:true}).click();await expect(page.getByText('只属于当前用户的资料正文',{exact:true})).toBeVisible();state.revoked=true;await expect(page.getByText('只属于当前用户的资料正文',{exact:true})).toBeHidden({timeout:10000});await expect(page.getByRole('alert')).toContainText('权限已撤回');
+ state.revoked=false;await page.locator('input[type=file]').setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('my notes')});await expect(page.getByRole('status')).toContainText('上传已受理');expect(state.uploads).toBe(1);await noOverflow(page);
+});
+for(const role of [1,2,3])test(`role ${role} gets scoped assistant management`,async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,role);await expect(page.getByRole('button',{name:'创建助手',exact:true})).toBeVisible();
+ if(role===3){await page.getByRole('tab',{name:'官方启用'}).click();await expect(page.getByRole('button',{name:'接受更新',exact:true})).toBeVisible();await page.getByRole('button',{name:'停用',exact:true}).click();await page.getByRole('button',{name:'确认',exact:true}).click();}
+ else{await expect(page.getByRole('button',{name:'授权范围'}).first()).toBeVisible();await page.getByRole('button',{name:'编辑',exact:true}).first().click();await expect(page.getByRole('checkbox',{name:'允许获准使用者复制提示词配置'})).toBeChecked();await page.getByRole('button',{name:'关闭',exact:true}).last().click();await expect(page.getByLabel('助手名称')).toBeHidden();}
+ await noOverflow(page);await page.screenshot({path:info.outputPath(`lanmiao-role-${role}.png`),fullPage:true});expect(errors).toEqual([]);
+});
+test('device dark appearance stays readable and responsive',async({page},info)=>{
+ await page.emulateMedia({colorScheme:'dark'});await setup(page);await expect(page.getByRole('heading',{name:'小蓝，今天想做点什么？'})).toBeVisible();await noOverflow(page);await page.screenshot({path:info.outputPath('lanmiao-dark.png'),fullPage:true});
+ const a11y=await new AxeBuilder({page}).analyze();expect(a11y.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+});
+test('assistant editor preserves input on version conflict and reuses draft retry key',async({page})=>{
+ await setup(page);const keys:string[]=[];let definition:unknown;
+ await page.route('**/api/v1/users/me/workspace/assistants',async route=>{
+  if(route.request().method()!=='POST')return route.fallback();keys.push(route.request().headers()['idempotency-key']);definition=route.request().postDataJSON();if(keys.length===1)return json(route,{detail:'暂时无法保存'},503);return json(route,{assistant_id:aid,revision:1,draft_revision:1,definition},201);
+ });
+ await page.route(`**/assistants/${aid}/save`,route=>json(route,{detail:'草稿版本已更新，请重新载入'},409));
+ await page.goto('/customer/workbench/assistants');await page.getByRole('button',{name:'写作润色',exact:true}).click();await page.getByLabel('助手名称').fill('我的写作习惯');
+ await page.getByRole('button',{name:'保存草稿',exact:true}).click();await expect(page.getByRole('alert')).toContainText('暂时无法保存');await page.getByRole('button',{name:'保存草稿',exact:true}).click();await expect(page.getByRole('button',{name:'查看历史版本'})).toBeVisible();expect(keys[0]).toBe(keys[1]);
+ await page.getByRole('button',{name:'保存可用版本',exact:true}).click();await expect(page.getByRole('alert')).toContainText('草稿版本已更新');await expect(page.getByLabel('助手名称')).toHaveValue('我的写作习惯');await expect(page.getByLabel('助手指令')).toHaveValue(/\{\{content\}\}/);await noOverflow(page);
+});
+test('refresh after an uncertain paid submission recovers its durable session without resubmitting',async({page})=>{
+ const state=await setup(page,4,true);
+ await page.route('**/runtime/v1/tasks?**',route=>json(route,{data:{items:state.submitKeys.length?[{id:tid,status:'pending',assistant:{session_id:sid}}]:[],has_more:false}}));
+ await page.getByLabel('任务描述').fill('刷新后仍然只执行一次');await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试本次提交');await expect(page).toHaveURL(new RegExp(`session=${sid}`));
+ await page.reload();await expect(page.getByRole('button',{name:'保存成果',exact:true})).toBeVisible();expect(state.submitKeys).toHaveLength(1);
+});
+test('retrying a failed project association reuses the saved artifact without another model call',async({page})=>{
+ const state=await setup(page);const linkKeys:string[]=[];
+ await page.route(`**/projects/${pid}/items`,async route=>{if(route.request().method()!=='POST'||route.request().postDataJSON().kind!=='artifact')return route.fallback();linkKeys.push(route.request().headers()['idempotency-key']);return json(route,linkKeys.length===1?{detail:'项目暂时不可写'}:project,linkKeys.length===1?503:200);});
+ await page.getByLabel('任务描述').fill('保存并归入项目');await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('combobox',{name:'关联项目'}).selectOption(pid);await page.getByRole('button',{name:'发送',exact:true}).click();await page.getByRole('button',{name:'保存成果',exact:true}).click();
+ await expect(page.getByRole('status')).toContainText('成果已保存；');await page.getByRole('button',{name:'重试加入项目',exact:true}).click();await expect(page.getByRole('status')).toContainText('加入当前项目');expect(linkKeys[0]).toBe(linkKeys[1]);expect(state.saveKeys).toHaveLength(1);expect(state.submitKeys).toHaveLength(1);
+});
+
+test('responsive content preview and assistant drawer keep actions reachable', async ({page,isMobile},info) => {
+ const {expectInsideViewport}=await import('./responsive-layout');
+ await setup(page);
+ await page.setViewportSize(isMobile?{width:320,height:568}:{width:844,height:390});
+ const name='资料-'+ 'A'.repeat(100)+'.txt';
+ await page.route(url => url.pathname.startsWith('/api/v1/users/me/workspace/files'), async route => {
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/content'))return route.fulfill({contentType:'text/plain',body:'很长的资料正文\n'.repeat(300)});
+  return json(route,path.endsWith('/files')?{items:[{...file,name}],next_cursor:''}:{...file,name});
+ });
+ await page.goto('/customer/workbench/library');
+ await page.getByRole('button',{name:'查看 / 下载',exact:true}).click();
+ const preview=page.getByRole('dialog',{name});
+ await expectInsideViewport(page,preview);
+ await expectInsideViewport(page,preview.getByRole('button',{name:'下载原件'}));
+ await page.screenshot({path:info.outputPath('content-preview-fit.png'),animations:'disabled'});
+ expect(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await preview.getByRole('button',{name:'关闭',exact:true}).click();
+ await page.goto('/customer/workbench/assistants');
+ await page.getByRole('button',{name:'创建助手',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'创建助手'});
+ await expectInsideViewport(page,editor);
+ await expectInsideViewport(page,editor.getByRole('button',{name:'保存可用版本'}));
+ await page.screenshot({path:info.outputPath('assistant-editor-fit.png'),animations:'disabled'});
+ await editor.getByLabel('助手名称',{exact:true}).fill('可编辑的小屏助手');
+ await editor.getByLabel('助手指令',{exact:true}).fill('请整理以下内容：{{content}}');
+ await editor.getByRole('button',{name:'关闭',exact:true}).last().click();
+ await expect(editor).toBeHidden();
+});

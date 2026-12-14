@@ -1,0 +1,9 @@
+{
+  "river-scroll": {
+    "title": "清代冯宁《仿杨大章画宋院本金陵图》局部",
+    "source": "用户提供《第11课 辽宋夏金元的经济、社会与文化》课件，ppt/media/image3.png",
+    "use": "本地参考样板；对外使用需确认数字图像授权",
+    "processing": "原图等比缩小至3200像素宽并转换为JPEG，用于浏览器预览；未生成或重绘历史细节",
+    "output": "river-scroll.jpg"
+  }
+}

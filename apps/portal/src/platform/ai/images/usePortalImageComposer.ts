@@ -8,6 +8,7 @@ import { usePortalImageReferences, type PortalImageReferenceMove } from "./usePo
 import type { PortalImageModelRecord, PortalImageTaskPayload } from "./types";
 
 export interface PortalImageComposerProps {
+  initialPrompt?: string;
   models: PortalImageModelRecord[];
   submitting: boolean;
   submitIcon?: unknown;
@@ -45,7 +46,7 @@ export function usePortalImageComposer(props: PortalImageComposerProps) {
 
   const generationForm = reactive({
     model: "",
-    prompt: "",
+    prompt: props.initialPrompt || "",
     n: 1,
     resolution: "auto",
     aspectRatio: PORTAL_DEFAULT_IMAGE_ASPECT_RATIO

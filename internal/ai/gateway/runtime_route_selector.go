@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -90,12 +92,17 @@ func (s *RuntimeRouteSelector) SelectCandidates(ctx context.Context, req *servin
 
 	candidates := make([]*domain.RouteCandidate, 0, len(plan.Candidates))
 	seen := map[string]bool{}
+	compactEndpoint := domain.IsResponsesCompactPath(req.ClientPath)
+	nativeCompaction := compactEndpoint || (req.ClientProtocol == domain.ProtocolOpenAIResponses && hasCompactionInput(planReq.Body))
 	for _, planned := range plan.Candidates {
 		candidate, convertErr := plannedCandidate(planned, planReq)
 		if convertErr != nil {
 			return nil, convertErr
 		}
-		if strings.HasSuffix(req.ClientPath, "/responses/compact") {
+		if nativeCompaction && candidate.Protocol != domain.ProtocolOpenAIResponses {
+			continue
+		}
+		if compactEndpoint {
 			candidate.Operation += ":compact"
 		}
 		if strings.HasSuffix(req.ClientPath, "/images/edits") {
@@ -113,7 +120,30 @@ func (s *RuntimeRouteSelector) SelectCandidates(ctx context.Context, req *servin
 	// as outcome=rejected + Skipped=true, giving operators the WHY without
 	// polluting req.Attempts / the retry budget / X-Route-Trace.
 	req.PlanningSkipped = planRejectedToRecords(plan.Rejections)
+	if len(candidates) == 0 && nativeCompaction {
+		return nil, &serving.APIError{Status: http.StatusServiceUnavailable, Code: "no_compaction_route", Message: "No native Responses route is available for compaction."}
+	}
 	return candidates, nil
+}
+
+// Codex V2 sends the trigger and later replays the encrypted state on /responses.
+// Text, tool arguments and nested content can mention the same names.
+func hasCompactionInput(body []byte) bool {
+	if !bytes.Contains(body, []byte("compaction")) && !bytes.Contains(body, []byte(`\u`)) {
+		return false
+	}
+	var request struct {
+		Input []struct{ Type string } `json:"input"`
+	}
+	if json.Unmarshal(body, &request) != nil {
+		return false
+	}
+	for _, item := range request.Input {
+		if item.Type == "compaction_trigger" || domain.IsResponsesCompactionItem(item.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 // planRejectedToRecords planner 阶段被拒绝的目标转为 serving AttemptRecord，

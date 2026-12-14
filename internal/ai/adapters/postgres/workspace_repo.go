@@ -45,7 +45,7 @@ func (r *WorkspaceRepo) ListChatSessions(ctx context.Context, owner workspace.Ow
 		       COALESCE(t.selected_route_id::text, ''),
 		       t.status,
 		       t.created_at,
-		       t.updated_at
+		       t.updated_at, t.assistant_bound, COALESCE(t.assistant_id::text,''), COALESCE(t.assistant_version_id::text,'')
 		FROM ai_workspace_threads t
 		WHERE t.tenant_id = $1
 		  AND t.owner_scope = $2
@@ -83,7 +83,7 @@ func (r *WorkspaceRepo) GetChatSession(ctx context.Context, owner workspace.Owne
 		       COALESCE(t.selected_route_id::text, ''),
 		       t.status,
 		       t.created_at,
-		       t.updated_at
+		       t.updated_at, t.assistant_bound, COALESCE(t.assistant_id::text,''), COALESCE(t.assistant_version_id::text,'')
 		FROM ai_workspace_threads t
 		WHERE t.id = $1
 		  AND t.tenant_id = $2
@@ -149,7 +149,7 @@ func (r *WorkspaceRepo) ListImageJobs(ctx context.Context, owner workspace.Owner
 		       COALESCE(error_message, ''),
 		       COALESCE(error_code, ''),
 		       created_at,
-		       completed_at
+		       completed_at,expires_at
 		FROM ai_async_tasks
 		WHERE task_type IN ('console.images.generation', 'console.images.edit')
 		  AND tenant_id = $1
@@ -158,6 +158,8 @@ func (r *WorkspaceRepo) ListImageJobs(ctx context.Context, owner workspace.Owner
 	if owner.Scope == identity.ScopeUser {
 		query += ` AND COALESCE(user_id, '') = $2`
 		args = append(args, owner.UserID)
+	} else {
+		query += ` AND COALESCE(user_id, '') = ''`
 	}
 	query += ` ORDER BY created_at DESC LIMIT $` + limitParamIndex(args)
 	args = append(args, limit)
@@ -183,6 +185,14 @@ func (r *WorkspaceRepo) ListImageJobs(ctx context.Context, owner workspace.Owner
 }
 
 func (r *WorkspaceRepo) CreateChatSession(ctx context.Context, owner workspace.Owner, input workspace.CreateChatSessionInput) (string, error) {
+	values := input.Values
+	if values == nil {
+		values = map[string]string{}
+	}
+	valuesRaw, err := json.Marshal(values)
+	if err != nil {
+		return "", err
+	}
 	groupID := strings.TrimSpace(input.GroupID)
 	groupName := ""
 	effectiveUserMultiplier := 0.0
@@ -198,11 +208,11 @@ func (r *WorkspaceRepo) CreateChatSession(ctx context.Context, owner workspace.O
 	row := r.pool.QueryRow(ctx, `
 		INSERT INTO ai_workspace_threads (
 		  owner_scope, tenant_id, user_id, target_model_code, selected_group_id,
-		  selected_group_name_snapshot, selected_effective_user_multiplier_snapshot, title, status
+		  selected_group_name_snapshot, selected_effective_user_multiplier_snapshot, title, status, assistant_bound, assistant_id, assistant_version_id, assistant_values
 		)
-		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7::numeric, $8, 'active')
+		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7::numeric, $8, 'active', $9, NULLIF($10,'')::uuid, NULLIF($11,'')::uuid, $12)
 		RETURNING id::text
-	`, string(owner.Scope), owner.TenantID, ownerUserID(owner), targetModelCode, groupID, groupName, effectiveUserMultiplier, input.Title)
+	`, string(owner.Scope), owner.TenantID, ownerUserID(owner), targetModelCode, groupID, groupName, effectiveUserMultiplier, input.Title, input.AssistantID != "", input.AssistantID, input.AssistantVersionID, valuesRaw)
 	var sessionID string
 	if err := row.Scan(&sessionID); err != nil {
 		return "", err
@@ -402,6 +412,7 @@ func scanWorkspaceChatSession(scan func(dest ...any) error) (workspace.ChatSessi
 		&item.Status,
 		&item.CreatedAt,
 		&item.UpdatedAt,
+		&item.AssistantBound, &item.AssistantID, &item.AssistantVersionID,
 	); err != nil {
 		return workspace.ChatSession{}, err
 	}
@@ -461,7 +472,7 @@ func scanWorkspaceImageJob(scan func(dest ...any) error) (workspace.ImageJob, er
 		&item.ErrorMessage,
 		&errorCode,
 		&item.CreatedAt,
-		&completedAt,
+		&completedAt, &item.ExpiresAt,
 	); err != nil {
 		return workspace.ImageJob{}, err
 	}
@@ -473,7 +484,7 @@ func scanWorkspaceImageJob(scan func(dest ...any) error) (workspace.ImageJob, er
 		item.CompletedAt = &completedAt.Time
 	}
 	fillWorkspaceImageJobInput(&item, inputPayload)
-	fillWorkspaceImageJobSummary(&item, resultPayload)
+	fillWorkspaceImageJobSummary(&item, imageassets.PrivateTaskPayload(item.ID, resultPayload))
 	return item, nil
 }
 

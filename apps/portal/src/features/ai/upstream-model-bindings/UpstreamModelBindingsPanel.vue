@@ -53,6 +53,8 @@ const editingBindingId = shallowRef('')
 const submitting = shallowRef(false)
 const importDialogVisible = shallowRef(false)
 const importLoading = shallowRef(false)
+const importLoadError = shallowRef('')
+let importLoadVersion = 0
 const importItems = shallowRef<ImportOption[]>([])
 const importSelected = shallowRef<string[]>([])
 const importKeyword = shallowRef('')
@@ -383,7 +385,7 @@ function mapAccountImportItem(item: DiscoveredUpstreamModelDTO): ImportOption {
   }
 }
 
-async function openImport() {
+function openImport() {
   if (!props.targetId) {
     return
   }
@@ -394,13 +396,21 @@ async function openImport() {
   importSourceProtocolFilter.value = ''
   importOnlyAvailable.value = true
   importItems.value = []
+  void loadImportItems()
+}
+
+async function loadImportItems() {
+  const version = ++importLoadVersion
   importLoading.value = true
+  importLoadError.value = ''
   try {
     if (props.targetKind === 'account') {
       const res = await aiAdminApi.fetchAccountUpstreamModels(props.targetId)
+      if (version !== importLoadVersion) return
       importItems.value = (res.items || []).map(mapAccountImportItem)
     } else {
       const res = await aiAdminApi.getPoolAvailableModels(props.targetId)
+      if (version !== importLoadVersion) return
       const existing = new Set(bindings.value.map((item) => item.model_code))
       importItems.value = (res.models || []).map((modelCode: string) => ({
         id: modelCode,
@@ -409,10 +419,11 @@ async function openImport() {
         exists: existing.has(modelCode)
       }))
     }
-  } catch (error: any) {
-    ElMessage.error(error?.message || '加载可导入模型失败')
+  } catch (error: unknown) {
+    if (version !== importLoadVersion) return
+    importLoadError.value = error instanceof Error && error.message ? error.message : '请稍后重试。'
   } finally {
-    importLoading.value = false
+    if (version === importLoadVersion) importLoading.value = false
   }
 }
 
@@ -436,10 +447,12 @@ async function importSelectedModels() {
 }
 
 watch(
-  () => props.targetId,
+  () => [props.targetKind, props.targetId],
   async () => {
     dialogVisible.value = false
     importDialogVisible.value = false
+    importLoadVersion++
+    importLoading.value = false
     await fetchBindings()
   },
   { immediate: true }
@@ -599,7 +612,15 @@ watch(
     </el-dialog>
 
     <el-dialog v-model="importDialogVisible" :title="importDialogTitle" width="760px">
-      <div v-loading="importLoading">
+      <el-alert
+        v-if="importLoadError"
+        type="error"
+        :closable="false"
+        show-icon
+        title="加载可导入模型失败"
+        :description="importLoadError"
+      />
+      <div v-else v-loading="importLoading">
         <el-alert type="info" :closable="false" class="mb-2" :title="importAlertTitle" />
         <div class="import-toolbar">
           <el-input v-model="importKeyword" clearable placeholder="搜索模型名 / 能力 / 来源格式" />
@@ -649,7 +670,10 @@ watch(
       </div>
       <template #footer>
         <el-button @click="importDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="importSelectedModels">导入所选</el-button>
+        <el-button v-if="importLoadError" type="primary" @click="loadImportItems">重试</el-button>
+        <el-button v-else type="primary" :disabled="importLoading || !importSelectedCount" @click="importSelectedModels">
+          导入所选
+        </el-button>
       </template>
     </el-dialog>
   </section>

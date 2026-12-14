@@ -55,13 +55,13 @@ func (s *postgresStore) insert(ctx context.Context, rec insertRecord) (string, b
 			  auth_user_id, auth_user_type, auth_session_id, auth_credential_version,
 			  model_code, input_payload, metadata, webhook_url,
 			  idempotency_key, idempotency_scope, idempotency_fingerprint,
-			  max_attempts, status, available_at, expires_at
+			  max_attempts, status, available_at, expires_at, owner_only
 				) SELECT
 			  $1, $2, $3, NULLIF($4,''), NULLIF($5,'')::uuid,
 			  NULLIF($6,''), NULLIF($7::int, 0), NULLIF($8,'')::uuid, NULLIF($9::bigint, 0),
 			  $10, $11, $12, NULLIF($13,''),
 			  NULLIF($14,''), NULLIF($15,''), $16,
-			  $17, 'pending', now(), $18
+			  $17, 'pending', now(), $18, $20
 			WHERE $19::int <= 0 OR (SELECT count(*) FROM ai_async_tasks
 			  WHERE tenant_id = $3 AND status IN ('pending', 'running')) < $19
 		ON CONFLICT (idempotency_scope, idempotency_key)
@@ -75,7 +75,7 @@ func (s *postgresStore) insert(ctx context.Context, rec insertRecord) (string, b
 		rec.SubjectRef.JWTSessionID, rec.SubjectRef.JWTCredentialVersion,
 		rec.ModelCode, []byte(rec.Input), nullableJSON(rec.Metadata), rec.WebhookURL,
 		rec.IdempotencyKey, rec.IdempotencyScope, rec.IdempotencyFingerprint,
-		rec.MaxAttempts, expiresAt, rec.MaxInFlightPerTenant,
+		rec.MaxAttempts, expiresAt, rec.MaxInFlightPerTenant, rec.OwnerOnly,
 	).Scan(&id)
 
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -159,6 +159,7 @@ ranked AS (
     LEFT JOIN running r ON r.tenant_id = t.tenant_id
     WHERE t.status = 'pending'
       AND t.available_at <= now()
+ AND (t.expires_at IS NULL OR t.expires_at>now())
       AND t.task_type = ANY($1::text[])
 ),
 candidate AS (
@@ -183,7 +184,7 @@ RETURNING t.id::text, t.task_type, t.auth_method, t.tenant_id,
           COALESCE(t.user_id, ''), COALESCE(t.api_key_id::text, ''),
           COALESCE(t.auth_user_id, ''), COALESCE(t.auth_user_type, 0),
           COALESCE(t.auth_session_id::text, ''), COALESCE(t.auth_credential_version, 0),
-          t.model_code, t.input_payload, t.attempt_count, COALESCE(t.request_id, ''), t.created_at
+          t.model_code, t.input_payload, t.attempt_count, COALESCE(t.request_id, ''), t.created_at,t.expires_at
 `
 
 func (s *postgresStore) claim(ctx context.Context, types []string, cap int, workerID string, lease time.Duration) (claimedTask, bool, error) {
@@ -199,7 +200,7 @@ func (s *postgresStore) claim(ctx context.Context, types []string, cap int, work
 		&t.SubjectRef.UserID, &t.SubjectRef.APIKeyID,
 		&t.SubjectRef.JWTAuthUserID, &t.SubjectRef.JWTAuthUserType,
 		&t.SubjectRef.JWTSessionID, &t.SubjectRef.JWTCredentialVersion,
-		&t.ModelCode, &t.Input, &t.Attempt, &t.RequestID, &t.CreatedAt,
+		&t.ModelCode, &t.Input, &t.Attempt, &t.RequestID, &t.CreatedAt, &t.ExpiresAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return claimedTask{}, false, nil
@@ -384,7 +385,7 @@ const taskSelectColumns = `
 	input_payload, result_payload, metadata, COALESCE(webhook_url, ''),
 	COALESCE(idempotency_key, ''), COALESCE(request_id, ''), attempt_count, caller_charge,
 	COALESCE(error_code, ''), COALESCE(error_message, ''),
-	created_at, started_at, completed_at, expires_at
+	created_at, started_at, completed_at, expires_at, owner_only
 `
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
@@ -398,7 +399,7 @@ func scanTaskRow(row pgx.Row) (taskRow, error) {
 		&t.Input, &t.Output, &t.Metadata, &t.WebhookURL,
 		&t.IdempotencyKey, &t.RequestID, &t.Attempt, &t.CallerCharge,
 		&t.ErrorCode, &t.ErrorMessage,
-		&t.CreatedAt, &t.StartedAt, &t.CompletedAt, &t.ExpiresAt,
+		&t.CreatedAt, &t.StartedAt, &t.CompletedAt, &t.ExpiresAt, &t.OwnerOnly,
 	)
 	if err != nil {
 		return taskRow{}, err
@@ -438,12 +439,13 @@ func (s *postgresStore) list(ctx context.Context, filter listRecord) ([]taskRow,
 		    OR ($2 = 'user' AND ($3 = '' OR COALESCE(user_id, '') = $3) AND COALESCE(user_id, '') <> '')
 		  )
 		  AND task_type = ANY($4::text[])
+		  AND (NOT owner_only OR ($9='tenant' AND COALESCE(user_id,'')='') OR ($9='user' AND COALESCE(user_id,'')=$10 AND $10<>''))
 		  AND ($5 = '' OR status = $5)
 		  AND (expires_at IS NULL OR expires_at > now())
 		  AND ($6::timestamptz IS NULL OR (created_at, id) < ($6, NULLIF($7, '')::uuid))
 		ORDER BY created_at DESC, id DESC
 		LIMIT $8
-	`, filter.TenantID, string(filter.OwnerScope), filter.UserID, filter.Types, string(filter.Status), cursorTime, cursorID, filter.Limit)
+	`, filter.TenantID, string(filter.OwnerScope), filter.UserID, filter.Types, string(filter.Status), cursorTime, cursorID, filter.Limit, string(filter.ViewerScope), filter.ViewerUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list async tasks: %w", err)
 	}

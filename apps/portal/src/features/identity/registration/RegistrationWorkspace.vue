@@ -1,5 +1,6 @@
 <!-- Public invitation registration workspace. -->
 <script setup lang="ts">
+import { defaultBrand } from "@/shared/brand";
 import { computed, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import {
@@ -50,7 +51,7 @@ const form = reactive({
 
 const code = computed(() => String(route.params.code || "").trim().toUpperCase());
 const siteName = computed(
-  () => invitation.value?.customerSiteName || invitation.value?.tenantName || "D-AI"
+  () => invitation.value?.customerSiteName || invitation.value?.tenantName || defaultBrand.name
 );
 const canSubmit = computed(
   () => state.value === "ready" && Boolean(invitation.value) && Boolean(passwordPolicy.value) && !pending.value
@@ -175,9 +176,9 @@ function statusOf(error: unknown): number | undefined {
   <main class="register-page ds-theme-customer">
     <div class="register-shell">
       <header class="register-header">
-        <div class="register-brand" aria-label="D-AI">
+        <div class="register-brand" :aria-label="defaultBrand.name">
           <span class="register-brand__mark"><UserPlus :size="18" :stroke-width="2.2" /></span>
-          <span>D-AI</span>
+          <span>{{ defaultBrand.name }}</span>
         </div>
         <RouterLink class="register-login-link" to="/login">已有账号？登录</RouterLink>
       </header>

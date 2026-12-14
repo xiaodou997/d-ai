@@ -14,6 +14,7 @@
       description="查看个人信息、修改用户名/邮箱、修改密码"
     >
       <div class="profile-body">
+<details @toggle="privacyOpen = ($event.target as HTMLDetailsElement).open"><summary>隐私与调试授权</summary><DiagnosticConsentPanel v-if="privacyOpen" role="customer" :identity="`${authStore.userInfo?.sub || ''}:${authStore.userInfo?.tenantId || ''}`" /></details>
         <section class="profile-section">
           <h2 class="profile-section__title">基本信息</h2>
           <div class="profile-rows">
@@ -85,6 +86,9 @@
 </template>
 
 <script setup lang="ts">
+import DiagnosticConsentPanel from "@/features/ai/diagnostics/DiagnosticConsentPanel.vue";
+import { ref as privacyRef } from "vue";
+const privacyOpen = privacyRef(false);
 import { computed, reactive, ref, shallowRef } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
 import { UserRound } from "lucide-vue-next";

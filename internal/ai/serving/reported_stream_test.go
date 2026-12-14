@@ -12,9 +12,9 @@ import (
 
 func TestReportedUsageControlsRetryAndResetsAttemptState(t *testing.T) {
 	for _, metered := range []bool{false, true} {
-		failed := `{"type":"response.failed","response":{"status":"failed","error":{"message":"unavailable"}}}`
+		failed := `{"type":"response.failed","response":{"status":"failed","service_tier":"priority","error":{"message":"unavailable"}}}`
 		if metered {
-			failed = `{"type":"response.failed","response":{"status":"failed","error":{"message":"failed"},"usage":{"input_tokens":6,"output_tokens":0}}}`
+			failed = `{"type":"response.failed","response":{"status":"failed","service_tier":"priority","error":{"message":"failed"},"usage":{"input_tokens":6,"output_tokens":0}}}`
 		}
 		transport := &sequenceTransport{responses: []*UpstreamResponse{
 			sseResp("event: response.created\ndata: {\"type\":\"response.created\"}\n\n" +
@@ -36,6 +36,9 @@ func TestReportedUsageControlsRetryAndResetsAttemptState(t *testing.T) {
 		}
 		if transport.calls != 2 || req.TokenUsage.PromptTokens != 3 || req.RequestStatus != domain.RequestSuccess || req.UpstreamErrorCode != "" || req.InternalErrorDetail != "" {
 			t.Fatalf("retry state leaked: calls=%d usage=%+v status=%s", transport.calls, req.TokenUsage, req.RequestStatus)
+		}
+		if req.UsageEvidence.ReportedServiceTier != "" || req.Attempts[0].UsageEvidence.ReportedServiceTier != "priority" {
+			t.Fatal("service tier leaked or lost during failover")
 		}
 		if metered && req.Attempts[0].UsageEvidence.Fields["input_tokens"] != 6 {
 			t.Fatal("prior attempt usage evidence lost")

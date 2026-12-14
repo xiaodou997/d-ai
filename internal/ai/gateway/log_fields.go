@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"xiaodou/dai/internal/ai/httpx"
+	"xiaodou/dai/internal/ai/serving"
 
 	"go.uber.org/zap"
 )
@@ -29,6 +30,6 @@ func gatewayLogFields(ctx context.Context, tenantID, userID string, extra ...zap
 	if apiKeyIDHash != "" {
 		fields = append(fields, zap.String("api_key_id_hash", apiKeyIDHash))
 	}
-	fields = append(fields, extra...)
+	fields = append(fields, serving.MetadataLogFields(extra...)...)
 	return fields
 }

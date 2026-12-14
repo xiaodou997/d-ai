@@ -2,11 +2,14 @@ package transport
 
 import (
 	"context"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/workspace"
 	"xiaodou/dai/internal/auth"
+	"xiaodou/dai/libs/go/server"
 )
 
 var (
@@ -17,6 +20,47 @@ var (
 	_ workspace.ChatMessageManager = (*workspace.Service)(nil)
 	_ workspace.ImageJobReader     = (*workspace.Service)(nil)
 )
+
+func TestAssistantSessionHTTPResolvesActorAndRejectsClientVersion(t *testing.T) {
+	const assistantID = "48000000-0000-4000-8000-000000000001"
+	const versionID = "48000000-0000-4000-8000-000000000002"
+	for _, role := range []int{3, 4} {
+		manager := &workspaceSessionManagerStub{session: workspace.ChatSession{ID: "session", AssistantBound: true, AssistantID: assistantID, AssistantVersionID: versionID}}
+		claims := &auth.Claims{PrincipalType: "user", TokenUse: "access", SessionID: "session", UserID: "caller", TenantID: "tenant", UserType: role}
+		authDeps := HTTPAuthDeps{TokenVerifier: workspaceIdentityVerifier{claims}}
+		router, api := server.New(server.Options{Title: "test", Version: "test"})
+		RegisterWorkspace(api, WorkspaceHTTPDeps{UserAuth: authDeps, TenantAuth: authDeps, WorkspaceManager: manager})
+		path := "/api/v1/users/me/workspace/chat/sessions"
+		if role == 3 {
+			path = "/api/v1/tenants/me/workspace/chat/sessions"
+		}
+		request := func(body string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("POST", path, strings.NewReader(body))
+			r.Header.Set("Authorization", "Bearer verified")
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			return w
+		}
+		w := request(`{"assistant_id":"` + assistantID + `","values":{"topic":"hello"}}`)
+		if w.Code >= 300 || !strings.Contains(w.Body.String(), `"assistant_version_id":"`+versionID+`"`) {
+			t.Fatal("assistant contract", w.Code, w.Body)
+		}
+		if manager.createInput.Actor.UserID != "caller" || manager.createInput.Actor.TenantID != "tenant" || int(manager.createInput.Actor.Role) != role || manager.createInput.Values["topic"] != "hello" || manager.createInput.AssistantVersionID != "" {
+			t.Fatal("untrusted session actor or version", manager.createInput)
+		}
+		if role == 3 && manager.createOwner.UserID != "" {
+			t.Fatal("tenant trial billed as user")
+		}
+		for _, extra := range []string{`"assistant_version_id":"` + versionID + `"`, `"user_id":"other"`, `"messages":[]`} {
+			manager.createInput = workspace.CreateChatSessionInput{}
+			w := request(`{"assistant_id":"` + assistantID + `",` + extra + `}`)
+			if w.Code < 400 || manager.createInput.AssistantID != "" {
+				t.Fatal("accepted server-only input", extra, w.Code, w.Body)
+			}
+		}
+	}
+}
 
 type workspaceOverviewStub struct {
 	owner workspace.Owner
@@ -95,7 +139,7 @@ func (s *workspaceImageReaderStub) ListImageJobs(_ context.Context, owner worksp
 }
 
 func TestWorkspaceBuildersUseSeparatedCapabilityPorts(t *testing.T) {
-	ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{TenantID: "tenant-1", UserID: "user-1"})
+	ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{TenantID: "tenant-1", UserID: "user-1", UserType: 4})
 	overview := &workspaceOverviewStub{value: workspace.Overview{
 		RecentChatSessions: []workspace.ChatSession{{ID: "session-recent"}},
 		RecentImageJobs:    []workspace.ImageJob{{ID: "job-recent"}},
@@ -156,7 +200,7 @@ func TestWorkspaceBuildersUseSeparatedCapabilityPorts(t *testing.T) {
 }
 
 func TestWorkspaceModelPortDoesNotEnableSessionQueries(t *testing.T) {
-	ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{TenantID: "tenant-1", UserID: "user-1"})
+	ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{TenantID: "tenant-1", UserID: "user-1", UserType: 4})
 	d := WorkspaceHTTPDeps{WorkspaceModels: &workspaceModelReaderStub{}}
 	if _, err := buildWorkspaceChatModels(ctx, d, identity.ScopeUser); err != nil {
 		t.Fatalf("model-only query: %v", err)

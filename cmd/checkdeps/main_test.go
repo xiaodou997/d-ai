@@ -2,6 +2,33 @@ package main
 
 import "testing"
 
+func TestWorkspaceContentLayersCannotInheritLegacyAdminAccess(t *testing.T) {
+	for _, rule := range dependencyRules() {
+		if rule.Name != "workspace-content-layer-direction" {
+			continue
+		}
+		for _, layer := range []string{"domain", "ports", "application", "domain/assistant", "application/assistant"} {
+			from := modulePrefix + "ai/workspace/" + layer
+			for _, target := range []string{"auth", "ai/workspace", "ai/workspace/adapters/postgres", "ai/transport"} {
+				if !rule.Match(from, modulePrefix+target) {
+					t.Fatalf("%s -> %s must be rejected", from, target)
+				}
+			}
+		}
+		if rule.Match(modulePrefix+"ai/workspace/application", modulePrefix+"ai/workspace/ports") {
+			t.Fatal("application -> ports must be allowed")
+		}
+		if rule.Match(modulePrefix+"ai/workspace/ports", modulePrefix+"ai/workspace/domain") {
+			t.Fatal("ports -> domain must be allowed")
+		}
+		if !rule.Match(modulePrefix+"ai/workspace/domain", modulePrefix+"ai/workspace/application") {
+			t.Fatal("domain -> application must be rejected")
+		}
+		return
+	}
+	t.Fatal("workspace layer rule is not registered")
+}
+
 func TestDependencyRulesRejectNewTransportPersistenceEdge(t *testing.T) {
 	rules := dependencyRules()
 	for _, rule := range rules {

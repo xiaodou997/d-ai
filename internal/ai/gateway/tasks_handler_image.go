@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"time"
 
 	"xiaodou/dai/internal/ai/asynctask"
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	coreruntime "xiaodou/dai/internal/ai/core/runtime"
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/filestore"
 	"xiaodou/dai/internal/ai/formats"
 	"xiaodou/dai/internal/ai/imageedit"
 	"xiaodou/dai/internal/ai/serving"
@@ -31,6 +33,7 @@ type imageTaskInput struct {
 }
 
 type imageTaskHandler struct {
+	ttl       func(context.Context) (time.Duration, error)
 	operation string
 	admission taskAdmission
 	replayer  taskReplayer
@@ -47,10 +50,10 @@ func (s *Gateway) RegisterTaskHandlers(engine *asynctask.Engine) {
 	}
 	s.asyncTasks = engine
 	engine.Register(apiImageGenerationTaskType, &imageTaskHandler{
-		operation: "generation", admission: s.taskAdmission, replayer: s,
+		ttl: s.imageTaskTTL, operation: "generation", admission: s.taskAdmission, replayer: s,
 	}, asynctask.Options{MaxAttempts: 1})
 	engine.Register(apiImageEditTaskType, &imageTaskHandler{
-		operation: "edit", admission: s.taskAdmission, replayer: s,
+		ttl: s.imageTaskTTL, operation: "edit", admission: s.taskAdmission, replayer: s,
 	}, asynctask.Options{MaxAttempts: 1})
 	engine.Register(apiChatCompletionTaskType, &chatTaskHandler{
 		admission: s.taskAdmission, replayer: s,
@@ -109,7 +112,14 @@ func (h *imageTaskHandler) Prepare(ctx context.Context, sub asynctask.Submission
 	if err != nil {
 		return asynctask.Prepared{}, fmt.Errorf("marshal image task input: %w", err)
 	}
-	return asynctask.Prepared{Input: persisted, ModelCode: meta.Model}, nil
+	var ttl time.Duration
+	if h.ttl != nil {
+		ttl, err = h.ttl(ctx)
+		if err != nil {
+			return asynctask.Prepared{}, err
+		}
+	}
+	return asynctask.Prepared{Input: persisted, ModelCode: meta.Model, TTL: ttl}, nil
 }
 
 func (h *imageTaskHandler) Execute(ctx context.Context, task asynctask.Task) (asynctask.Result, error) {
@@ -128,7 +138,7 @@ func (h *imageTaskHandler) Execute(ctx context.Context, task asynctask.Task) (as
 	if err != nil {
 		return asynctask.Result{}, fmt.Errorf("decode persisted image request: %w", err)
 	}
-	replayed := h.replayer.Replay(ctx, ReplayInput{
+	replayed := h.replayer.Replay(filestore.WithImageExpiry(ctx, task.ExpiresAt), ReplayInput{
 		Subject:         task.Subject,
 		ExecutionMode:   coreruntime.ExecutionModeAsync,
 		Capability:      domain.CapabilityImage,

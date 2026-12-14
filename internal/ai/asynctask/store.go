@@ -72,6 +72,7 @@ type store interface {
 
 // insertRecord is a submission ready to persist.
 type insertRecord struct {
+	OwnerOnly            bool
 	Type                 string
 	SubjectRef           SubjectRef
 	ModelCode            string
@@ -97,6 +98,7 @@ type idempotencyHit struct {
 
 // claimedTask is a row the worker now holds the lease on.
 type claimedTask struct {
+	ExpiresAt  *time.Time
 	CreatedAt  time.Time
 	ID         string
 	Type       string
@@ -109,6 +111,7 @@ type claimedTask struct {
 
 // taskRow is a task as the query API and expiry sweep see it.
 type taskRow struct {
+	OwnerOnly  bool
 	ID         string
 	Type       string
 	Status     domain.TaskStatus
@@ -137,13 +140,15 @@ type taskRow struct {
 }
 
 type listRecord struct {
-	TenantID   string
-	OwnerScope identity.Scope
-	UserID     string
-	Types      []string
-	Status     domain.TaskStatus
-	Limit      int
-	Cursor     *listCursor
+	ViewerScope  identity.Scope
+	ViewerUserID string
+	TenantID     string
+	OwnerScope   identity.Scope
+	UserID       string
+	Types        []string
+	Status       domain.TaskStatus
+	Limit        int
+	Cursor       *listCursor
 }
 
 type listCursor struct {

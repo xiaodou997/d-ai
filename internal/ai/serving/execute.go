@@ -555,15 +555,10 @@ func (s *ExecuteStep) writeSticky(ctx context.Context, req *Request, cand *domai
 // lastAttemptWas reports whether the most recent recorded attempt has the
 // given status.
 // logUpstreamFailure emits a single structured Error log line for any
-// non-success upstream attempt — transport errors AND HTTP 4xx/5xx. It is the
-// authoritative observability hook for "why did the upstream call fail": it
-// carries the URL we hit, route/deployment/provider, status, latency, the
-// truncated upstream response body, and a bounded request summary. Without
-// this, the only trace of an upstream failure is the access log info line,
-// which has no upstream context.
+// non-success upstream attempt. Operational logs contain identifiers, status
+// and timings; request/response content requires owner-authorized diagnostics.
 func logUpstreamFailure(ctx context.Context, req *Request, cand *domain.RouteCandidate, url string, status, latencyMs int, callErr error, errBody, requestContentType, requestSummary string) {
 	attrs := []zap.Field{
-		zap.String("upstream_url", url),
 		zap.Int("upstream_status", status),
 		zap.Int("latency_ms", latencyMs),
 		zap.String("route_id", cand.RouteID),
@@ -579,18 +574,13 @@ func logUpstreamFailure(ctx context.Context, req *Request, cand *domain.RouteCan
 		attrs = append(attrs, zap.String("pool_id", cand.PoolID))
 	}
 	if callErr != nil {
-		attrs = append(attrs, zap.String("transport_error", callErr.Error()))
-	}
-	if errBody != "" {
-		attrs = append(attrs, zap.String("upstream_body", truncateValidUTF8(errBody, 1024)))
+		attrs = append(attrs, zap.Bool("transport_failed", true))
 	}
 	if requestContentType != "" {
 		attrs = append(attrs, zap.String("upstream_content_type", requestContentType))
 	}
-	if requestSummary != "" {
-		attrs = append(attrs, zap.String("upstream_request", truncateValidUTF8(requestSummary, 4096)))
-	}
-	attrs = append(requestLogFields(req), attrs...)
+
+	attrs = requestLogFields(req, attrs...)
 	zap.L().Error("upstream call failed", attrs...)
 }
 

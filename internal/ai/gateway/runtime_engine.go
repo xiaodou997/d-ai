@@ -39,6 +39,7 @@ func (e *RuntimeEngine) Execute(ctx context.Context, in coreruntime.ExecutionInp
 	if err != nil {
 		return coreruntime.Result{}, err
 	}
+	req.WorkspaceThreadID = coreidentity.WorkspaceThread(ctx)
 	err = e.pipeline.Run(ctx, req)
 	if err == nil && in.Envelope.ResponseWriter != nil {
 		writeRouteHeaders(in.Envelope.ResponseWriter, req)
@@ -64,6 +65,7 @@ func buildRuntimeServingRequest(in coreruntime.ExecutionInput) (*serving.Request
 		return nil, err
 	}
 	req := &serving.Request{
+		BeforeAttempt:     in.Request.BeforeAttempt,
 		Envelope:          envelope,
 		RequestedModel:    firstNonEmptyRuntime(in.Request.RequestedModel, in.Request.ResolvedModelID),
 		ModelCode:         firstNonEmptyRuntime(in.Request.ResolvedModelID, in.Request.RequestedModel),

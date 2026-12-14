@@ -1,0 +1,98 @@
+[
+  {
+    "id": "blueprint",
+    "version": "1.1.0",
+    "name": "科技蓝图",
+    "description": "深色玻璃意象、结构连线与分层叙事，适合技术和系统方案。",
+    "fonts": {
+      "body": "PingFang SC",
+      "title": "PingFang SC",
+      "number": "Menlo"
+    },
+    "colors": {
+      "bg": "#091725",
+      "ink": "#F1F7FC",
+      "accent": "#7CE7D4",
+      "secondary": "#72B7F2",
+      "soft": "#132B40",
+      "line": "#25435A",
+      "muted": "#A0B4C4",
+      "paper": "#16354D",
+      "light": "#F1F7FC"
+    },
+    "art": {
+      "cover": "/presentation-design/assets/blueprint.jpg",
+      "provenance": "/presentation-design/provenance.json"
+    },
+    "rules": {
+      "bodyMinimum": 22,
+      "titleMinimum": 34,
+      "textFirst": true,
+      "preserveEditableObjects": true
+    }
+  },
+  {
+    "id": "editorial",
+    "version": "1.2.0",
+    "name": "杂志图文",
+    "description": "大幅摄影、错位图文与明暗节奏，像策划一本可编辑的杂志。",
+    "fonts": {
+      "body": "PingFang SC",
+      "title": "Songti SC",
+      "number": "Songti SC"
+    },
+    "colors": {
+      "bg": "#F4EFE5",
+      "ink": "#252E30",
+      "accent": "#B34730",
+      "secondary": "#354DAB",
+      "soft": "#E8E1D4",
+      "line": "#CBC6BA",
+      "muted": "#6C736E",
+      "paper": "#FFFBF4",
+      "light": "#FFFBF4"
+    },
+    "art": {
+      "cover": "/presentation-design/assets/editorial.jpg",
+      "provenance": "/presentation-design/provenance.json"
+    },
+    "rules": {
+      "bodyMinimum": 22,
+      "titleMinimum": 34,
+      "textFirst": true,
+      "preserveEditableObjects": true
+    }
+  },
+  {
+    "id": "business",
+    "version": "1.1.0",
+    "name": "商务数据",
+    "description": "青绿色主视觉、清晰对照与信息矩阵，适合方案和业务汇报。",
+    "fonts": {
+      "body": "PingFang SC",
+      "title": "PingFang SC",
+      "number": "Menlo"
+    },
+    "colors": {
+      "bg": "#FAFCFB",
+      "ink": "#14363E",
+      "accent": "#007F72",
+      "secondary": "#337A8A",
+      "soft": "#E7F0EC",
+      "line": "#CDDDD6",
+      "muted": "#5D787D",
+      "paper": "#123E43",
+      "light": "#F6FAF7"
+    },
+    "art": {
+      "cover": "/presentation-design/assets/business.jpg",
+      "provenance": "/presentation-design/provenance.json"
+    },
+    "rules": {
+      "bodyMinimum": 22,
+      "titleMinimum": 34,
+      "textFirst": true,
+      "preserveEditableObjects": true
+    }
+  }
+]

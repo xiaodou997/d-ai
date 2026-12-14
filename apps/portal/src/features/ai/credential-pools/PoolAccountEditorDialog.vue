@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { reactive, ref, useId, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiAdminApi } from '@/api/aiAdmin'
@@ -59,7 +60,7 @@ async function save() {
         <p class="editor-hint">更新凭据时填写新令牌，留空会保留原值。</p>
         <el-form-item label="Access Token"><el-input v-model="form.access_token" type="password" show-password autocomplete="new-password" placeholder="留空保留原值" /></el-form-item>
         <el-form-item label="Refresh Token"><el-input v-model="form.refresh_token" type="password" show-password autocomplete="new-password" placeholder="留空保留原值" /></el-form-item>
-        <el-form-item label="新令牌到期时间"><el-date-picker v-model="form.expires_at" type="datetime" value-format="x" placeholder="可选" /></el-form-item>
+        <el-form-item label="新令牌到期时间"><el-date-picker :popper-options="viewportPopperOptions" v-model="form.expires_at" type="datetime" value-format="x" placeholder="可选" /></el-form-item>
       </el-form>
     </div>
     <template #footer>

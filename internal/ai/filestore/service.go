@@ -36,10 +36,11 @@ const (
 )
 
 type Config struct {
-	StorageDir string
-	AssetTTL   time.Duration
-	URLTTL     time.Duration
-	MaxBytes   int64
+	GeneratedImageTTL func(context.Context) (time.Duration, error)
+	StorageDir        string
+	AssetTTL          time.Duration
+	URLTTL            time.Duration
+	MaxBytes          int64
 }
 
 type Asset struct {
@@ -63,6 +64,8 @@ type CleanupResult struct {
 var ErrCleanupLeaseLost = errors.New("filestore: cleanup lease was lost")
 
 type storedAsset struct {
+	privateWeb        bool
+	webTaskID         string
 	id                string
 	storageKey        string
 	contentType       string
@@ -85,6 +88,7 @@ type repository interface {
 }
 
 type Service struct {
+	generatedImageTTL func(context.Context) (time.Duration, error)
 	repo              repository
 	storageDir        string
 	assetTTL          time.Duration
@@ -129,6 +133,7 @@ func newService(repo repository, cfg Config) (*Service, error) {
 		repo:              repo,
 		storageDir:        storageDir,
 		assetTTL:          assetTTL,
+		generatedImageTTL: cfg.GeneratedImageTTL,
 		urlTTL:            urlTTL,
 		maxBytes:          maxBytes,
 		ownerID:           uuid.NewString(),
@@ -182,12 +187,21 @@ func (s *Service) Publish(ctx context.Context, content io.Reader, contentType st
 
 	now := time.Now().UTC()
 	stored := storedAsset{
+		privateWeb:  privateWebTask(ctx) != "",
+		webTaskID:   privateWebTask(ctx),
 		id:          id,
 		storageKey:  storageKey,
 		contentType: contentType,
 		sizeBytes:   written,
 		createdAt:   now,
 		expiresAt:   now.Add(s.assetTTL),
+	}
+	if expiry, ok := imageExpiry(ctx); ok {
+		stored.expiresAt = expiry
+		if !expiry.After(now) {
+			_ = os.Remove(path)
+			return Asset{}, errors.New("generated image expired")
+		}
 	}
 	if err := s.repo.createAsset(ctx, stored); err != nil {
 		_ = os.Remove(path)
@@ -211,6 +225,9 @@ func (s *Service) IssueURL(ctx context.Context, ref string) (Link, error) {
 	asset, err := s.repo.assetByID(ctx, id)
 	if err != nil {
 		return Link{}, fmt.Errorf("filestore: find asset: %w", err)
+	}
+	if asset.privateWeb {
+		return Link{}, os.ErrNotExist
 	}
 	now := time.Now().UTC()
 	if !asset.expiresAt.After(now) {
@@ -364,7 +381,7 @@ func (s *Service) monitorCleanupLease(ctx context.Context, cancel context.Cancel
 }
 
 // NormalizeImageResponse fulfills serving.ImageResponseNormalizer. Existing
-// upstream HTTP URLs are left untouched; only inline image data is published.
+// public API URLs remain unchanged; private web tasks always capture owned bytes.
 func (s *Service) NormalizeImageResponse(ctx context.Context, body []byte, responseFormat string) ([]byte, error) {
 	responseFormat = strings.TrimSpace(responseFormat)
 	if responseFormat != "url" && responseFormat != "b64_json" {
@@ -382,10 +399,19 @@ func (s *Service) NormalizeImageResponse(ctx context.Context, body []byte, respo
 	if err := json.Unmarshal(dataRaw, &items); err != nil || len(items) == 0 {
 		return nil, errors.New("image response contains no images")
 	}
-	for _, item := range items {
+	privateTask := privateWebTask(ctx)
+	if _, ok := imageExpiry(ctx); !ok && s.generatedImageTTL != nil {
+		ttl, err := s.generatedImageTTL(ctx)
+		if err != nil {
+			return nil, err
+		}
+		expires := time.Now().Add(ttl)
+		ctx = WithImageExpiry(ctx, &expires)
+	}
+	for index, item := range items {
 		b64 := jsonString(item["b64_json"])
 		imageURL := jsonString(item["url"])
-		if responseFormat == "url" && isHTTPURL(imageURL) {
+		if privateTask == "" && responseFormat == "url" && isHTTPURL(imageURL) {
 			delete(item, "b64_json")
 			continue
 		}
@@ -393,7 +419,7 @@ func (s *Service) NormalizeImageResponse(ctx context.Context, body []byte, respo
 		if err != nil {
 			return nil, err
 		}
-		if responseFormat == "b64_json" {
+		if privateTask == "" && responseFormat == "b64_json" {
 			setJSONString(item, "b64_json", base64.StdEncoding.EncodeToString(data))
 			delete(item, "url")
 			delete(item, "asset_ref")
@@ -402,6 +428,13 @@ func (s *Service) NormalizeImageResponse(ctx context.Context, body []byte, respo
 		asset, err := s.PublishBytes(ctx, data, contentType)
 		if err != nil {
 			return nil, err
+		}
+		if privateTask != "" {
+			setJSONString(item, "url", fmt.Sprintf("/runtime/v1/images/tasks/%s/assets/%d/original", privateTask, index))
+			setJSONString(item, "asset_ref", asset.Ref)
+			setJSONTime(item, "expires_at", asset.ExpiresAt)
+			delete(item, "b64_json")
+			continue
 		}
 		link, err := s.IssueURL(ctx, asset.Ref)
 		if err != nil {
@@ -514,19 +547,19 @@ type postgresRepository struct {
 
 func (r *postgresRepository) createAsset(ctx context.Context, asset storedAsset) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO file_assets (id, storage_key, content_type, size_bytes, created_at, expires_at)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6)
-	`, asset.id, asset.storageKey, asset.contentType, asset.sizeBytes, asset.createdAt, asset.expiresAt)
+		INSERT INTO file_assets (id, storage_key, content_type, size_bytes, created_at, expires_at,private_web,web_task_id)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6,$7,NULLIF($8,'')::uuid)
+	`, asset.id, asset.storageKey, asset.contentType, asset.sizeBytes, asset.createdAt, asset.expiresAt, asset.privateWeb, asset.webTaskID)
 	return err
 }
 
 func (r *postgresRepository) assetByID(ctx context.Context, id string) (storedAsset, error) {
 	var asset storedAsset
 	err := r.pool.QueryRow(ctx, `
-		SELECT id::text, storage_key, content_type, size_bytes, created_at, expires_at
+		SELECT id::text, storage_key, content_type, size_bytes, created_at, expires_at,private_web,COALESCE(web_task_id::text,'')
 		FROM file_assets
 		WHERE id = $1::uuid
-	`, id).Scan(&asset.id, &asset.storageKey, &asset.contentType, &asset.sizeBytes, &asset.createdAt, &asset.expiresAt)
+	`, id).Scan(&asset.id, &asset.storageKey, &asset.contentType, &asset.sizeBytes, &asset.createdAt, &asset.expiresAt, &asset.privateWeb, &asset.webTaskID)
 	return asset, err
 }
 
@@ -547,6 +580,7 @@ func (r *postgresRepository) assetByLink(ctx context.Context, hash []byte, now t
 		WHERE l.token_hash = $1
 		  AND l.expires_at > $2
 		  AND a.expires_at > $2
+		  AND NOT a.private_web
 	`, hash, now).Scan(&asset.id, &asset.storageKey, &asset.contentType, &asset.sizeBytes, &asset.createdAt, &asset.expiresAt)
 	return asset, err
 }

@@ -10,6 +10,33 @@ describe("AI runtime transport", () => {
     const transport = createPortalRuntimeTransport({ baseUrl: () => "/", getAccessToken: () => "portal-token" });
     await expect(transport.request("POST", "/runtime/v1/images/tasks", {})).rejects.toMatchObject({ status: 402, reason: "user_debt" });
   });
+  it("authenticates only configured private asset URLs and never follows redirects", async () => {
+    const fetchMock = vi.fn(async () => new Response("image", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const transport = createPortalRuntimeTransport({ baseUrl: () => "https://api.example.test", getAccessToken: () => "secret" });
+    const path = "/runtime/v1/images/tasks/51000000-0000-4000-8000-000000000001/assets/0/original";
+    await expect(transport.readAsset("https://other.example.test" + path)).rejects.toThrow("不支持");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await transport.readAsset("https://api.example.test" + path + "?key=old");
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test" + path, expect.objectContaining({
+      headers: { Authorization: "Bearer secret" }, redirect: "error", cache: "no-store", credentials: "omit"
+    }));
+  });
+  it("revalidates scoped images in order without sending capability query parameters", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: ["version", ""] })));
+    vi.stubGlobal("fetch", fetchMock);
+    const transport = createPortalRuntimeTransport({ baseUrl: () => "/", getAccessToken: () => "token" });
+    const task = "51000000-0000-4000-8000-000000000001";
+    const path = "/runtime/v1/images/tasks/" + task + "/assets/";
+    const signal = new AbortController().signal;
+    expect(await transport.previewVersions([path + "1/preview?key=discard", path + "0/original"], signal)).toEqual(["version", ""]);
+    expect(fetchMock).toHaveBeenCalledWith("/runtime/v1/images/preview-versions", expect.objectContaining({
+      signal, method: "POST", cache: "no-store", redirect: "error",
+      body: JSON.stringify({ items: [{ task_id: task, index: 1, variant: "preview" }, { task_id: task, index: 0, variant: "original" }] })
+    }));
+    await expect(transport.previewVersions(["https://elsewhere.test" + path + "0/preview"], signal)).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it("keeps JSON runtime requests on the current origin when the API base is root", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ code: 0, data: { items: [] } }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

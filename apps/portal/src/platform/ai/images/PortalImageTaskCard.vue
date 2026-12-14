@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { CircleClose, Coin, CopyDocument, Delete, Download, RefreshRight } from "@element-plus/icons-vue";
+import { CircleClose, Collection, Coin, CopyDocument, Delete, Download, RefreshRight } from "@element-plus/icons-vue";
 import type { PortalImageJobCard, PortalImagePreviewAsset } from "./imageJobPresentation";
 import type { PortalImageJobRecord } from "./types";
 
 import { balanceFailureNotice, customerRechargePath } from "../requestFailure";
-const props = defineProps<{ customerAccount?: boolean; card: PortalImageJobCard; cancelling: boolean; deleting: boolean; formatUSD: (value: number | null | undefined) => string }>();
+const props = defineProps<{ canSave?: boolean; saving?: boolean; customerAccount?: boolean; card: PortalImageJobCard; cancelling: boolean; deleting: boolean; formatUSD: (value: number | null | undefined) => string }>();
 const balanceNotice = computed(() => balanceFailureNotice(props.card.job.error_reason, Boolean(props.customerAccount)));
 const emit = defineEmits<{
-  preview: [src: string];
+  save: [job: PortalImageJobRecord];
+  preview: [image: PortalImagePreviewAsset];
   download: [src: string];
   downloadAll: [images: PortalImagePreviewAsset[]];
   copy: [job: PortalImageJobRecord];
@@ -26,9 +27,8 @@ const emit = defineEmits<{
         <span />
       </div>
       <div v-else-if="card.images.length" class="thumb-grid">
-        <button v-for="image in card.images" :key="image.preview" class="thumb" type="button" @click="emit('preview', image.preview)">
-          <img :src="image.preview" alt="" loading="lazy" decoding="async" />
-          <span class="thumb-action" @click.stop="emit('download', image.original)">下载</span>
+        <button v-for="(image, index) in card.images" :key="image.preview" class="thumb" type="button" :aria-label="`预览生成图片 ${index + 1}`" @click="emit('preview', image)">
+          <img :src="image.preview" :alt="`生成图片 ${index + 1}`" loading="lazy" decoding="async" />
         </button>
       </div>
       <div v-else class="visual-empty" :class="[`visual-empty--${card.visualTone}`]">
@@ -61,17 +61,17 @@ const emit = defineEmits<{
           <el-tooltip :content="card.downloadTooltip" placement="top">
             <span class="task-quick-tools__item">
               <el-button
-                circle
-                plain
+                type="primary"
                 size="small"
-                class="task-icon-button"
+                class="task-download-button"
                 :icon="Download"
                 :disabled="!card.canDownload"
                 aria-label="下载原图"
                 @click="emit('downloadAll', card.images)"
-              />
+              >下载原图</el-button>
             </span>
           </el-tooltip>
+          <el-button v-if="canSave" circle plain size="small" :icon="Collection" :loading="saving" :disabled="!card.canDownload" aria-label="保存成果" @click="emit('save',card.job)" />
           <el-tooltip :content="card.retryTooltip" placement="top">
             <span class="task-quick-tools__item">
               <el-button
@@ -148,6 +148,7 @@ const emit = defineEmits<{
           <el-icon><Coin /></el-icon>{{ card.awaitingDetails ? "费用待同步" : formatUSD(card.job.caller_charge_usd) }}
         </span>
         <span class="task-time">{{ card.createdAtText }}</span>
+        <span v-if="card.job.expires_at" class="task-time">到期清理：{{ new Date(card.job.expires_at).toLocaleString() }}</span>
       </div>
 
       <template v-if="card.isActive">
@@ -168,8 +169,9 @@ const emit = defineEmits<{
 
 <style scoped>
 .task-card {
+  scroll-margin-top: 72px;
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: 144px minmax(0, 1fr);
   gap: 16px;
   border: 1px solid transparent;
   border-radius: var(--ds-radius-panel);
@@ -191,7 +193,7 @@ const emit = defineEmits<{
 }
 
 .task-visual {
-  width: 104px;
+  width: 144px;
 }
 
 .task-body {
@@ -206,6 +208,7 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .task-status {
@@ -448,6 +451,7 @@ const emit = defineEmits<{
   position: relative;
   overflow: hidden;
   border: 1px solid var(--ds-line);
+  padding: 0;
   background: var(--ds-panel-muted);
   cursor: pointer;
   transition: transform 0.15s ease;
@@ -457,41 +461,31 @@ const emit = defineEmits<{
   transform: scale(1.03);
 }
 
+.thumb:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
 .thumb img {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
-}
-
-.thumb-action {
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  border-radius: var(--ds-radius-sm);
-  background: color-mix(in srgb, var(--ds-ink) 78%, transparent);
-  color: var(--ds-white);
-  font-size: 11px;
-  padding: 2px 6px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.thumb:hover .thumb-action {
-  opacity: 1;
+  object-fit: contain;
 }
 
 .task-quick-tools {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--ds-line-strong) 55%, transparent);
   border-radius: var(--ds-radius-pill);
   background: color-mix(in srgb, var(--ds-panel-muted) 72%, var(--ds-white));
   box-shadow: var(--ds-shadow-inset-highlight);
-  opacity: 0.55;
+  opacity: 1;
   transition: opacity 0.18s ease;
 }
 
@@ -513,6 +507,24 @@ const emit = defineEmits<{
   color: var(--ds-muted);
   box-shadow: none;
   transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.task-download-button {
+  min-height: 36px;
+  margin: 0;
+}
+
+.task-download-button:not(:disabled) {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent);
+  color: var(--ds-white);
+}
+
+.task-download-button:hover:not(:disabled),
+.task-download-button:focus-visible:not(:disabled) {
+  border-color: var(--ds-accent-hover);
+  background: var(--ds-accent-hover);
+  color: var(--ds-white);
 }
 
 .task-icon-button:hover:not(:disabled) {
@@ -579,10 +591,12 @@ const emit = defineEmits<{
 
   .task-card {
     grid-template-columns: 1fr;
+    padding: 12px;
   }
 
   .task-visual {
-    width: 160px;
+    width: min(100%, 180px);
+    margin: 0 auto;
   }
 }
 </style>

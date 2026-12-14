@@ -298,7 +298,7 @@
               <el-segmented v-model="refundForm.method" :options="refundMethodOptions" />
             </el-form-item>
             <el-form-item label="退款完成时间" required>
-              <el-date-picker v-model="refundForm.refundedAt" type="datetime" placeholder="选择退款完成时间" :disabled-date="disableFutureDate" />
+              <el-date-picker :popper-options="viewportPopperOptions" v-model="refundForm.refundedAt" type="datetime" placeholder="选择退款完成时间" :disabled-date="disableFutureDate" />
             </el-form-item>
             <el-form-item :label="refundForm.method === 'wechat' ? '商户退款单号' : '线下退款凭证号'" required>
               <el-input v-model="refundForm.refundReference" maxlength="128" placeholder="用于退款对账" />
@@ -324,6 +324,7 @@
 </template>
 
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { defineComponent, h, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { BanknoteArrowDown, Copy, PanelRightOpen, ReceiptText, RefreshCw, RotateCcw, Search, Undo2 } from "lucide-vue-next";

@@ -250,6 +250,12 @@ function toCleanupRun(value: CleanupRunTransport): DataCleanupRun {
 }
 
 export const systemModulesApi = {
+  getImageRetention() {
+    return typedRequest<"ai-admin-image-retention-get">({ method: "GET", path: "/api/v1/admin/workspace/image-retention", headers: apiHeaders, baseUrl: apiBaseUrl });
+  },
+  updateImageRetention(body: OperationBody<"ai-admin-image-retention-update">) {
+    return typedRequest<"ai-admin-image-retention-update">({ method: "PUT", path: "/api/v1/admin/workspace/image-retention", headers: apiHeaders, baseUrl: apiBaseUrl, body });
+  },
   list() {
     return typedRequest<"admin-list-modules">({
       method: "GET",

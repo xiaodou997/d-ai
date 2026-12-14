@@ -14,11 +14,13 @@ import (
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/serving"
+	workspaceports "xiaodou/dai/internal/ai/workspace/ports"
 )
 
 // RequestStore is the execution/financial boundary. It never changes balances
 // on the relay path and optional debugging cannot prevent financial sealing.
 type RequestStore struct {
+	diagnostics    workspaceports.DiagnosticCapture
 	financialPool  *pgxpool.Pool
 	settlementWake chan struct{}
 	mu             sync.Mutex
@@ -40,6 +42,10 @@ func (s *RequestStore) WithAPIKeyCacheInvalidator(i apiKeyCacheInvalidator) *Req
 	s.invalidator = i
 	return s
 }
+func (s *RequestStore) WithDiagnostics(d workspaceports.DiagnosticCapture) *RequestStore {
+	s.diagnostics = d
+	return s
+}
 func (s *RequestStore) Name() string                               { return "request_registration" }
 func (s *RequestStore) Rollback(context.Context, *serving.Request) {}
 func (s *RequestStore) Execute(ctx context.Context, req *serving.Request) error {
@@ -48,14 +54,20 @@ func (s *RequestStore) Execute(ctx context.Context, req *serving.Request) error 
 	if err != nil || !healthy {
 		return &serving.APIError{Status: 503, Code: "settlement_unavailable", Message: "billing is temporarily unavailable"}
 	}
-	if _, err = s.register(ctx, req, true); err != nil {
+	if err = s.register(ctx, req); err != nil {
 		req.RecordRegistrationRejected = true
 		return &serving.APIError{Status: 503, Code: "request_registration_failed", Message: "request storage is temporarily unavailable"}
 	}
-	tenant, user, key, _ := requestOwners(req)
-	_ = user
-	_ = s.pool.QueryRow(ctx, `SELECT id::text FROM ai_debug_sessions WHERE expires_at>now() AND (tenant_id='' OR tenant_id=$1) AND (api_key_id='' OR api_key_id=$2) AND (model_code='' OR model_code=$3) ORDER BY created_at DESC LIMIT 1`, tenant, key, req.ModelCode).Scan(&req.RecordDebugSessionID)
-	req.CaptureBody = req.RecordDebugSessionID != ""
+	req.CaptureBody = false
+	req.DiagnosticGrantIDs = nil
+	req.RecordDebugSessionID = ""
+	if s.diagnostics != nil {
+		ids, captureErr := s.diagnostics.CaptureGrants(ctx, req.RequestID)
+		if captureErr == nil {
+			req.DiagnosticGrantIDs = ids
+			req.CaptureBody = len(ids) > 0
+		}
+	}
 	leaseCtx, stop := context.WithCancelCause(ctx)
 	req.RecordLeaseContext = leaseCtx
 	req.RecordLeaseStop = func() { stop(nil) }
@@ -96,85 +108,92 @@ func requestOwners(req *serving.Request) (tenant, user, key, source string) {
 	return
 }
 
-// register returns true when it committed a late delivery update for an already sealed request.
-func (s *RequestStore) register(ctx context.Context, req *serving.Request, fresh bool) (bool, error) {
-	if req.RequestID == "" {
-		return false, errors.New("request identity is missing")
-	}
-	tenant, user, key, source := requestOwners(req)
+func registrationOrigin(req *serving.Request) time.Time {
 	if req.StartedAt.IsZero() {
 		req.StartedAt = time.Now()
 	}
-	origin := req.BillingOriginAt
-	if origin.IsZero() {
-		origin = req.StartedAt
+	if !req.BillingOriginAt.IsZero() {
+		return req.BillingOriginAt
 	}
-	// The one-candidate benchmark did not show a consistent latency gain.
-	// Keep its original path and only probe for multi-candidate maps.
-	probe := !fresh && len(req.BillingSnapshots) > 1
-	var pricing []byte
-	var err error
-	// For a known insert, encode before acquiring a connection or row lock.
-	if !probe {
-		pricing, err = json.Marshal(req.BillingSnapshots)
-		if err != nil {
-			return false, err
-		}
-	}
+	return req.StartedAt
+}
+
+// Both registration and sealing apply the same optional workspace ownership predicate.
+const ownedWorkspaceThreadSQL = `($5='' OR EXISTS (
+ SELECT 1 FROM ai_workspace_threads WHERE id=NULLIF($5,'')::uuid
+ AND tenant_id=$2 AND COALESCE(user_id,'')=$3
+ AND owner_scope=CASE WHEN $3='' THEN 'tenant' ELSE 'user' END AND status='active'))`
+
+// register commits recovery evidence before any upstream attempt.
+func (s *RequestStore) register(ctx context.Context, req *serving.Request) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer tx.Rollback(ctx)
+	if err = insertRegistration(ctx, tx, req, true); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func insertRegistration(ctx context.Context, tx pgx.Tx, req *serving.Request, fresh bool) error {
+	if req.RequestID == "" {
+		return errors.New("request identity is missing")
+	}
+	tenant, user, key, source := requestOwners(req)
+	origin := registrationOrigin(req)
+	pricing, err := json.Marshal(req.BillingSnapshots)
+	if err != nil {
+		return err
+	}
 	var at time.Time
-	var sealed, registered bool
-	// These are hints to avoid a probe on a pre-routing failure. Even on
-	// the same Request object the database must prove ownership, cutoff
-	// and detail existence before we omit the initial recovery snapshot.
-	if probe {
+	err = tx.QueryRow(ctx, `INSERT INTO ai_request_keys(request_id,epoch,lease_until,tenant_id,user_id,workspace_thread_id)
+ SELECT $1,epoch,now()+interval '3 minutes',$2,$3,NULLIF($5,'')::uuid FROM bill_record_control
+ WHERE singleton AND $4::timestamptz>=closed_before AND `+ownedWorkspaceThreadSQL+`
+ ON CONFLICT(request_id) DO UPDATE SET request_id=EXCLUDED.request_id
+ WHERE NOT $6 AND ai_request_keys.tenant_id=EXCLUDED.tenant_id AND ai_request_keys.user_id=EXCLUDED.user_id
+ RETURNING registered_at`, req.RequestID, tenant, user, origin, req.WorkspaceThreadID, fresh).Scan(&at)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO ai_requests(created_at,request_id,tenant_id,user_id,api_key_id,model_code,request_source,facts)
+ VALUES($1,$2,$3,$4,$5,$6,$7,jsonb_build_object('pricing', $8::jsonb)) ON CONFLICT DO NOTHING`, at, req.RequestID, tenant, user, key, req.ModelCode, source, pricing)
+	return err
+}
+
+// Return the locked key and the transaction that will write delivery or seal
+// it. Recovery registration is needed only when the proof is missing.
+func (s *RequestStore) beginSeal(ctx context.Context, req *serving.Request) (pgx.Tx, time.Time, bool, error) {
+	tenant, user, _, _ := requestOwners(req)
+	origin := registrationOrigin(req)
+	for attempt := 0; ; attempt++ {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return nil, time.Time{}, false, err
+		}
+		var at time.Time
+		var sealed bool
 		err = tx.QueryRow(ctx, `SELECT k.registered_at,k.sealed_at IS NOT NULL
  FROM ai_request_keys k JOIN ai_requests r ON r.created_at=k.registered_at AND r.request_id=k.request_id
  JOIN bill_record_control c ON c.singleton
  WHERE k.request_id=$1 AND k.tenant_id=$2 AND k.user_id=$3 AND $4::timestamptz>=c.closed_before
- FOR UPDATE OF k`, req.RequestID, tenant, user, origin).Scan(&at, &sealed)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
+ AND `+ownedWorkspaceThreadSQL+` FOR UPDATE OF k`, req.RequestID, tenant, user, origin, req.WorkspaceThreadID).Scan(&at, &sealed)
+		if err == nil {
+			return tx, at, sealed, nil
 		}
-		registered = err == nil
-	}
-	if !registered {
-		if probe {
-			pricing, err = json.Marshal(req.BillingSnapshots)
-			if err != nil {
-				return false, err
-			}
+		if attempt > 0 || !errors.Is(err, pgx.ErrNoRows) {
+			_ = tx.Rollback(ctx)
+			return nil, time.Time{}, false, err
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO ai_request_keys(request_id,epoch,lease_until,tenant_id,user_id)
- SELECT $1,epoch,now()+interval '3 minutes',$2,$3 FROM bill_record_control WHERE singleton AND $4::timestamptz>=closed_before
- ON CONFLICT(request_id) DO UPDATE SET request_id=EXCLUDED.request_id
- WHERE NOT $5 AND ai_request_keys.tenant_id=EXCLUDED.tenant_id AND ai_request_keys.user_id=EXCLUDED.user_id
- RETURNING registered_at,sealed_at IS NOT NULL`, req.RequestID, tenant, user, origin, fresh).Scan(&at, &sealed)
-		if err != nil {
-			return false, err
+		if err = insertRegistration(ctx, tx, req, false); err != nil {
+			_ = tx.Rollback(ctx)
+			return nil, time.Time{}, false, err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO ai_requests(created_at,request_id,tenant_id,user_id,api_key_id,model_code,request_source,facts)
- VALUES($1,$2,$3,$4,$5,$6,$7,jsonb_build_object('pricing', $8::jsonb)) ON CONFLICT DO NOTHING`, at, req.RequestID, tenant, user, key, req.ModelCode, source, pricing)
-		if err != nil {
-			return false, err
+		if err = tx.Commit(ctx); err != nil {
+			return nil, time.Time{}, false, err
 		}
 	}
-	if sealed && req.RecordedBillingRequestID == req.RequestID {
-		// The ownership-checked lookup or upsert holds the key lock until commit.
-		// Finish late delivery in this transaction without preparing a second seal.
-		if err := writeRequestAttempts(ctx, tx, at, req); err != nil {
-			return false, err
-		}
-		if err := updateSealedDelivery(ctx, tx, at, req); err != nil {
-			return false, err
-		}
-		return true, tx.Commit(ctx)
-	}
-	return false, tx.Commit(ctx)
 }
 
 // Log seals a request and its charge decision in one transaction. Re-entry may
@@ -193,12 +212,22 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		req.MediaUsageConfirmed = false
 	}
 	serving.ApplyReportedUsage(req)
-	if done, err := s.register(ctx, req, false); done || err != nil {
+	tx, at, sealed, err := s.beginSeal(ctx, req)
+	if err != nil {
 		return err
+	}
+	defer tx.Rollback(ctx)
+	if err = writeRequestAttempts(ctx, tx, at, req); err != nil {
+		return err
+	}
+	if sealed && req.RecordedBillingRequestID == req.RequestID {
+		if err = updateSealedDelivery(ctx, tx, at, req); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	decision := serving.DecideCompletion(req)
 	var bill domain.BillingResult
-	var err error
 	if req.Candidate != nil && len(req.Attempts) > 0 && s.biller != nil {
 		bill, err = s.biller.Calculate(ctx, req)
 		if err != nil {
@@ -206,6 +235,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		}
 	}
 	req.BillingResult = bill
+
 	tenant, user, key, source := requestOwners(req)
 	meta := map[string]any{"model_code": req.ModelCode, "requested_model": req.RequestedModel, "request_source": source,
 		"http_status": req.HTTPStatus, "upstream_status": req.UpstreamStatus, "provider_terminal_state": req.ProviderTerminalState,
@@ -221,7 +251,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 			return e
 		}
 	}
-	for _, k := range []string{"request_status", "error_message", "error_code", "billing_breakdown", "billing_status", "settlement_error"} {
+	for _, k := range []string{"request_status", "error_message", "error_code", "billing_breakdown", "billing_status", "settlement_error", "client_user_agent", "conversation_id", "internal_error_detail", "attempts_detail"} {
 		delete(meta, k)
 	}
 	meta["upstream_attempted"] = req.UpstreamAttempted
@@ -286,23 +316,9 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		state = "waived"
 		decision.ChargeReason = "zero_charge"
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	var at time.Time
-	var sealed *time.Time
-	err = tx.QueryRow(ctx, `SELECT registered_at,sealed_at FROM ai_request_keys WHERE request_id=$1 FOR UPDATE`, req.RequestID).Scan(&at, &sealed)
-	if err != nil {
-		return err
-	}
-	if err := writeRequestAttempts(ctx, tx, at, req); err != nil {
-		return err
-	}
-	if sealed != nil {
-		// Another recorder may have sealed between registration and this lock.
-		if err := updateSealedDelivery(ctx, tx, at, req); err != nil {
+	if sealed {
+		// Independent replays need the billing projection for their caller.
+		if err = updateSealedDelivery(ctx, tx, at, req); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
@@ -313,7 +329,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 		return err
 	}
 	if f := decision.Error; f != nil {
-		_, err = tx.Exec(ctx, `INSERT INTO ai_request_errors(created_at,request_id,origin,stage,code,message,internal_detail) VALUES($1,$2,$3,$4,$5,$6,$7)`, at, req.RequestID, f.Origin, f.Stage, f.Code, serving.RedactCredentialText(f.Message), serving.RedactInternalErrorDetail(req.InternalErrorDetail))
+		_, err = tx.Exec(ctx, `INSERT INTO ai_request_errors(created_at,request_id,origin,stage,code,message,internal_detail) VALUES($1,$2,$3,$4,$5,$6,$7)`, at, req.RequestID, f.Origin, f.Stage, f.Code, "请求未完成，请根据错误分类排查", "")
 		if err != nil {
 			return err
 		}

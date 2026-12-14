@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -19,11 +20,11 @@ import (
 	coreruntime "xiaodou/dai/internal/ai/core/runtime"
 	dbgen "xiaodou/dai/internal/ai/db/gen"
 	"xiaodou/dai/internal/ai/domain"
-	"xiaodou/dai/internal/ai/filestore"
 	"xiaodou/dai/internal/ai/gateway"
 	"xiaodou/dai/internal/ai/imageassets"
 	"xiaodou/dai/internal/ai/tokenrefresh"
 	"xiaodou/dai/internal/ai/workspace"
+	"xiaodou/dai/internal/ai/workspace/ports"
 	"xiaodou/dai/internal/auth"
 	"xiaodou/dai/internal/config"
 )
@@ -46,19 +47,25 @@ type runtimeGateway interface {
 
 // Deps are the console-plane dependencies assembled in cmd/server.
 type Deps struct {
-	Postgres       *pgxpool.Pool
-	Redis          *redis.Client
-	Logger         *zap.Logger
-	Queries        *dbgen.Queries
-	TokenVerifier  TokenVerifier
-	BanChecker     BanChecker
-	HTTPClient     *http.Client
-	OAuthCreds     *pgadapter.OAuthCredentialStore
-	TokenRefresher *tokenrefresh.Refresher
-	RouteInspector *pgadapter.RouteInspector
-	APIKeyCache    *apikey.Cache
-	Gateway        *gateway.Gateway // runtime plane, driven by web runtime chat/image
-	GrantChecker   *pgadapter.GroupAccessReader
+	ImageTaskTTL        func(context.Context) (time.Duration, error)
+	AssetLibrary        ports.AssetLibrary
+	AssistantRuntime    ports.AssistantRuntime
+	PresentationLibrary ports.PresentationLibrary
+	TaskSubjects        asynctask.SubjectResolver
+	TaskAdmission       assistantTaskAdmission
+	Postgres            *pgxpool.Pool
+	Redis               *redis.Client
+	Logger              *zap.Logger
+	Queries             *dbgen.Queries
+	TokenVerifier       TokenVerifier
+	BanChecker          BanChecker
+	HTTPClient          *http.Client
+	OAuthCreds          *pgadapter.OAuthCredentialStore
+	TokenRefresher      *tokenrefresh.Refresher
+	RouteInspector      *pgadapter.RouteInspector
+	APIKeyCache         *apikey.Cache
+	Gateway             *gateway.Gateway // runtime plane, driven by web runtime chat/image
+	GrantChecker        *pgadapter.GroupAccessReader
 
 	WorkspaceModels   workspace.ChatModelReader
 	WorkspaceSessions workspace.ChatSessionReader
@@ -67,25 +74,30 @@ type Deps struct {
 	WorkspaceImages   workspace.ImageJobReader
 
 	ImageAssets *imageassets.Service
-	FileStore   *filestore.Service
 	AsyncTasks  config.AsyncTaskConfig
 }
 
 // Console serves the web runtime endpoints.
 type Console struct {
-	postgres       *pgxpool.Pool
-	redis          *redis.Client
-	logger         *zap.Logger
-	queries        *dbgen.Queries
-	tokenVerifier  TokenVerifier
-	banChecker     BanChecker
-	httpClient     *http.Client
-	oauthCreds     *pgadapter.OAuthCredentialStore
-	tokenRefresher *tokenrefresh.Refresher
-	routeInspector *pgadapter.RouteInspector
-	apiKeyCache    *apikey.Cache
-	gateway        runtimeGateway
-	grantChecker   *pgadapter.GroupAccessReader
+	imageTaskTTL        func(context.Context) (time.Duration, error)
+	assetLibrary        ports.AssetLibrary
+	assistantRuntime    ports.AssistantRuntime
+	presentationLibrary ports.PresentationLibrary
+	taskSubjects        asynctask.SubjectResolver
+	taskAdmission       assistantTaskAdmission
+	postgres            *pgxpool.Pool
+	redis               *redis.Client
+	logger              *zap.Logger
+	queries             *dbgen.Queries
+	tokenVerifier       TokenVerifier
+	banChecker          BanChecker
+	httpClient          *http.Client
+	oauthCreds          *pgadapter.OAuthCredentialStore
+	tokenRefresher      *tokenrefresh.Refresher
+	routeInspector      *pgadapter.RouteInspector
+	apiKeyCache         *apikey.Cache
+	gateway             runtimeGateway
+	grantChecker        *pgadapter.GroupAccessReader
 
 	workspaceModels   workspace.ChatModelReader
 	workspaceSessions workspace.ChatSessionReader
@@ -94,7 +106,6 @@ type Console struct {
 	workspaceImages   workspace.ImageJobReader
 
 	imageAssets     *imageassets.Service
-	fileStore       *filestore.Service
 	asyncTaskConfig config.AsyncTaskConfig
 	asyncTasks      *asynctask.Engine
 }
@@ -104,6 +115,10 @@ func New(deps Deps) *Console {
 		panic("console: logger is required")
 	}
 	c := &Console{
+		assetLibrary:        deps.AssetLibrary,
+		presentationLibrary: deps.PresentationLibrary,
+		imageTaskTTL:        deps.ImageTaskTTL,
+		assistantRuntime:    deps.AssistantRuntime, taskSubjects: deps.TaskSubjects, taskAdmission: deps.TaskAdmission,
 		postgres:       deps.Postgres,
 		redis:          deps.Redis,
 		logger:         deps.Logger,
@@ -125,7 +140,6 @@ func New(deps Deps) *Console {
 		workspaceImages:   deps.WorkspaceImages,
 
 		imageAssets:     deps.ImageAssets,
-		fileStore:       deps.FileStore,
 		asyncTaskConfig: deps.AsyncTasks,
 	}
 	return c
@@ -142,7 +156,7 @@ func (s *Console) recoverer(next http.Handler) http.Handler {
 					zap.String("method", r.Method),
 					zap.String("path", r.URL.Path),
 				}
-				fields = append(fields, consoleLogFields(r.Context())...)
+				fields = consoleLogFields(r.Context(), fields...)
 				s.logger.Error("runtime request panic",
 					fields...,
 				)
@@ -163,10 +177,17 @@ func (s *Console) registerRuntimeRoutes(r chi.Router) {
 	// speaks the runtime protocol and shares the pipeline with chat/image serving.
 	r.Use(s.recoverer)
 	r.Post("/chat/sessions/{sessionID}/messages:stream", s.handleConsoleChatStream)
+	r.Post("/presentations/tasks", s.handlePresentationSubmit)
+	r.Get("/presentations/tasks", s.handlePresentationTasks)
+	r.Get("/presentations/tasks/{taskID}", s.handlePresentationTask)
+	r.Post("/chat/sessions/{sessionID}/tasks", s.handleAssistantTaskSubmit)
+	r.Get("/chat/sessions/{sessionID}/tasks/{taskID}", s.handleAssistantTaskGet)
+	r.Get("/chat/sessions/{sessionID}/tasks/{taskID}/events", s.handleAssistantTaskEvents)
 	r.Get("/tasks", s.handlePortalTaskList)
 	r.Get("/tasks/{taskID}", s.handlePortalTaskGet)
 	r.Post("/tasks/{taskID}/cancel", s.handlePortalTaskCancel)
 	r.Delete("/tasks/{taskID}", s.handlePortalTaskDelete)
+	r.Post("/images/preview-versions", s.handlePreviewVersions)
 	r.Get("/images/models", s.handleConsoleImageModels)
 	r.Post("/images/tasks", s.handleConsoleImageCreateTask)
 	r.Get("/images/tasks/{taskID}/assets/{index}/{variant}", s.handleConsoleImageTaskAsset)

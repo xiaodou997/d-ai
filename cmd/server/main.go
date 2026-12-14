@@ -164,16 +164,31 @@ func runRole(role runtimeRole) error {
 		lifecycle.MarkStarted(healthDataCleanup)
 	}
 
-	// Hourly cleanups
+	// Periodic content and identity cleanup
 	if role.HasWorkers() {
-		imageCleanupWorker := startHourlyCleanup(ctx, func(cleanupCtx context.Context) {
+		imageCleanupWorker := startPeriodicCleanup(ctx, 5*time.Minute, func(cleanupCtx context.Context) {
 			if _, err := imageAssetSvc.CleanupExpired(cleanupCtx); err != nil && !errors.Is(err, imageassets.ErrCleanupAlreadyRunning) {
 				appLogger.Warn("expired image asset cleanup failed", zap.Error(err))
 			}
 		})
-		registerPeriodicWorker(shutdowns, lifecycle, "hourly image cleanup", healthHourlyImage, imageCleanupWorker)
-		fileCleanupWorker := startHourlyCleanup(ctx, func(cleanupCtx context.Context) { fileStore.CleanupExpired(cleanupCtx, 500) })
-		registerPeriodicWorker(shutdowns, lifecycle, "hourly file cleanup", healthHourlyFile, fileCleanupWorker)
+		registerPeriodicWorker(shutdowns, lifecycle, "image cleanup", healthHourlyImage, imageCleanupWorker)
+		fileCleanupWorker := startPeriodicCleanup(ctx, time.Minute, func(cleanupCtx context.Context) {
+			cleanupCtx, cancel := context.WithTimeout(cleanupCtx, 30*time.Second)
+			defer cancel()
+			for batch := 0; batch < 10; batch++ {
+				result, err := fileStore.CleanupExpired(cleanupCtx, 500)
+				if err != nil {
+					appLogger.Warn("expired file cleanup failed", zap.Error(err))
+					return
+				}
+				if result.DeletedAssets < 500 {
+					return
+				}
+			}
+		})
+		registerPeriodicWorker(shutdowns, lifecycle, "file cleanup", healthHourlyFile, fileCleanupWorker)
+		assetWorker := startWorkspaceAssetWorker(ctx, ai.AssetLibrary.Process, appLogger)
+		registerPeriodicWorker(shutdowns, lifecycle, "workspace assets", healthWorkspaceAssets, assetWorker)
 		authSessionCleanupWorker := startHourlyCleanup(ctx, func(cleanupCtx context.Context) {
 			if _, err := sessionSvc.DeleteExpired(cleanupCtx, 5000); err != nil {
 				appLogger.Warn("expired auth session cleanup failed", zap.Error(err))
@@ -389,6 +404,9 @@ func isBackendPath(requestPath string) bool {
 // shutdownStack so shutdown waits for an in-flight cleanup to leave its
 // dependency graph.
 func startHourlyCleanup(ctx context.Context, cleanup func(context.Context)) *periodicWorker {
+	return startPeriodicCleanup(ctx, time.Hour, cleanup)
+}
+func startPeriodicCleanup(ctx context.Context, interval time.Duration, cleanup func(context.Context)) *periodicWorker {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -398,18 +416,17 @@ func startHourlyCleanup(ctx context.Context, cleanup func(context.Context)) *per
 	go func() {
 		defer worker.markStopped()
 		defer close(done)
-		runHourlyCleanup(workerCtx, cleanup)
+		runPeriodicCleanup(workerCtx, interval, cleanup)
 	}()
 	return worker
 }
 
-// runHourlyCleanup runs cleanup immediately, then every hour until ctx cancels.
-func runHourlyCleanup(ctx context.Context, cleanup func(context.Context)) {
+func runPeriodicCleanup(ctx context.Context, interval time.Duration, cleanup func(context.Context)) {
 	if cleanup == nil {
 		return
 	}
 	cleanup(ctx)
-	ticker := time.NewTicker(time.Hour)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {

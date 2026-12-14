@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"xiaodou/dai/internal/ai/domain"
 )
 
 const (
@@ -125,12 +127,23 @@ func ValidateConfig(config Config) (Config, error) {
 	return Config{Rules: rules, PlaceholderPrefix: prefix}, nil
 }
 
+// Protect text without rounding numeric fields that the client will replay.
+func decodeJSON(body []byte) (any, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil || len(bytes.Trim(body[decoder.InputOffset():], " \t\r\n")) != 0 {
+		return nil, false
+	}
+	return value, true
+}
+
 func (p *Protector) RedactJSON(body []byte) ([]byte, *Mapping, error) {
 	if p == nil || len(bytes.TrimSpace(body)) == 0 {
 		return body, nil, nil
 	}
-	var value any
-	if err := json.Unmarshal(body, &value); err != nil {
+	value, ok := decodeJSON(body)
+	if !ok {
 		protected, mapping := p.RedactText(body)
 		return protected, mapping, nil
 	}
@@ -147,8 +160,8 @@ func (p *Protector) RestoreJSON(body []byte, mapping *Mapping) []byte {
 	if p == nil || mapping == nil || len(mapping.values) == 0 || len(body) == 0 {
 		return body
 	}
-	var value any
-	if json.Unmarshal(body, &value) != nil {
+	value, ok := decodeJSON(body)
+	if !ok {
 		return p.RestoreText(body, mapping)
 	}
 	value = restoreWalk(value, mapping)
@@ -184,7 +197,11 @@ func (p *Protector) walk(value any, mapping *Mapping) any {
 			item[i] = p.walk(item[i], mapping)
 		}
 	case map[string]any:
+		kind, _ := item["type"].(string)
 		for key, child := range item {
+			if key == "encrypted_content" && domain.IsResponsesCompactionItem(kind) {
+				continue
+			}
 			item[key] = p.walk(child, mapping)
 		}
 	}
@@ -203,7 +220,11 @@ func restoreWalk(value any, mapping *Mapping) any {
 			item[i] = restoreWalk(item[i], mapping)
 		}
 	case map[string]any:
+		kind, _ := item["type"].(string)
 		for key, child := range item {
+			if key == "encrypted_content" && domain.IsResponsesCompactionItem(kind) {
+				continue
+			}
 			item[key] = restoreWalk(child, mapping)
 		}
 	}

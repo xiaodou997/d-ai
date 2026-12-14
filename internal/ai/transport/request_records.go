@@ -169,38 +169,39 @@ func registerRequestRecords(api huma.API, d UsageHTTPDeps) {
 
 type recordDebugInput struct{ Body domain.DebugSessionInput }
 type recordDebugOutput struct{ Body domain.DebugSession }
-type recordDebugPayloadOutput struct{ Body json.RawMessage }
+type recordDebugPayloadOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         json.RawMessage
+}
+type recordDiagnosticInput struct {
+	RequestID string `path:"requestID" maxLength:"128"`
+	GrantID   string `query:"grant_id" format:"uuid"`
+}
 
 func registerRecordDebug(api huma.API, d UsageHTTPDeps) {
 	group := huma.NewGroup(api)
 	group.UseMiddleware(platformUserAuth(api, d.Auth))
-	huma.Register(group, huma.Operation{OperationID: "ai-v2-debug-session", Method: http.MethodPost, Path: "/api/v2/request-debug-sessions", Summary: "限时开启指定范围的完整内容记录", Tags: []string{"request-records"}}, func(ctx context.Context, in *recordDebugInput) (*recordDebugOutput, error) {
-		repo, ok := d.Records.(domain.DebugRecordsRepository)
-		if !ok {
-			return nil, huma.Error503ServiceUnavailable("debug storage unavailable")
-		}
-		claims := claimsFromContext(ctx)
-		if claims == nil {
-			return nil, huma.Error401Unauthorized("authentication required")
-		}
-		session, err := repo.StartDebug(ctx, in.Body, claims.UserID)
-		if err != nil {
-			return nil, huma.Error400BadRequest("invalid debug session", err)
-		}
-		return &recordDebugOutput{Body: session}, nil
+	huma.Register(group, huma.Operation{OperationID: "ai-v2-debug-session", Method: http.MethodPost, Path: "/api/v2/request-debug-sessions", Summary: "旧调试会话已停用，请由内容所有者授权", Tags: []string{"request-records"}}, func(ctx context.Context, in *recordDebugInput) (*recordDebugOutput, error) {
+		return nil, huma.NewError(http.StatusGone, "按租户、Key 或模型采集已停用；请由内容所有者授权指定管理员和具体对象")
 	})
 	debugRead := huma.NewGroup(api)
 	debugRead.UseMiddleware(platformUserAuth(api, d.Auth))
 	debugRead.UseMiddleware(requireRecentAuth(api, d.Auth.RecentAuth))
-	huma.Register(debugRead, huma.Operation{OperationID: "ai-v2-debug-payload", Method: http.MethodGet, Path: "/api/v2/requests/{requestID}/debug", Summary: "管理员读取限时调试内容", Tags: []string{"request-records"}}, func(ctx context.Context, in *recordDetailInput) (*recordDebugPayloadOutput, error) {
-		repo, ok := d.Records.(domain.DebugRecordsRepository)
-		if !ok {
-			return nil, huma.Error503ServiceUnavailable("debug storage unavailable")
+	huma.Register(debugRead, huma.Operation{OperationID: "ai-v2-debug-payload", Method: http.MethodGet, Path: "/api/v2/requests/{requestID}/debug", Summary: "读取所有者授权期间采集的调试内容", Tags: []string{"request-records"}}, func(ctx context.Context, in *recordDiagnosticInput) (*recordDebugPayloadOutput, error) {
+		if in.GrantID == "" {
+			return nil, huma.Error403Forbidden("需要内容所有者签发的 grant_id；历史未授权内容不可读取")
 		}
-		body, err := repo.DebugPayload(ctx, in.RequestID)
+		actor, err := workspaceActorFromContext(ctx)
 		if err != nil {
-			return nil, huma.Error404NotFound("debug payload unavailable or expired")
+			return nil, err
 		}
-		return &recordDebugPayloadOutput{Body: body}, nil
+		if d.Diagnostics == nil {
+			return nil, huma.Error503ServiceUnavailable("diagnostics unavailable")
+		}
+		body, err := d.Diagnostics.RequestPayload(ctx, actor, in.GrantID, in.RequestID)
+		if err != nil {
+			return nil, mapServiceError(err)
+		}
+		return &recordDebugPayloadOutput{CacheControl: "private, no-store", Body: body}, nil
 	})
 }

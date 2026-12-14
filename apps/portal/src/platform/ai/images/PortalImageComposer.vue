@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { shallowRef } from "vue";
 import { Delete, FullScreen } from "@element-plus/icons-vue";
 import PortalImageReferenceTray from "./PortalImageReferenceTray.vue";
 import { usePortalImageComposer, type PortalImageComposerProps } from "./usePortalImageComposer";
 
 const props = defineProps<PortalImageComposerProps>();
 const emit = defineEmits<{ preview: [src: string] }>();
+const collapsed = shallowRef(false);
 const {
   sourceImageReferences,
   handleAddReferences,
@@ -40,6 +42,11 @@ const {
 <template>
   <footer class="composer">
     <div class="composer-box">
+      <div class="composer-heading">
+        <span>提示词与参考图</span>
+        <el-button text size="small" :aria-expanded="!collapsed" @click="collapsed = !collapsed">{{ collapsed ? "展开输入区" : "收起输入区" }}</el-button>
+      </div>
+      <div v-show="!collapsed">
       <PortalImageReferenceTray
         class="composer-reference-tray"
         :references="sourceImageReferences"
@@ -56,7 +63,8 @@ const {
           v-model="activeForm.prompt"
           class="composer-input"
           type="textarea"
-          :autosize="{ minRows: 1, maxRows: 8 }"
+          :autosize="{ minRows: 1, maxRows: 4 }"
+          aria-label="生图提示词"
           resize="none"
           :placeholder="promptPlaceholder"
           @keydown="handleComposerKeydown"
@@ -158,10 +166,11 @@ const {
           </el-icon>
         </el-button>
       </div>
+      </div>
     </div>
   </footer>
 
-  <el-dialog v-model="promptEditorExpanded" title="编辑提示词" width="min(900px, calc(100vw - 32px))" append-to-body>
+  <el-dialog v-model="promptEditorExpanded" title="编辑提示词" width="min(900px, calc(100vw - 32px))" align-center append-to-body>
     <div class="expanded-editor">
       <PortalImageReferenceTray
         class="expanded-editor__references"
@@ -211,6 +220,16 @@ const {
 .composer-box:focus-within {
   border-color: color-mix(in srgb, var(--ds-accent) 55%, var(--ds-line));
   box-shadow: var(--ds-shadow-focus-panel);
+}
+
+.composer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  color: var(--ds-muted);
+  font-size: 12px;
 }
 
 .composer-reference-tray {
@@ -378,6 +397,8 @@ const {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  max-height: calc(100dvh - 180px);
+  overflow-y: auto;
 }
 
 .expanded-editor__references {

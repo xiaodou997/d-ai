@@ -6,6 +6,7 @@ import (
 
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	"xiaodou/dai/internal/ai/httpx"
+	"xiaodou/dai/internal/ai/serving"
 
 	"go.uber.org/zap"
 )
@@ -16,7 +17,7 @@ func consoleLogFields(ctx context.Context, extra ...zap.Field) []zap.Field {
 		fields = append(fields, zap.String("request_id", requestID))
 	}
 	fields = append(fields, httpx.IdentityFields(ctx)...)
-	fields = append(fields, extra...)
+	fields = append(fields, serving.MetadataLogFields(extra...)...)
 	return fields
 }
 

@@ -32,17 +32,38 @@ func (s *RequestStore) Record(ctx context.Context, scope domain.RecordScope, id 
 	}
 	r := page.Records[0]
 	if scope.Admin {
-		rows, e := s.pool.Query(ctx, `SELECT a.facts || jsonb_build_object('ordinal',a.ordinal,'outcome',a.outcome,'account_name',COALESCE(u.name,'')) FROM ai_request_attempts a LEFT JOIN ai_upstream_accounts u ON u.id::text=a.facts->>'AccountID' WHERE a.request_id=$1 AND a.created_at=$2 ORDER BY a.ordinal`, id, r.CreatedAt)
+		rows, e := s.pool.Query(ctx, `SELECT a.facts,a.ordinal,a.outcome,COALESCE(u.name,'') FROM ai_request_attempts a LEFT JOIN ai_upstream_accounts u ON u.id::text=a.facts->>'AccountID' WHERE a.request_id=$1 AND a.created_at=$2 ORDER BY a.ordinal`, id, r.CreatedAt)
 		if e != nil {
 			return r, e
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var b []byte
-			if e = rows.Scan(&b); e != nil {
+			var meta struct {
+				Ordinal int    `json:"ordinal"`
+				Outcome string `json:"outcome"`
+				Account string `json:"account_name"`
+			}
+			if e = rows.Scan(&b, &meta.Ordinal, &meta.Outcome, &meta.Account); e != nil {
 				return r, e
 			}
-			r.Attempts = append(r.Attempts, json.RawMessage(b))
+			var attempt serving.AttemptRecord
+			if e = json.Unmarshal(b, &attempt); e != nil {
+				return r, e
+			}
+			attempt.ErrorMsg, attempt.UpstreamRequestID, attempt.UpstreamErrorCode = "", "", ""
+
+			// Decode known metadata, dropping legacy arbitrary JSON fields and error text.
+			clean, e := json.Marshal(struct {
+				serving.AttemptRecord
+				Ordinal int    `json:"ordinal"`
+				Outcome string `json:"outcome"`
+				Account string `json:"account_name"`
+			}{attempt, meta.Ordinal, meta.Outcome, meta.Account})
+			if e != nil {
+				return r, e
+			}
+			r.Attempts = append(r.Attempts, clean)
 		}
 		if e = rows.Err(); e != nil {
 			return r, e
@@ -197,6 +218,7 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 			if err = json.Unmarshal(pricing, &frozen); err != nil {
 				return out, err
 			}
+			r.AdminContext.UserAgent = ""
 			r.AdminContext.TenantMultiplier = frozen.TenantMultiplier
 			r.AdminContext.AccountName = accountName
 		} else {
@@ -246,6 +268,7 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 				return out, err
 			}
 		}
+		r.InternalDetail = ""
 		if r.Error != nil {
 			r.Error.SetPublicMessage()
 		}
@@ -256,10 +279,10 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 		if q.Admin {
 			r.Charge.ReferenceCost = &proof.Reference
 			if id != "" {
-				r.Charge.ProcessingDetail = serving.RedactInternalErrorDetail(processingDetail)
+				r.Charge.ProcessingDetail = ""
 			}
 			if id != "" {
-				r.Evidence = evidence
+				r.Evidence, _ = json.Marshal(proof)
 				r.Pricing = pricing
 			}
 		} else {
@@ -271,13 +294,22 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 					TenantMultiplier        float64                `json:"tenant_multiplier"`
 					SubscriptionMultipliers map[string]float64     `json:"subscription_group_multipliers"`
 					Calculation             struct {
-						UserPayable json.RawMessage `json:"user_payable"`
+						UserPayable json.RawMessage            `json:"user_payable"`
+						TierReceipt *domain.ServiceTierReceipt `json:"tier_receipt"`
 					} `json:"calculation"`
 				}
 				if err = json.Unmarshal(pricing, &frozen); err != nil {
 					return out, err
 				}
 				receipt := map[string]any{"retail_price": frozen.Snapshot.RetailEntry, "user_multiplier": frozen.Snapshot.EffectiveUserMultiplier, "group_name": frozen.Snapshot.GroupName}
+				if tr := frozen.Calculation.TierReceipt; tr != nil {
+					receipt["tier_receipt"] = tr
+					if tr.Requested == domain.ServiceTierUltraFast && tr.Settled != domain.ServiceTierUltraFast {
+						retail := frozen.Snapshot.RetailEntry
+						retail.TokenPriceTiers = frozen.Snapshot.StandardRetailTiers
+						receipt["retail_price"] = retail
+					}
+				}
 				if len(frozen.Calculation.UserPayable) > 0 {
 					receipt["user_breakdown"] = frozen.Calculation.UserPayable
 				}

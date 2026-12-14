@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { CustomerWorkspace } from "@/features/ai/workspace";
+import WorkbenchHome from "@/features/ai/workbench/WorkbenchHome.vue";
 </script>
 
 <template>
-  <CustomerWorkspace />
+  <WorkbenchHome />
 </template>

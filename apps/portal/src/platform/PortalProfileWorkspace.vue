@@ -203,6 +203,7 @@ async function confirmMFAEnrollment() {
     </header>
 
     <main class="page-main">
+ <slot name="privacy" />
       <el-card shadow="never">
         <template #header><span class="card-title">基本信息</span></template>
         <el-descriptions :column="1" border size="small">

@@ -1,5 +1,8 @@
 <!-- 租户个人中心适配层；资料/密码表单由共享 PortalProfileWorkspace 负责。 -->
 <script setup lang="ts">
+import DiagnosticConsentPanel from "@/features/ai/diagnostics/DiagnosticConsentPanel.vue";
+import { ref as privacyRef } from "vue";
+const privacyOpen = privacyRef(false);
 import { computed } from "vue";
 
 import { platformTenantApi } from "@/api/platformTenant";
@@ -30,5 +33,7 @@ const handlePasswordChanged = async () => {
     :update-profile="platformTenantApi.updateProfile"
     :initial-username="authStore.username || ''"
     :after-profile-changed="handlePasswordChanged"
-  />
+  >
+<template #privacy><details @toggle="privacyOpen = ($event.target as HTMLDetailsElement).open"><summary>隐私与调试授权</summary><DiagnosticConsentPanel v-if="privacyOpen" role="tenant" :identity="`${authStore.userInfo?.sub || ''}:${authStore.userInfo?.tenantId || ''}`" /></details></template>
+</PortalProfileWorkspace>
 </template>

@@ -5,13 +5,6 @@ import (
 	"sort"
 )
 
-// attemptsDetailErrorMaxLen caps each attempt's error text. This is a compact
-// per-attempt retry trail, not a full error dump — GiveUp's own error already
-// lands in InternalErrorDetail (up to internalErrorDetailMaxLen) via
-// normalizePipelineError/execute.go; this just needs enough to tell attempts
-// apart (timeout vs 429 vs which upstream 5xx'd).
-const attemptsDetailErrorMaxLen = 2048
-
 // attemptDetailDTO is the admin-only JSON shape persisted for each retry
 // attempt (ai_request_payloads.attempts_detail). Deliberately separate from
 // AttemptRecord/TraceAttempt: observability.BuildTrace builds the client-
@@ -68,13 +61,13 @@ func BuildAttemptsDetail(attempts []AttemptRecord) json.RawMessage {
 			PoolID:            a.PoolID,
 			CredentialID:      a.CredentialID,
 			ProfileRevision:   a.ProfileRevision,
-			UpstreamRequestID: a.UpstreamRequestID,
+			UpstreamRequestID: "",
 			HTTPStatus:        a.HTTPStatus,
 			Outcome:           a.Outcome.String(),
 			LatencyMs:         a.LatencyMs,
 			FirstByteMs:       a.FirstByteMs,
 			TotalMs:           a.TotalMs,
-			Error:             RedactInternalErrorDetail(truncateValidUTF8(a.ErrorMsg, attemptsDetailErrorMaxLen)),
+			Error:             "",
 			Score:             a.Score,
 		})
 	}
@@ -109,7 +102,7 @@ func BuildAttemptsDetailWithSkipped(attempts []AttemptRecord, skipped []AttemptR
 			HTTPStatus:      0,
 			Skipped:         true,
 			Outcome:         a.Outcome.String(),
-			Error:           RedactInternalErrorDetail(truncateValidUTF8(a.ErrorMsg, attemptsDetailErrorMaxLen)),
+			Error:           "",
 			Score:           0,
 		})
 	}
@@ -128,13 +121,13 @@ func BuildAttemptsDetailWithSkipped(attempts []AttemptRecord, skipped []AttemptR
 			PoolID:            a.PoolID,
 			CredentialID:      a.CredentialID,
 			ProfileRevision:   a.ProfileRevision,
-			UpstreamRequestID: a.UpstreamRequestID,
+			UpstreamRequestID: "",
 			HTTPStatus:        a.HTTPStatus,
 			Outcome:           a.Outcome.String(),
 			LatencyMs:         a.LatencyMs,
 			FirstByteMs:       a.FirstByteMs,
 			TotalMs:           a.TotalMs,
-			Error:             RedactInternalErrorDetail(truncateValidUTF8(a.ErrorMsg, attemptsDetailErrorMaxLen)),
+			Error:             "",
 			Score:             a.Score,
 		})
 	}

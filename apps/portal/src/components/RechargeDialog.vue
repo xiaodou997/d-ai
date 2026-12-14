@@ -64,7 +64,7 @@
       </div>
 
       <el-form-item label="有效期（可选）">
-        <el-date-picker
+        <el-date-picker :popper-options="viewportPopperOptions"
           v-model="form.expireTime"
           type="datetime"
           placeholder="永久有效"
@@ -102,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+import { viewportPopperOptions } from "@/shared/ui";
 import { computed, nextTick, reactive, ref } from 'vue'
 import { ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { formatDisplayUSD } from '@/shared/currency'

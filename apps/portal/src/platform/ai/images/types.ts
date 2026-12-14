@@ -11,6 +11,7 @@ export interface PortalImageModelRecord {
 }
 
 export interface PortalImageJobRecord {
+  expires_at?: number;
   id: string;
   operation?: "generation" | "edit";
   group_id?: string;
@@ -61,6 +62,7 @@ export type PortalImageTaskPayload = Parameters<PortalImageApi["createTask"]>[0]
 
 export interface PortalImageWorkspaceProps {
   customerAccount?: boolean;
+  initialPrompt?: string;
   api: PortalImageApi;
   formatUSD: (value: number | null | undefined) => string;
   usageMessage: string;
@@ -77,6 +79,10 @@ export interface PortalImageApi<
   TModel extends PortalImageModelRecord = PortalImageModelRecord,
   TJob extends PortalImageJobRecord = PortalImageJobRecord
 > {
+  saveArtifact?: (taskID: string, outputIndex: number) => Promise<void>;
+  readAsset?: (source: string, signal?: AbortSignal, onVersion?: (version: string) => void) => Promise<Blob>;
+  previewVersions?: (sources: string[], signal: AbortSignal) => Promise<string[]>;
+  assetIdentity?: () => string;
   listModels: (signal?: AbortSignal) => Promise<TModel[]>;
   listJobs: (signal?: AbortSignal) => Promise<TJob[]>;
   createTask: (payload: {
