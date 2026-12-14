@@ -624,3 +624,45 @@ func TestSyncCommonModelsFallsBackToCodexAutoReviewPricing(t *testing.T) {
 		t.Fatalf("codex-auto-review fallback tier = %#v", tier)
 	}
 }
+
+func TestSyncCommonModelsSelectsNewCatalogKeys(t *testing.T) {
+	repo := &repositoryStub{priceBookExists: true}
+	svc := New(repo, nil)
+	priced := LiteLLMModel{Mode: "chat", InputCostPerToken: 0.000001, OutputCostPerToken: 0.000002}
+	want := []string{
+		"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra",
+		"gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+		"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5",
+		"gemini-3.6-flash", "gemini/gemini-4-carbon", "gemini/gemini-4-neon", "gemini/gemini-4-hydrogen",
+		"deepseek-flash", "deepseek-v4-pro", "moonshot/kimi-k3.1-pro", "moonshot/kimi-k3",
+		"dashscope/qwen4-max", "dashscope/qwen3.8-flash", "zai/glm-5.4", "zai/glm-5.3-flash",
+	}
+	svc.llmSource.cache = map[string]LiteLLMModel{
+		"gemini/gemini-3.6-flash": priced,         // must not also import the duplicate
+		"gemini-4-neon":           {Mode: "chat"}, // no usable price; try the qualified key
+		"some-other-model":        priced,
+	}
+	for _, key := range want {
+		svc.llmSource.cache[key] = priced
+	}
+
+	res, err := svc.SyncCommonModels(context.Background(), "pb_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Synced != len(want) {
+		t.Fatalf("synced = %d, want %d", res.Synced, len(want))
+	}
+	got := make([]string, 0, len(repo.importedEntries))
+	for _, entry := range repo.importedEntries {
+		got = append(got, entry.ModelCode)
+		if entry.PriceBookID != "pb_1" || entry.CapabilityType != "chat" {
+			t.Fatalf("unexpected price book or capability: %#v", entry)
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("imported model codes = %v, want %v", got, want)
+	}
+}

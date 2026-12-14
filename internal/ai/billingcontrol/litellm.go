@@ -307,14 +307,26 @@ func (s *Service) SearchLiteLLM(_ context.Context, q string, limit int) ([]LiteL
 	return out, nil
 }
 
+// Each row chooses at most one key from the LiteLLM catalog. Prefer a bare
+// model ID when available; otherwise keep the actual provider-qualified key.
 var commonModels = [][]string{
+	{"gpt-6.3-astra"},
+	{"gpt-6.2-astra"},
+	{"gpt-6.2-sol"},
+	{"gpt-6.1-sol"},
+	{"gpt-6.1-terra"},
 	{"gpt-6-astra"},
+	{"gpt-6-sol"},
+	{"gpt-6-luna"},
 	{"gpt-5.6-sol"},
 	{"gpt-5.6-terra"},
 	{"gpt-5.6-luna"},
 	{"gpt-5.5"},
 	{"gpt-5.4-mini"},
 	{"codex-auto-review"},
+	{"claude-opus-5-5"},
+	{"claude-sonnet-5-5"},
+	{"claude-haiku-5-5"},
 	{"claude-haiku-4-5-20251001"},
 	{"claude-opus-4-5-20251101"},
 	{"claude-opus-4-6"},
@@ -331,6 +343,18 @@ var commonModels = [][]string{
 	{"gemini-3.1-pro-preview"},
 	{"gemini-3.1-pro-preview-customtools"},
 	{"gemini-3.5-flash"},
+	{"gemini-3.6-flash", "gemini/gemini-3.6-flash"},
+	{"gemini-4-carbon", "gemini/gemini-4-carbon"},
+	{"gemini-4-neon", "gemini/gemini-4-neon"},
+	{"gemini-4-hydrogen", "gemini/gemini-4-hydrogen"},
+	{"deepseek-flash"},
+	{"deepseek-v4-pro"},
+	{"kimi-k3.1-pro", "moonshot/kimi-k3.1-pro"},
+	{"kimi-k3", "moonshot/kimi-k3"},
+	{"qwen4-max", "dashscope/qwen4-max"},
+	{"qwen3.8-flash", "dashscope/qwen3.8-flash"},
+	{"glm-5.4", "zai/glm-5.4"},
+	{"glm-5.3-flash", "zai/glm-5.3-flash"},
 }
 
 type SyncResult struct {
