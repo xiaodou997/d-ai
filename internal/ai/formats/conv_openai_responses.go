@@ -116,7 +116,7 @@ func openaiResponsesRequestTo(req *Request, upstreamStream bool) json.RawMessage
 		out["tool_choice"] = canonicalToolChoiceToResponses(req.ToolChoice)
 	}
 	if req.Thinking != nil {
-		if r := reasoningConfigToResponses(req.Thinking); r != nil {
+		if r := reasoningConfigToResponses(req.Thinking, req.Model); r != nil {
 			out["reasoning"] = r
 		}
 	}
@@ -882,12 +882,12 @@ func canonicalTextConfigToResponses(req *Request) map[string]any {
 	return text
 }
 
-func reasoningConfigToResponses(t *ThinkingConfig) any {
+func reasoningConfigToResponses(t *ThinkingConfig, model string) any {
 	if bucket := t.Extensions.get(nsResponses); len(bucket) > 0 {
 		return rawObjToAny(bucket)
 	}
 	if effort := extString(t.Extensions, "openai", "reasoning_effort"); effort != "" {
-		return map[string]any{"effort": responsesReasoningEffort(effort)}
+		return map[string]any{"effort": responsesReasoningEffort(effort, model)}
 	}
 	if t.BudgetTokens != nil {
 		return map[string]any{"effort": budgetToReasoningEffort(*t.BudgetTokens)}
@@ -895,12 +895,16 @@ func reasoningConfigToResponses(t *ThinkingConfig) any {
 	return nil
 }
 
-func responsesReasoningEffort(effort string) string {
-	switch strings.ToLower(trimmed(effort)) {
-	case "xhigh", "max":
+func responsesReasoningEffort(effort, model string) string {
+	switch level := strings.ToLower(trimmed(effort)); level {
+	case "max":
+		// 以映射后的上游型号为准。Astra 区分 max 和 xhigh，其他型号沿用原有兼容映射。
+		if strings.EqualFold(trimmed(model), "gpt-6.3-astra") {
+			return "max"
+		}
 		return "xhigh"
-	case "low", "medium", "high":
-		return strings.ToLower(trimmed(effort))
+	case "low", "medium", "high", "xhigh":
+		return level
 	default:
 		return effort
 	}

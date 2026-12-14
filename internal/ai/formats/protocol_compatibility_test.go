@@ -71,6 +71,39 @@ func TestResponsesStreamUsesOneCreationTime(t *testing.T) {
 	}
 }
 
+func TestResponsesReasoningUsesMappedModel(t *testing.T) {
+	const chat = `{"model":"public-alias","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"max"}`
+	const direct = `{"model":"gpt-6.3-astra","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"max"}`
+	const astra = "gpt-6.3-astra"
+	for _, tc := range []struct {
+		name               string
+		src                FormatID
+		body, target, want string
+	}{
+		{"alias to Astra", FormatOpenAIChat, chat, astra, "max"},
+		{"direct Astra", FormatOpenAIChat, direct, "", "max"},
+		{"legacy model", FormatOpenAIChat, chat, "gpt-5.5", "xhigh"},
+		{"custom model", FormatOpenAIChat, chat, "gpt-6.3-astra-custom", "xhigh"},
+		{"Astra alias to legacy", FormatOpenAIChat, direct, "gpt-5.5", "xhigh"},
+		{"do not promote xhigh", FormatOpenAIChat, `{"model":"gpt-6.3-astra","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"xhigh"}`, "", "xhigh"},
+		{"explicit Claude effort", FormatClaudeMessages, `{"model":"alias","messages":[{"role":"user","content":"hi"}],"output_config":{"effort":"max"}}`, astra, "max"},
+		{"do not promote Claude budget", FormatClaudeMessages, `{"model":"alias","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","budget_tokens":8192}}`, astra, "xhigh"},
+		{"native Responses untouched", FormatOpenAIResponses, `{"model":"custom","input":"hi","reasoning":{"effort":"max"}}`, "", "max"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := ConvertRequest(tc.src, FormatOpenAIResponses, []byte(tc.body), tc.target, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, _ := decodeObject(out)
+			reasoning, _ := decodeObject(field(root, "reasoning"))
+			if got := getStr(reasoning, "effort"); got != tc.want {
+				t.Fatalf("reasoning.effort = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGeminiThinkingUsesMappedModelProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		name, model, effort, level string
