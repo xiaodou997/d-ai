@@ -35,6 +35,7 @@ func TestReportedUsageSettlementAcrossAllMeters(t *testing.T) {
 			{"failure_reported", domain.RequestFailed, map[string]int{"input_tokens": 9, "output_tokens": 2}, false},
 			{"cancelled_reported", domain.RequestCancelled, map[string]int{"input_tokens": 9, "output_tokens": 2}, true},
 			{"explicit_zero", domain.RequestSuccess, map[string]int{"input_tokens": 0, "output_tokens": 0}, false},
+			{"anthropic_ttl", domain.RequestSuccess, map[string]int{"input_tokens": 100, "output_tokens": 10, "cache_read_tokens": 20, "cache_write_tokens": 80, "cache_write_5m_tokens": 30, "cache_write_1h_tokens": 50}, true},
 		} {
 			t.Run(mode+"/"+tc.name, func(t *testing.T) {
 				id := uuid.NewString()
@@ -71,6 +72,14 @@ func TestReportedUsageSettlementAcrossAllMeters(t *testing.T) {
 					req.CancellationOrigin = domain.CancellationClient
 				}
 				entry := domain.PriceBookEntry{TokenPriceTiers: []domain.TokenPriceTier{{InputPerToken: 0.00001, OutputPerToken: 0.000045}}}
+				if tc.name == "anthropic_ttl" {
+					req.ClientProtocol = domain.ProtocolAnthropicMessages
+					req.Candidate.Protocol = domain.ProtocolAnthropicMessages
+					req.UsageEvidence.Protocol = domain.ProtocolAnthropicMessages
+					req.UsageEvidence.Event = "message_delta"
+					longRate := 0.000008
+					entry.TokenPriceTiers = []domain.TokenPriceTier{{InputPerToken: 0.000004, OutputPerToken: 0.000020, CacheReadPerToken: 0.0000002, CacheWritePerToken: 0.000005, CacheWrite1hPerToken: &longRate}}
+				}
 				req.BillingSnapshots = map[string]domain.BillingSnapshot{req.Candidate.RouteID: {AccountEntry: entry, RetailEntry: entry, GroupDefaultUserMultiplier: 0.3, EffectiveUserMultiplier: 0.3}}
 				body, _ := json.Marshal(strings.Repeat("x", 5_625_609))
 				req.AuditPayload = &audit.Payload{RequestID: id, ClientProtocol: "openai_responses", CapabilityType: "chat", RequestMessages: body, ErrorCode: "provider_terminal_error", FailedStep: "execute"}
@@ -110,6 +119,16 @@ func TestReportedUsageSettlementAcrossAllMeters(t *testing.T) {
 						wantUser = 54
 					}
 				}
+				if tc.name == "anthropic_ttl" {
+					// Raw 1154 micro-USD. Tenant 0.27 (312), user/API key
+					// 0.3 (346), subscription quota factor 2 (2308).
+					wantTenant, wantKey, wantOutbox = 312, 346, 1
+					if mode == subscription.BillingSourceSubscription {
+						wantSub, wantUser = 2308, 0
+					} else {
+						wantUser, wantSub = 346, 0
+					}
+				}
 				if tenantCharge != wantTenant || userCharge != wantUser || keyUsed != wantKey || subUsed != wantSub || rows != 1 || outboxRows != wantOutbox {
 					t.Fatalf("meters tenant/user/key/sub=%d/%d/%d/%d rows/outbox=%d/%d", tenantCharge, userCharge, keyUsed, subUsed, rows, outboxRows)
 				}
@@ -126,6 +145,12 @@ func TestReportedUsageSettlementAcrossAllMeters(t *testing.T) {
 				_ = json.Unmarshal(breakdown, &metadata)
 				if len(metadata["usage_evidence"]) == 0 {
 					t.Fatalf("missing evidence: %s", breakdown)
+				}
+				if tc.name == "anthropic_ttl" {
+					var evidence domain.UsageEvidence
+					if err := json.Unmarshal(metadata["usage_evidence"], &evidence); err != nil || evidence.Tokens().CacheWrite1hTokens != 50 {
+						t.Fatalf("missing TTL evidence: %s (%v)", breakdown, err)
+					}
 				}
 			})
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"sort"
@@ -20,6 +21,16 @@ const litellmPerMillion = 1_000_000.0
 const DefaultLiteLLMURL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 
 var builtInLiteLLMModels = map[string]LiteLLMModel{
+	// Official standard API rates, checked 2026-12-22. Provider-qualified
+	// models on other endpoints retain their own catalog rates.
+	// https://platform.claude.com/docs/en/models/opus-5-6/overview
+	// https://platform.claude.com/docs/en/models/sonnet-5-6/overview
+	"claude-opus-5-6":   officialTextPrice(4, 20, 5, 0.20, float64Ptr(8)),
+	"claude-sonnet-5-6": officialTextPrice(2, 10, 2.5, 0.10, float64Ptr(4)),
+	// https://platform.minimax.io/docs/pricing/overview (default endpoint,
+	// not the separately priced US-hosting endpoint or M Plan credits).
+	"MiniMax-M4":           officialTextPrice(0.80, 3.10, 0.80, 0.05, nil),
+	"MiniMax-M4-Highspeed": officialTextPrice(1.60, 6.20, 1.60, 0.10, nil),
 	"gpt-5.6-sol": {
 		Mode:               "chat",
 		InputCostPerToken:  5.0 / litellmPerMillion,
@@ -46,25 +57,36 @@ var builtInLiteLLMModels = map[string]LiteLLMModel{
 	},
 }
 
+func officialTextPrice(input, output, cacheWrite, cacheRead float64, oneHour *float64) LiteLLMModel {
+	model := LiteLLMModel{Mode: "chat", InputCostPerToken: input / litellmPerMillion,
+		OutputCostPerToken: output / litellmPerMillion, CacheCreationInputTokenCost: cacheWrite / litellmPerMillion,
+		CacheReadInputTokenCost: cacheRead / litellmPerMillion, cacheCreationPricePresent: true, cacheReadPricePresent: true}
+	if oneHour != nil {
+		model.CacheCreation1hInputTokenCost = float64Ptr(*oneHour / litellmPerMillion)
+	}
+	return model
+}
+
 type LiteLLMModel struct {
-	InputCostPerToken                 float64 `json:"input_cost_per_token"`
-	OutputCostPerToken                float64 `json:"output_cost_per_token"`
-	CacheCreationInputTokenCost       float64 `json:"cache_creation_input_token_cost"`
-	CacheReadInputTokenCost           float64 `json:"cache_read_input_token_cost"`
-	Mode                              string  `json:"mode"`
-	LongContextInputTokenThreshold    int     `json:"long_context_input_token_threshold"`
-	LongContextInputTenantMultiplier  float64 `json:"long_context_input_tenant_multiplier"`
-	LongContextOutputTenantMultiplier float64 `json:"long_context_output_tenant_multiplier"`
+	InputCostPerToken                 float64  `json:"input_cost_per_token"`
+	OutputCostPerToken                float64  `json:"output_cost_per_token"`
+	CacheCreationInputTokenCost       float64  `json:"cache_creation_input_token_cost"`
+	CacheCreation1hInputTokenCost     *float64 `json:"cache_creation_input_token_cost_above_1hr"`
+	CacheReadInputTokenCost           float64  `json:"cache_read_input_token_cost"`
+	Mode                              string   `json:"mode"`
+	LongContextInputTokenThreshold    int      `json:"long_context_input_token_threshold"`
+	LongContextInputTenantMultiplier  float64  `json:"long_context_input_tenant_multiplier"`
+	LongContextOutputTenantMultiplier float64  `json:"long_context_output_tenant_multiplier"`
 	cacheCreationPricePresent         bool
 	cacheReadPricePresent             bool
 	abovePrices                       map[int]liteLLMAbovePrice
 }
 
 type liteLLMAbovePrice struct {
-	input, output, cacheWrite, cacheRead *float64
+	input, output, cacheWrite, cacheRead, cacheWrite1h *float64
 }
 
-var liteLLMAboveField = regexp.MustCompile(`^(input_cost_per_token|output_cost_per_token|cache_creation_input_token_cost|cache_read_input_token_cost)_above_([0-9]+)k_tokens$`)
+var liteLLMAboveField = regexp.MustCompile(`^(input_cost_per_token|output_cost_per_token|cache_creation_input_token_cost|cache_creation_input_token_cost_above_1hr|cache_read_input_token_cost)_above_([0-9]+)k_tokens$`)
 
 func (m *LiteLLMModel) UnmarshalJSON(data []byte) error {
 	type modelAlias LiteLLMModel
@@ -88,8 +110,8 @@ func (m *LiteLLMModel) UnmarshalJSON(data []byte) error {
 		if err != nil || thresholdK <= 0 {
 			continue
 		}
-		var price float64
-		if err := json.Unmarshal(value, &price); err != nil {
+		var price *float64
+		if err := json.Unmarshal(value, &price); err != nil || price == nil {
 			continue
 		}
 		if m.abovePrices == nil {
@@ -99,13 +121,15 @@ func (m *LiteLLMModel) UnmarshalJSON(data []byte) error {
 		item := m.abovePrices[threshold]
 		switch match[1] {
 		case "input_cost_per_token":
-			item.input = float64Ptr(price)
+			item.input = price
 		case "output_cost_per_token":
-			item.output = float64Ptr(price)
+			item.output = price
 		case "cache_creation_input_token_cost":
-			item.cacheWrite = float64Ptr(price)
+			item.cacheWrite = price
 		case "cache_read_input_token_cost":
-			item.cacheRead = float64Ptr(price)
+			item.cacheRead = price
+		case "cache_creation_input_token_cost_above_1hr":
+			item.cacheWrite1h = price
 		}
 		m.abovePrices[threshold] = item
 	}
@@ -244,11 +268,12 @@ type LiteLLMModelInfo struct {
 }
 
 type LiteLLMTokenPriceTierDTO struct {
-	UpToInputTokens    *int    `json:"up_to_input_tokens"`
-	InputPer1MUSD      float64 `json:"input_per_1m_usd"`
-	OutputPer1MUSD     float64 `json:"output_per_1m_usd"`
-	CacheWritePer1MUSD float64 `json:"cache_write_per_1m_usd"`
-	CacheReadPer1MUSD  float64 `json:"cache_read_per_1m_usd"`
+	UpToInputTokens      *int     `json:"up_to_input_tokens"`
+	InputPer1MUSD        float64  `json:"input_per_1m_usd"`
+	OutputPer1MUSD       float64  `json:"output_per_1m_usd"`
+	CacheWritePer1MUSD   float64  `json:"cache_write_per_1m_usd"`
+	CacheWrite1hPer1MUSD *float64 `json:"cache_write_1h_per_1m_usd,omitempty"`
+	CacheReadPer1MUSD    float64  `json:"cache_read_per_1m_usd"`
 }
 
 func (s *Service) SearchLiteLLM(_ context.Context, q string, limit int) ([]LiteLLMModelInfo, error) {
@@ -324,6 +349,8 @@ var commonModels = [][]string{
 	{"gpt-5.5"},
 	{"gpt-5.4-mini"},
 	{"codex-auto-review"},
+	{"claude-opus-5-6"},
+	{"claude-sonnet-5-6"},
 	{"claude-opus-5-5"},
 	{"claude-sonnet-5-5"},
 	{"claude-haiku-5-5"},
@@ -348,11 +375,15 @@ var commonModels = [][]string{
 	{"deepseek-flash"},
 	{"deepseek-v4-pro"},
 	{"kimi-k3.1-pro", "moonshot/kimi-k3.1-pro"},
+	{"kimi-k3.1-pro-highspeed", "moonshot/kimi-k3.1-pro-highspeed"},
 	{"kimi-k3", "moonshot/kimi-k3"},
 	{"qwen4-max", "dashscope/qwen4-max"},
 	{"qwen3.8-flash", "dashscope/qwen3.8-flash"},
 	{"glm-5.4", "zai/glm-5.4"},
 	{"glm-5.3-flash", "zai/glm-5.3-flash"},
+	{"glm-5.3-flashx", "zai/glm-5.3-flashx", "bigmodel/glm-5.3-flashx"},
+	{"MiniMax-M4", "minimax/MiniMax-M4"},
+	{"MiniMax-M4-Highspeed", "minimax/MiniMax-M4-Highspeed"},
 }
 
 type SyncResult struct {
@@ -432,10 +463,11 @@ func tokenPriceTiersFromLiteLLM(model LiteLLMModel) []domain.TokenPriceTier {
 	input := normalizeLiteLLMPerTokenPrice(model.InputCostPerToken)
 	output := normalizeLiteLLMPerTokenPrice(model.OutputCostPerToken)
 	current := domain.TokenPriceTier{
-		InputPerToken:      input,
-		OutputPerToken:     output,
-		CacheWritePerToken: normalizedCachePrice(model.CacheCreationInputTokenCost, model.cacheCreationPricePresent, input),
-		CacheReadPerToken:  normalizedCachePrice(model.CacheReadInputTokenCost, model.cacheReadPricePresent, input),
+		InputPerToken:        input,
+		OutputPerToken:       output,
+		CacheWritePerToken:   normalizedCachePrice(model.CacheCreationInputTokenCost, model.cacheCreationPricePresent, input),
+		CacheWrite1hPerToken: optionalLiteLLMRate(model.CacheCreation1hInputTokenCost, 1),
+		CacheReadPerToken:    normalizedCachePrice(model.CacheReadInputTokenCost, model.cacheReadPricePresent, input),
 	}
 
 	thresholds := make([]int, 0, len(model.abovePrices))
@@ -477,10 +509,11 @@ func tokenPriceTiersFromLiteLLM(model LiteLLMModel) []domain.TokenPriceTier {
 			nextOutput = normalizeLiteLLMPerTokenPrice(*above.output)
 		}
 		current = domain.TokenPriceTier{
-			InputPerToken:      nextInput,
-			OutputPerToken:     nextOutput,
-			CacheWritePerToken: normalizedOptionalCachePrice(above.cacheWrite, nextInput),
-			CacheReadPerToken:  normalizedOptionalCachePrice(above.cacheRead, nextInput),
+			InputPerToken:        nextInput,
+			OutputPerToken:       nextOutput,
+			CacheWritePerToken:   normalizedOptionalCachePrice(above.cacheWrite, nextInput),
+			CacheWrite1hPerToken: optionalLiteLLMRate(above.cacheWrite1h, 1),
+			CacheReadPerToken:    normalizedOptionalCachePrice(above.cacheRead, nextInput),
 		}
 	}
 	current.UpToInputTokens = nil
@@ -505,17 +538,25 @@ func liteLLMTiersToDTO(tiers []domain.TokenPriceTier) []LiteLLMTokenPriceTierDTO
 	out := make([]LiteLLMTokenPriceTierDTO, 0, len(tiers))
 	for _, tier := range tiers {
 		out = append(out, LiteLLMTokenPriceTierDTO{
-			UpToInputTokens:    tier.UpToInputTokens,
-			InputPer1MUSD:      normalizeLiteLLMPerMillionPrice(tier.InputPerToken * litellmPerMillion),
-			OutputPer1MUSD:     normalizeLiteLLMPerMillionPrice(tier.OutputPerToken * litellmPerMillion),
-			CacheWritePer1MUSD: normalizeLiteLLMPerMillionPrice(tier.CacheWritePerToken * litellmPerMillion),
-			CacheReadPer1MUSD:  normalizeLiteLLMPerMillionPrice(tier.CacheReadPerToken * litellmPerMillion),
+			UpToInputTokens:      tier.UpToInputTokens,
+			InputPer1MUSD:        normalizeLiteLLMPerMillionPrice(tier.InputPerToken * litellmPerMillion),
+			OutputPer1MUSD:       normalizeLiteLLMPerMillionPrice(tier.OutputPerToken * litellmPerMillion),
+			CacheWritePer1MUSD:   normalizeLiteLLMPerMillionPrice(tier.CacheWritePerToken * litellmPerMillion),
+			CacheWrite1hPer1MUSD: optionalLiteLLMRate(tier.CacheWrite1hPerToken, litellmPerMillion),
+			CacheReadPer1MUSD:    normalizeLiteLLMPerMillionPrice(tier.CacheReadPerToken * litellmPerMillion),
 		})
 	}
 	return out
 }
 
 func float64Ptr(value float64) *float64 { return &value }
+
+func optionalLiteLLMRate(rate *float64, scale float64) *float64 {
+	if rate == nil || *rate < 0 || math.IsNaN(*rate) || math.IsInf(*rate, 0) {
+		return nil
+	}
+	return float64Ptr(*rate * scale)
+}
 
 func mergedLiteLLMData(remote map[string]LiteLLMModel) map[string]LiteLLMModel {
 	merged := make(map[string]LiteLLMModel, len(remote)+len(builtInLiteLLMModels))

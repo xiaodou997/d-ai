@@ -40,6 +40,10 @@ export function isTokenPricedCapability(capability: string) {
 
 export function validateTokenPriceTiers(tiers: TokenPriceTier[]) {
   if (!tiers.length) return "至少需要一个价格档位";
+  if (tiers.some(tier => tier.cache_write_1h_per_1m_usd != null &&
+    (!Number.isFinite(tier.cache_write_1h_per_1m_usd) || tier.cache_write_1h_per_1m_usd < 0))) {
+    return "1 小时缓存写入单价必须是非负有限数值";
+  }
   if (tiers.at(-1)?.up_to_input_tokens !== null) return "最后一档必须无上限";
   let previous = 0;
   for (const [index, tier] of tiers.slice(0, -1).entries()) {

@@ -156,12 +156,13 @@ func (r *ultraFastTokenRatesDTO) rates() *domain.TokenRates {
 }
 
 type tokenPriceTierDTO struct {
-	UltraFast          *ultraFastTokenRatesDTO `json:"ultra_fast,omitempty" doc:"Ultra Fast 独立 USD/百万 token 单价，未配置时关闭"`
-	UpToInputTokens    *int                    `json:"up_to_input_tokens" doc:"包含边界的最大输入 token；null 表示无上限"`
-	InputPer1MUSD      float64                 `json:"input_per_1m_usd" doc:"输入每 100 万 token 的 USD 单价"`
-	OutputPer1MUSD     float64                 `json:"output_per_1m_usd" doc:"输出每 100 万 token 的 USD 单价"`
-	CacheWritePer1MUSD float64                 `json:"cache_write_per_1m_usd" doc:"缓存写入每 100 万 token 的 USD 单价"`
-	CacheReadPer1MUSD  float64                 `json:"cache_read_per_1m_usd" doc:"缓存读取每 100 万 token 的 USD 单价"`
+	UltraFast            *ultraFastTokenRatesDTO `json:"ultra_fast,omitempty" doc:"Ultra Fast 独立 USD/百万 token 单价，未配置时关闭"`
+	UpToInputTokens      *int                    `json:"up_to_input_tokens" doc:"包含边界的最大输入 token；null 表示无上限"`
+	InputPer1MUSD        float64                 `json:"input_per_1m_usd" doc:"输入每 100 万 token 的 USD 单价"`
+	OutputPer1MUSD       float64                 `json:"output_per_1m_usd" doc:"输出每 100 万 token 的 USD 单价"`
+	CacheWritePer1MUSD   float64                 `json:"cache_write_per_1m_usd" doc:"默认缓存写入每 100 万 token 的 USD 单价"`
+	CacheWrite1hPer1MUSD *float64                `json:"cache_write_1h_per_1m_usd,omitempty" minimum:"0" doc:"可选一小时缓存写入单价；缺省沿用默认缓存写入价"`
+	CacheReadPer1MUSD    float64                 `json:"cache_read_per_1m_usd" doc:"缓存读取每 100 万 token 的 USD 单价"`
 }
 
 type priceBookEntriesOutput struct {
@@ -478,16 +479,25 @@ func priceBookEntryToDTO(entry domain.PriceBookEntry) priceBookEntryDTO {
 	}
 }
 
+func scaleOptionalTokenRate(rate *float64, factor float64) *float64 {
+	if rate == nil {
+		return nil
+	}
+	value := *rate * factor
+	return &value
+}
+
 func tokenPriceTiersFromDTO(items []tokenPriceTierDTO) []domain.TokenPriceTier {
 	out := make([]domain.TokenPriceTier, 0, len(items))
 	for _, item := range items {
 		out = append(out, domain.TokenPriceTier{
-			UltraFast:          item.UltraFast.rates(),
-			UpToInputTokens:    item.UpToInputTokens,
-			InputPerToken:      item.InputPer1MUSD / pricebookPerMillion,
-			OutputPerToken:     item.OutputPer1MUSD / pricebookPerMillion,
-			CacheWritePerToken: item.CacheWritePer1MUSD / pricebookPerMillion,
-			CacheReadPerToken:  item.CacheReadPer1MUSD / pricebookPerMillion,
+			UltraFast:            item.UltraFast.rates(),
+			UpToInputTokens:      item.UpToInputTokens,
+			InputPerToken:        item.InputPer1MUSD / pricebookPerMillion,
+			OutputPerToken:       item.OutputPer1MUSD / pricebookPerMillion,
+			CacheWritePerToken:   item.CacheWritePer1MUSD / pricebookPerMillion,
+			CacheWrite1hPerToken: scaleOptionalTokenRate(item.CacheWrite1hPer1MUSD, 1/pricebookPerMillion),
+			CacheReadPerToken:    item.CacheReadPer1MUSD / pricebookPerMillion,
 		})
 	}
 	return out
@@ -497,12 +507,13 @@ func tokenPriceTiersToDTO(items []domain.TokenPriceTier) []tokenPriceTierDTO {
 	out := make([]tokenPriceTierDTO, 0, len(items))
 	for _, item := range items {
 		out = append(out, tokenPriceTierDTO{
-			UltraFast:          ultraFastRatesDTO(item.UltraFast, 1),
-			UpToInputTokens:    item.UpToInputTokens,
-			InputPer1MUSD:      domain.RoundUpCurrency2(item.InputPerToken * pricebookPerMillion),
-			OutputPer1MUSD:     domain.RoundUpCurrency2(item.OutputPerToken * pricebookPerMillion),
-			CacheWritePer1MUSD: domain.RoundUpCurrency2(item.CacheWritePerToken * pricebookPerMillion),
-			CacheReadPer1MUSD:  domain.RoundUpCurrency2(item.CacheReadPerToken * pricebookPerMillion),
+			UltraFast:            ultraFastRatesDTO(item.UltraFast, 1),
+			UpToInputTokens:      item.UpToInputTokens,
+			InputPer1MUSD:        domain.RoundUpCurrency2(item.InputPerToken * pricebookPerMillion),
+			OutputPer1MUSD:       domain.RoundUpCurrency2(item.OutputPerToken * pricebookPerMillion),
+			CacheWritePer1MUSD:   domain.RoundUpCurrency2(item.CacheWritePerToken * pricebookPerMillion),
+			CacheWrite1hPer1MUSD: scaleOptionalTokenRate(item.CacheWrite1hPerToken, pricebookPerMillion),
+			CacheReadPer1MUSD:    domain.RoundUpCurrency2(item.CacheReadPerToken * pricebookPerMillion),
 		})
 	}
 	return out

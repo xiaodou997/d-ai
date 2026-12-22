@@ -214,6 +214,8 @@ func FallbackModels(provider domain.FixedProviderType) []clientruntime.ModelCard
 		}
 	case domain.FixedProviderClaudeOAuth:
 		ids = []string{
+			"claude-opus-5-6",
+			"claude-sonnet-5-6",
 			"claude-fable-5",
 			"claude-opus-5",
 			"claude-sonnet-5",

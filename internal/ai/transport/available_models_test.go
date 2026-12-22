@@ -8,6 +8,7 @@ import (
 )
 
 func TestListAvailableModelsForScopeAggregatesPriceRanges(t *testing.T) {
+	long := 0.000008
 	reader := &modelCatalogReaderTransportStub{
 		available: []domain.RoutedModelPrice{
 			{
@@ -18,8 +19,8 @@ func TestListAvailableModelsForScopeAggregatesPriceRanges(t *testing.T) {
 			{
 				ModelCode: "chat-model", CapabilityType: "chat",
 				TokenPriceTiers: []domain.TokenPriceTier{
-					{InputPerToken: 0.000002, OutputPerToken: 0.000004},
-					{InputPerToken: 0.000003, OutputPerToken: 0.000006},
+					{InputPerToken: 0.000002, OutputPerToken: 0.000004, CacheWritePerToken: 0.000005, CacheWrite1hPerToken: &long},
+					{InputPerToken: 0.000003, OutputPerToken: 0.000006, CacheWritePerToken: 0.000006},
 				},
 			},
 			{
@@ -45,6 +46,9 @@ func TestListAvailableModelsForScopeAggregatesPriceRanges(t *testing.T) {
 	}
 	if !items[0].HasContextTiers || items[0].InputPer1MUSDMin != 2 || items[0].InputPer1MUSDMax != 3 || items[0].OutputPer1MUSDMin != 4 || items[0].OutputPer1MUSDMax != 6 {
 		t.Fatalf("chat price range = %+v", items[0])
+	}
+	if items[0].CacheWritePer1MUSDMin != 5 || items[0].CacheWritePer1MUSDMax != 8 {
+		t.Fatalf("cache write range = %+v", items[0])
 	}
 	image := items[1]
 	if image.ImageDefaultPriceMin != 0.04 || image.ImageDefaultPriceMax != 0.08 || len(image.ImagePrices) != 2 {

@@ -536,11 +536,12 @@ func (c *OAuthCredential) AccountID() string {
 // For image, ImageCount + ImageResolution carry the billing inputs.
 // For video, VideoSeconds + VideoResolution carry the billing inputs.
 type TokenUsage struct {
-	PromptTokens     int
-	CompletionTokens int
-	CacheWriteTokens int // subset of PromptTokens: tokens written to provider cache
-	CacheReadTokens  int // subset of PromptTokens: tokens read from provider cache
-	ReasoningTokens  int // subset of CompletionTokens: extended thinking / reasoning tokens
+	PromptTokens       int
+	CompletionTokens   int
+	CacheWriteTokens   int // subset of PromptTokens: tokens written to provider cache
+	CacheWrite1hTokens int // subset of CacheWriteTokens: explicitly reported one-hour writes
+	CacheReadTokens    int // subset of PromptTokens: tokens read from provider cache
+	ReasoningTokens    int // subset of CompletionTokens: extended thinking / reasoning tokens
 
 	// Image generation billing fields (populated from request, not upstream response).
 	ImageCount      int    // number of images generated

@@ -274,6 +274,9 @@ func validateEntry(e domain.PriceBookEntry) error {
 		}
 		for _, tier := range e.TokenPriceTiers {
 			prices := []float64{tier.InputPerToken, tier.OutputPerToken, tier.CacheWritePerToken, tier.CacheReadPerToken}
+			if tier.CacheWrite1hPerToken != nil {
+				prices = append(prices, *tier.CacheWrite1hPerToken)
+			}
 			if r := tier.UltraFast; r != nil {
 				if e.CapabilityType != "chat" {
 					return domain.NewValidationError("token_price_tiers", "Ultra Fast is available only for chat models")

@@ -9,12 +9,13 @@ import (
 // TokenPriceTier prices an entire token request after selecting a tier from
 // its total input context. A nil upper bound is the required terminal tier.
 type TokenPriceTier struct {
-	UltraFast          *TokenRates `json:"ultra_fast,omitempty"`
-	UpToInputTokens    *int        `json:"up_to_input_tokens"`
-	InputPerToken      float64     `json:"input_per_token"`
-	OutputPerToken     float64     `json:"output_per_token"`
-	CacheWritePerToken float64     `json:"cache_write_per_token"`
-	CacheReadPerToken  float64     `json:"cache_read_per_token"`
+	UltraFast            *TokenRates `json:"ultra_fast,omitempty"`
+	UpToInputTokens      *int        `json:"up_to_input_tokens"`
+	InputPerToken        float64     `json:"input_per_token"`
+	OutputPerToken       float64     `json:"output_per_token"`
+	CacheWritePerToken   float64     `json:"cache_write_per_token"`
+	CacheWrite1hPerToken *float64    `json:"cache_write_1h_per_token,omitempty"`
+	CacheReadPerToken    float64     `json:"cache_read_per_token"`
 }
 
 // TokenRates are independent USD/token prices at a particular context length.
@@ -110,6 +111,9 @@ func SelectTokenPriceTier(tiers []TokenPriceTier, promptTokens int) (TokenPriceT
 }
 
 func validateTierPrices(index int, tier TokenPriceTier) error {
+	if p := tier.CacheWrite1hPerToken; p != nil && (*p < 0 || math.IsNaN(*p) || math.IsInf(*p, 0)) {
+		return fmt.Errorf("token price tier %d cache_write_1h_per_token must be a finite non-negative number", index)
+	}
 	prices := []struct {
 		name  string
 		value float64

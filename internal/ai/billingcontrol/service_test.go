@@ -577,8 +577,8 @@ func TestSyncCommonModelsIncludesBuiltInFallbackModels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncCommonModels error = %v", err)
 	}
-	if res.Synced != 4 {
-		t.Fatalf("synced = %d, want 4", res.Synced)
+	if res.Synced != 8 {
+		t.Fatalf("synced = %d, want 8", res.Synced)
 	}
 	if !slices.Contains(res.Missing, "gpt-5.5") {
 		t.Fatalf("missing = %v, want gpt-5.5 to remain missing", res.Missing)
@@ -589,7 +589,7 @@ func TestSyncCommonModelsIncludesBuiltInFallbackModels(t *testing.T) {
 		gotCodes = append(gotCodes, entry.ModelCode)
 	}
 	slices.Sort(gotCodes)
-	wantCodes := []string{"codex-auto-review", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
+	wantCodes := []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "claude-opus-5-6", "claude-sonnet-5-6", "codex-auto-review", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
 	if !slices.Equal(gotCodes, wantCodes) {
 		t.Fatalf("imported model codes = %v, want %v", gotCodes, wantCodes)
 	}
@@ -666,5 +666,52 @@ func TestSyncCommonModelsSelectsNewCatalogKeys(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatalf("imported model codes = %v, want %v", got, want)
+	}
+}
+
+func TestClaude56AndMiniMaxOfficialFallbackPriceReferences(t *testing.T) {
+	for _, tc := range []struct {
+		code                             string
+		input, output, write, read, long float64
+	}{
+		{"claude-opus-5-6", 4, 20, 5, 0.2, 8},
+		{"claude-sonnet-5-6", 2, 10, 2.5, 0.1, 4},
+		{"MiniMax-M4", 0.8, 3.1, 0.8, 0.05, 0},
+		{"MiniMax-M4-Highspeed", 1.6, 6.2, 1.6, 0.1, 0},
+	} {
+		ref := builtInLiteLLMModels[tc.code]
+		tiers := liteLLMTiersToDTO(tokenPriceTiersFromLiteLLM(ref))
+		if len(tiers) != 1 {
+			t.Fatalf("%s: %+v", tc.code, tiers)
+		}
+		tier := tiers[0]
+		if tier.InputPer1MUSD != tc.input || tier.OutputPer1MUSD != tc.output || tier.CacheWritePer1MUSD != tc.write || tier.CacheReadPer1MUSD != tc.read {
+			t.Fatalf("%s: %+v", tc.code, tier)
+		}
+		if tc.long > 0 {
+			if tier.CacheWrite1hPer1MUSD == nil || *tier.CacheWrite1hPer1MUSD != tc.long {
+				t.Fatalf("%s long rate %+v", tc.code, tier)
+			}
+		} else if tier.CacheWrite1hPer1MUSD != nil {
+			t.Fatalf("%s has unadvertised TTL rate", tc.code)
+		}
+	}
+}
+
+func TestLiteLLMParsesOneHourCacheRateAndExplicitFree(t *testing.T) {
+	var model LiteLLMModel
+	if err := json.Unmarshal([]byte(`{"input_cost_per_token":0.000004,"output_cost_per_token":0.000020,"cache_creation_input_token_cost":0.000005,"cache_creation_input_token_cost_above_1hr":0.000008,"cache_creation_input_token_cost_above_1hr_above_200k_tokens":0}`), &model); err != nil {
+		t.Fatal(err)
+	}
+	tiers := tokenPriceTiersFromLiteLLM(model)
+	if len(tiers) != 2 || tiers[0].CacheWrite1hPerToken == nil || *tiers[0].CacheWrite1hPerToken != 0.000008 || tiers[1].CacheWrite1hPerToken == nil || *tiers[1].CacheWrite1hPerToken != 0 {
+		t.Fatalf("TTL tiers %+v", tiers)
+	}
+	var missing LiteLLMModel
+	if err := json.Unmarshal([]byte(`{"cache_creation_input_token_cost_above_1hr":null}`), &missing); err != nil {
+		t.Fatal(err)
+	}
+	if tokenPriceTiersFromLiteLLM(missing)[0].CacheWrite1hPerToken != nil {
+		t.Fatal("null must not be imported as free")
 	}
 }

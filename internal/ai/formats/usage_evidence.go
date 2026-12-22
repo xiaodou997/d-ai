@@ -98,6 +98,9 @@ func ObserveUsage(prev domain.UsageEvidence, data []byte, event string, protocol
 		read("output_tokens", usage, "output_tokens")
 		read("cache_read_tokens", usage, "cache_read_input_tokens")
 		read("cache_write_tokens", usage, "cache_creation_input_tokens")
+		cacheCreation := obj(usage["cache_creation"])
+		read("cache_write_5m_tokens", cacheCreation, "ephemeral_5m_input_tokens")
+		read("cache_write_1h_tokens", cacheCreation, "ephemeral_1h_input_tokens")
 	default:
 		read("input_tokens", usage, "input_tokens", "prompt_tokens")
 		read("output_tokens", usage, "output_tokens", "completion_tokens")

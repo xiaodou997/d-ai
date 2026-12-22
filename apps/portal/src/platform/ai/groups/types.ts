@@ -29,6 +29,7 @@ export interface PortalEffectiveTokenPriceTierRecord {
   input_per_1m_usd: number;
   output_per_1m_usd: number;
   cache_write_per_1m_usd: number;
+  cache_write_1h_per_1m_usd?: number;
   cache_read_per_1m_usd: number;
   ultra_fast?: UltraFastRatesUSD;
 }

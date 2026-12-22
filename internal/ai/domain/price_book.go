@@ -112,9 +112,10 @@ type EffectiveModelPrice struct {
 }
 
 type EffectiveTokenPriceTier struct {
-	UpToInputTokens    *int    `json:"up_to_input_tokens"`
-	InputPer1MUSD      float64 `json:"input_per_1m_usd"`
-	OutputPer1MUSD     float64 `json:"output_per_1m_usd"`
-	CacheWritePer1MUSD float64 `json:"cache_write_per_1m_usd"`
-	CacheReadPer1MUSD  float64 `json:"cache_read_per_1m_usd"`
+	UpToInputTokens      *int     `json:"up_to_input_tokens"`
+	InputPer1MUSD        float64  `json:"input_per_1m_usd"`
+	OutputPer1MUSD       float64  `json:"output_per_1m_usd"`
+	CacheWritePer1MUSD   float64  `json:"cache_write_per_1m_usd"`
+	CacheWrite1hPer1MUSD *float64 `json:"cache_write_1h_per_1m_usd,omitempty"`
+	CacheReadPer1MUSD    float64  `json:"cache_read_per_1m_usd"`
 }

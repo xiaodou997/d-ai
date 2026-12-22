@@ -155,6 +155,7 @@ function tokenSections(row: PortalGroupEffectivePriceRecord): PricingDisplaySect
     ];
     lines.push(
       pricePair(tier.cache_write_per_1m_usd, "/1M", "cache", "缓存写入"),
+      ...(tier.cache_write_1h_per_1m_usd == null ? [] : [pricePair(tier.cache_write_1h_per_1m_usd, "/1M", "cache", "1 小时缓存写入")]),
       pricePair(tier.cache_read_per_1m_usd, "/1M", "cache", "缓存读取")
     );
     if (tier.ultra_fast) {

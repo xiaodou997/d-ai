@@ -73,3 +73,29 @@ func TestResponsesTierReceiptIsAuthoritativeAndIndependentOfUsage(t *testing.T) 
 		t.Fatal("tier receipt incorrectly required or invented token usage")
 	}
 }
+
+func TestReportedAnthropicCacheWriteTTLSplit(t *testing.T) {
+	p := domain.ProtocolAnthropicMessages
+	start := ObserveUsage(domain.UsageEvidence{}, []byte(`{"message":{"usage":{"input_tokens":100,"cache_read_input_tokens":20,"cache_creation_input_tokens":80,"cache_creation":{"ephemeral_5m_input_tokens":30,"ephemeral_1h_input_tokens":50}}}}`), "message_start", p)
+	end := ObserveUsage(start, []byte(`{"usage":{"output_tokens":10}}`), "message_delta", p)
+	u := end.Tokens()
+	if u.PromptTokens != 200 || u.CacheWriteTokens != 80 || u.CacheWrite1hTokens != 50 || u.CompletionTokens != 10 {
+		t.Fatalf("split usage %+v", u)
+	}
+	for _, body := range []string{
+		`{"usage":{"input_tokens":100,"cache_creation_input_tokens":80}}`,
+		`{"usage":{"input_tokens":100,"cache_creation_input_tokens":80,"cache_creation":{"ephemeral_1h_input_tokens":90}}}`,
+		`{"usage":{"input_tokens":100,"cache_creation_input_tokens":80,"cache_creation":{"ephemeral_5m_input_tokens":20,"ephemeral_1h_input_tokens":50}}}`,
+	} {
+		u := ObserveUsage(domain.UsageEvidence{}, []byte(body), "json", p).Tokens()
+		if u.CacheWriteTokens != 80 || u.CacheWrite1hTokens != 0 {
+			t.Fatalf("unsupported/inconsistent split: %+v", u)
+		}
+	}
+	// Kimi's Chat and Responses usage reports aggregate cache writes, not TTL;
+	// do not infer a different price from the caller's requested TTL.
+	openai := ObserveUsage(domain.UsageEvidence{}, []byte(`{"prompt_cache_options":{"ttl":"1h"},"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cache_write_tokens":50}}}`), "json", domain.ProtocolOpenAIChat).Tokens()
+	if openai.CacheWriteTokens != 50 || openai.CacheWrite1hTokens != 0 {
+		t.Fatalf("invented TTL: %+v", openai)
+	}
+}

@@ -20,6 +20,16 @@ func (e UsageEvidence) Tokens() TokenUsage {
 	u := TokenUsage{PromptTokens: f["input_tokens"], CompletionTokens: f["output_tokens"],
 		CacheReadTokens: f["cache_read_tokens"], CacheWriteTokens: f["cache_write_tokens"], ReasoningTokens: f["reasoning_tokens"]}
 	if e.Protocol == ProtocolAnthropicMessages {
+		// Only classify the one-hour portion when reported by the provider and
+		// compatible with the aggregate. Never infer it from a request TTL.
+		short, hasShort := f["cache_write_5m_tokens"]
+		long, hasLong := f["cache_write_1h_tokens"]
+		if _, hasTotal := f["cache_write_tokens"]; !hasTotal && hasShort && hasLong {
+			u.CacheWriteTokens = short + long
+		}
+		if hasLong && long >= 0 && long <= u.CacheWriteTokens && (!hasShort || short >= 0 && short+long == u.CacheWriteTokens) {
+			u.CacheWrite1hTokens = long
+		}
 		u.PromptTokens += u.CacheReadTokens + u.CacheWriteTokens
 	}
 	if e.Protocol == ProtocolGeminiGenerate || e.Protocol == ProtocolGeminiEmbeddings {

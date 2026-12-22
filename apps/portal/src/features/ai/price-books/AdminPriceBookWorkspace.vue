@@ -492,7 +492,7 @@ onMounted(() => {
                       <span>{{ formatTierLimit(tier.up_to_input_tokens) }}</span>
                       <span>{{ formatUsd(tier.input_per_1m_usd) }}</span>
                       <span>{{ formatUsd(tier.output_per_1m_usd) }}</span>
-                      <span>{{ formatUsd(tier.cache_write_per_1m_usd) }}</span>
+                      <span>{{ formatUsd(tier.cache_write_per_1m_usd) }} <small v-if="tier.cache_write_1h_per_1m_usd != null">（1h {{ formatUsd(tier.cache_write_1h_per_1m_usd) }}）</small></span>
                       <span>{{ formatUsd(tier.cache_read_per_1m_usd) }}</span>
                     </div>
                   </template>

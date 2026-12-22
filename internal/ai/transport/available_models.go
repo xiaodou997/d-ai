@@ -73,11 +73,16 @@ func mergeTokenPriceRanges(acc *availableModelAccumulator, tiers []domain.TokenP
 		input := tier.InputPerToken * pricebookPerMillion
 		output := tier.OutputPerToken * pricebookPerMillion
 		cacheWrite := tier.CacheWritePerToken * pricebookPerMillion
+		cacheWriteMin, cacheWriteMax := cacheWrite, cacheWrite
+		if tier.CacheWrite1hPerToken != nil {
+			long := *tier.CacheWrite1hPerToken * pricebookPerMillion
+			cacheWriteMin, cacheWriteMax = minFloat64(cacheWrite, long), maxFloat64(cacheWrite, long)
+		}
 		cacheRead := tier.CacheReadPerToken * pricebookPerMillion
 		if !acc.tokenPricesInitialized {
 			acc.dto.InputPer1MUSDMin, acc.dto.InputPer1MUSDMax = input, input
 			acc.dto.OutputPer1MUSDMin, acc.dto.OutputPer1MUSDMax = output, output
-			acc.dto.CacheWritePer1MUSDMin, acc.dto.CacheWritePer1MUSDMax = cacheWrite, cacheWrite
+			acc.dto.CacheWritePer1MUSDMin, acc.dto.CacheWritePer1MUSDMax = cacheWriteMin, cacheWriteMax
 			acc.dto.CacheReadPer1MUSDMin, acc.dto.CacheReadPer1MUSDMax = cacheRead, cacheRead
 			acc.tokenPricesInitialized = true
 			continue
@@ -86,8 +91,8 @@ func mergeTokenPriceRanges(acc *availableModelAccumulator, tiers []domain.TokenP
 		acc.dto.InputPer1MUSDMax = maxFloat64(acc.dto.InputPer1MUSDMax, input)
 		acc.dto.OutputPer1MUSDMin = minFloat64(acc.dto.OutputPer1MUSDMin, output)
 		acc.dto.OutputPer1MUSDMax = maxFloat64(acc.dto.OutputPer1MUSDMax, output)
-		acc.dto.CacheWritePer1MUSDMin = minFloat64(acc.dto.CacheWritePer1MUSDMin, cacheWrite)
-		acc.dto.CacheWritePer1MUSDMax = maxFloat64(acc.dto.CacheWritePer1MUSDMax, cacheWrite)
+		acc.dto.CacheWritePer1MUSDMin = minFloat64(acc.dto.CacheWritePer1MUSDMin, cacheWriteMin)
+		acc.dto.CacheWritePer1MUSDMax = maxFloat64(acc.dto.CacheWritePer1MUSDMax, cacheWriteMax)
 		acc.dto.CacheReadPer1MUSDMin = minFloat64(acc.dto.CacheReadPer1MUSDMin, cacheRead)
 		acc.dto.CacheReadPer1MUSDMax = maxFloat64(acc.dto.CacheReadPer1MUSDMax, cacheRead)
 	}

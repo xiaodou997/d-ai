@@ -515,3 +515,27 @@ func TestUltraFastReconciliationUsesFrozenTariffs(t *testing.T) {
 		t.Fatalf("unrequested upgrade billed: %+v", r)
 	}
 }
+
+func TestPriceBreakdownOneHourCacheWritesOnlyWhenConfiguredAndReported(t *testing.T) {
+	long := 0.000008
+	entry := domain.PriceBookEntry{TokenPriceTiers: []domain.TokenPriceTier{{InputPerToken: 0.000004, OutputPerToken: 0.000020, CacheReadPerToken: 0.0000002, CacheWritePerToken: 0.000005, CacheWrite1hPerToken: &long}}}
+	usage := domain.TokenUsage{PromptTokens: 200, CompletionTokens: 10, CacheReadTokens: 20, CacheWriteTokens: 80, CacheWrite1hTokens: 50}
+	// 100*4 + 10*20 + 20*0.2 + 30*5 + 50*8 = 1154 micro-USD.
+	b := mustPriceBreakdown(t, usage, entry)
+	if pricedMicro(usage, entry, 1) != 1154 || b.CacheWriteTokens != 80 || b.CacheWrite1hTokens != 50 || b.CacheWrite1hUnitPer1MUSD == nil || *b.CacheWrite1hUnitPer1MUSD != 8 {
+		t.Fatalf("wrong TTL settlement: %+v", b)
+	}
+	entry.TokenPriceTiers[0].CacheWrite1hPerToken = nil
+	if got := pricedMicro(usage, entry, 1); got != 1004 {
+		t.Fatalf("legacy pricebook changed, got %d want 1004", got)
+	}
+	entry.TokenPriceTiers[0].CacheWrite1hPerToken = &long
+	usage.CacheWrite1hTokens = 0
+	if got := pricedMicro(usage, entry, 1); got != 1004 {
+		t.Fatalf("missing TTL report changed price: %d", got)
+	}
+	usage.CacheWrite1hTokens = 90
+	if _, err := priceBreakdown(usage, entry); err == nil {
+		t.Fatal("invalid TTL subtotal accepted")
+	}
+}

@@ -34,7 +34,7 @@ function updateTier(index: number, patch: Partial<TokenPriceTier>) {
 function enableUltraFast(enabled: boolean) {
   tiers.value = tiers.value.map(({ ultra_fast, ...tier }) => {
     if (!enabled) return tier;
-    const { up_to_input_tokens, ...rates } = tier;
+    const { up_to_input_tokens, cache_write_1h_per_1m_usd: _oneHour, ...rates } = tier;
     return { ...tier, ultra_fast: ultra_fast ?? rates };
   });
 }
@@ -106,6 +106,10 @@ function rangeLabel(index: number, tier: TokenPriceTier) {
         <label>
           <span>缓存写 $/1M</span>
           <el-input-number :model-value="tier.cache_write_per_1m_usd" :min="0" :step="priceStep" step-strictly :controls="false" @update:model-value="(value?: number) => updateTier(index, { cache_write_per_1m_usd: value ?? 0 })" />
+        </label>
+        <label>
+          <span>1 小时缓存写 $/1M（可选）</span>
+          <el-input-number :model-value="tier.cache_write_1h_per_1m_usd" :min="0" :step="priceStep" :controls="false" @update:model-value="(value?: number) => updateTier(index, { cache_write_1h_per_1m_usd: value ?? undefined })" />
         </label>
         <label>
           <span>缓存读 $/1M</span>
