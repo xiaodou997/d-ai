@@ -69,3 +69,21 @@ func TestCompactionUsesNativePaths(t *testing.T) {
 		t.Fatal("compact accidentally sent to chat/completions")
 	}
 }
+
+func TestClaude56StaticRouteOmitNullSampling(t *testing.T) {
+	body := []byte(`{"model":"alias","temperature":null,"top_p":0}`)
+	got, err := ApplyRequestBodyTransform(&domain.RouteCandidate{Protocol: domain.ProtocolAnthropicMessages, UpstreamModel: "claude-opus-5-6"}, RequestMeta{}, body)
+	if err != nil || string(got) != `{"model":"alias","top_p":0}` {
+		t.Fatalf("static route: %s, %v", got, err)
+	}
+	for _, candidate := range []*domain.RouteCandidate{
+		{Protocol: domain.ProtocolAnthropicMessages, UpstreamModel: "claude-opus-4-6"},
+		{Protocol: domain.ProtocolOpenAIChat, UpstreamModel: "claude-opus-5-6"},
+		{Protocol: domain.ProtocolAnthropicMessages, UpstreamModel: "claude-opus-5-6", FixedProviderType: domain.FixedProviderClaudeOAuth},
+	} {
+		got, err := ApplyRequestBodyTransform(candidate, RequestMeta{}, body)
+		if err != nil || string(got) != string(body) {
+			t.Fatalf("unrelated route changed: %s %v", got, err)
+		}
+	}
+}

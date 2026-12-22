@@ -9,6 +9,12 @@ import (
 // a real signature, which the Claude Code OAuth endpoint rejects with 400.
 // It returns the original bytes unchanged if no modification is needed.
 func SanitizeOAuthRequestBody(body []byte) ([]byte, error) {
+	return SanitizeOAuthRequestBodyForModel(body, "")
+}
+
+// SanitizeOAuthRequestBodyForModel uses the routed model rather than the
+// client-facing alias to decide whether omitted thinking means adaptive mode.
+func SanitizeOAuthRequestBodyForModel(body []byte, upstreamModel string) ([]byte, error) {
 	var obj map[string]any
 	if err := json.Unmarshal(body, &obj); err != nil {
 		return body, nil
@@ -18,6 +24,9 @@ func SanitizeOAuthRequestBody(body []byte) ([]byte, error) {
 	}
 
 	thinkingEnabled := isThinkingEnabled(obj["thinking"])
+	if _, specified := obj["thinking"]; !specified && IsAdaptiveOnlyModel(upstreamModel) {
+		thinkingEnabled = true
+	}
 
 	messages, ok := obj["messages"].([]any)
 	if !ok {

@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	CodexProfileRevision = "codex-cli@" + codexClientVersion + "+dai.1"
+	CodexProfileRevision = "codex-cli@" + codexClientVersion + "+dai.2"
 	codexBaseURL         = "https://chatgpt.com/backend-api/codex"
 	codexUserAgent       = "D-AI (Codex-compatible/" + codexClientVersion + ")"
 	codexOriginator      = "codex_cli_rs"
@@ -213,7 +213,18 @@ func applyCodexResponsesContract(body []byte, model string, stream bool, operati
 		delete(doc, field)
 	}
 	stripCodexCacheControl(doc)
+	stripCodexPromptCacheBreakpoints(doc)
 	normalizeCodexLegacyTools(doc)
+	// max_tool_calls limits provider-hosted tools, not client-side function
+	// calls. Remove it only when no hosted tool can execute; preserve an
+	// explicit restriction for hosted tools instead of weakening it on retry.
+	if limit, exists := doc["max_tool_calls"]; exists {
+		if limit == nil || !hasCodexHostedTools(doc["tools"]) {
+			delete(doc, "max_tool_calls")
+		} else if operation == OperationCompact {
+			return nil, fmt.Errorf("compact cannot enforce max_tool_calls for hosted tools")
+		}
+	}
 	normalizeCodexToolChoice(doc)
 	normalizeCodexInput(doc)
 	ensureCodexReasoningEncryptedContent(doc)
@@ -284,20 +295,85 @@ func normalizeCodexLegacyTools(doc map[string]any) {
 	if !ok {
 		return
 	}
-	for index, raw := range tools {
+	kept := make([]any, 0, len(tools))
+	for _, raw := range tools {
+		if raw == nil {
+			continue
+		}
 		tool, ok := raw.(map[string]any)
-		if !ok || !strings.EqualFold(anyString(tool["type"]), "function") {
+		if !ok {
+			kept = append(kept, raw)
+			continue
+		}
+		kind, present := tool["type"]
+		if present && (kind == nil || isCodexPlaceholderToolType(kind)) {
+			continue
+		}
+		if !strings.EqualFold(anyString(kind), "function") {
+			kept = append(kept, raw)
 			continue
 		}
 		function, ok := tool["function"].(map[string]any)
 		if !ok {
+			kept = append(kept, raw)
 			continue
 		}
 		flat := cloneAnyMap(function)
 		flat["type"] = "function"
-		tools[index] = flat
+		kept = append(kept, flat)
 	}
-	doc["tools"] = tools
+	doc["tools"] = kept
+}
+
+func isCodexPlaceholderToolType(value any) bool {
+	kind, ok := value.(string)
+	if !ok {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "none", "null":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasCodexHostedTools(value any) bool {
+	if value == nil {
+		return false
+	}
+	tools, ok := value.([]any)
+	if !ok {
+		return true
+	}
+	for _, raw := range tools {
+		tool, ok := raw.(map[string]any)
+		if !ok || !strings.EqualFold(anyString(tool["type"]), "function") {
+			return true
+		}
+	}
+	return false
+}
+
+// Only remove gateway-level cache markers from the known Responses request
+// positions. A property inside a function schema or argument is caller data.
+func stripCodexPromptCacheBreakpoints(doc map[string]any) {
+	delete(doc, "prompt_cache_breakpoint")
+	input, _ := doc["input"].([]any)
+	for _, item := range input {
+		if msg, ok := item.(map[string]any); ok {
+			if domain.IsResponsesCompactionItem(anyString(msg["type"])) {
+				continue
+			}
+			delete(msg, "prompt_cache_breakpoint")
+			parts, _ := msg["content"].([]any)
+			for _, part := range parts {
+				if block, ok := part.(map[string]any); ok {
+					delete(block, "prompt_cache_breakpoint")
+				}
+			}
+		}
+	}
 }
 
 func normalizeCodexToolChoice(doc map[string]any) {

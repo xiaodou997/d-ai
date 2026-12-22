@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"xiaodou/dai/internal/ai/domain"
+	claudeformat "xiaodou/dai/internal/ai/formats/claude"
 )
 
 type RequestMeta struct {
@@ -190,7 +191,13 @@ func UnwrapResponseBody(c *domain.RouteCandidate, body []byte) []byte {
 }
 
 func ApplyRequestBodyTransform(c *domain.RouteCandidate, meta RequestMeta, body []byte) ([]byte, error) {
-	if c == nil || c.Protocol != domain.ProtocolGeminiGenerate || c.FixedProviderType != "" {
+	if c == nil || c.FixedProviderType != "" {
+		return body, nil
+	}
+	if c.Protocol == domain.ProtocolAnthropicMessages {
+		return claudeformat.OmitNullSamplingFields(body, c.UpstreamModel)
+	}
+	if c.Protocol != domain.ProtocolGeminiGenerate {
 		return body, nil
 	}
 	// Gemini carries the model and streaming action in the URL, not JSON.
