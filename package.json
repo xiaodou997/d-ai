@@ -74,6 +74,7 @@
     "image-size": "2.3.0",
     "js-yaml": "4.3.2",
     "nanoid": "3.3.18",
+    "parse5": "8.1.1",
     "source-map-js": "1.2.2",
     "ws": "8.23.0"
   }
