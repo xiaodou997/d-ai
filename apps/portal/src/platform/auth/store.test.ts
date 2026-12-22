@@ -152,18 +152,18 @@ function deferred<T>() {
 }
 
 describe("Portal auth asynchronous session boundaries", () => {
-  it("does not revert a newer profile to an older balance snapshot", async () => {
-    const initial = { ...user, balance: 10 };
+  it("does not revert a newer profile to an older tenant name snapshot", async () => {
+    const initial = { ...user, tenantName: "Old tenant name" };
     const old = deferred<typeof initial>();
     const getCurrentUser = vi.fn().mockResolvedValueOnce(initial)
-      .mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ...initial, balance: 20 });
+      .mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ...initial, tenantName: "New tenant name" });
     const store = createPortalAuthStore(makeOptions("ordered", { getCurrentUser }))();
     await store.login("alice", "password");
     const stale = store.fetchUserInfo();
     await store.fetchUserInfo();
     old.resolve(initial);
     await stale;
-    expect(store.userInfo).toMatchObject({ balance: 20 });
+    expect(store.userInfo).toMatchObject({ tenantName: "New tenant name" });
     store.stopAutoRefresh();
   });
 

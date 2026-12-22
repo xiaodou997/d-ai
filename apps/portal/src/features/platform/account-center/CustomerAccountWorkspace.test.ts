@@ -70,3 +70,26 @@ async function mountWorkspace() {
   await flushPromises();
   return wrapper;
 }
+
+it("keeps the newest balance when older requests finish last", async () => {
+  getBalance.mockReset();
+  let resolveOld!: (value: typeof balance) => void;
+  let resolveNew!: (value: typeof balance) => void;
+  getBalance.mockResolvedValueOnce(balance)
+    .mockReturnValueOnce(new Promise<typeof balance>(resolve => { resolveOld = resolve; }))
+    .mockReturnValueOnce(new Promise<typeof balance>(resolve => { resolveNew = resolve; }));
+  const wrapper = await mountWorkspace();
+  const refreshButton = wrapper.findAll("button").find(button => button.text().includes("立即刷新"))!;
+  const click1 = refreshButton.trigger("click");
+  const click2 = refreshButton.trigger("click");
+  await Promise.all([click1, click2]);
+  expect(getBalance).toHaveBeenCalledTimes(3);
+  resolveNew({ ...balance, availableUsd: 21, remainingUsd: 21 });
+  await flushPromises();
+  expect(wrapper.text()).toContain("$21.00");
+  resolveOld({ ...balance, availableUsd: 3, remainingUsd: 3 });
+  await flushPromises();
+  expect(wrapper.text()).toContain("$21.00");
+  expect(wrapper.text()).not.toContain("$3.00");
+  wrapper.unmount();
+});
