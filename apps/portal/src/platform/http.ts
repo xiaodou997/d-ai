@@ -3,6 +3,7 @@ import { joinUrl, withQuery } from "@/api";
 import { ElMessage, ElMessageBox } from "element-plus";
 
 import type { PortalEnv } from "./env";
+import { SessionChangedError } from "./auth/api";
 
 export class HttpProblem extends Error {
   status: number;
@@ -26,6 +27,7 @@ export type RequestRecoveryResult = boolean | "retry" | "handled" | void;
 
 export interface HttpClientOptions {
   getAccessToken?: () => string | undefined;
+  getSessionEpoch?: () => number | undefined;
   onUnauthorized?: () => Promise<RequestRecoveryResult> | RequestRecoveryResult;
   onRecentAuthRequired?: () => Promise<RequestRecoveryResult> | RequestRecoveryResult;
   defaultHeaders?: Record<string, string>;
@@ -33,6 +35,7 @@ export interface HttpClientOptions {
 
 export interface PortalAuthLike {
   accessToken: string;
+  getSessionEpoch?: () => number;
   userInfo?: { mfaEnabled?: boolean } | null;
   refreshAccessToken: () => Promise<unknown>;
   reauthenticate?: (password: string, code?: string) => Promise<unknown>;
@@ -73,6 +76,10 @@ export function createFetchAdapter(options: HttpClientOptions = {}): RequestAdap
       throw new Error(`missing baseUrl for request ${method} ${path}`);
     }
 
+    const epoch = options.getSessionEpoch?.();
+    const requireCurrentSession = () => {
+      if (options.getSessionEpoch?.() !== epoch) throw new SessionChangedError();
+    };
     const url = joinUrl(baseUrl, withQuery(path, query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const execute = () =>
@@ -85,24 +92,30 @@ export function createFetchAdapter(options: HttpClientOptions = {}): RequestAdap
       });
 
     let response = await execute();
+    requireCurrentSession();
 
     if (response.status === 401 && (options.onUnauthorized || options.onRecentAuthRequired)) {
       const recentAuthRequired = await isRecentAuthRequired(response);
+      requireCurrentSession();
       const result = recentAuthRequired
         ? await options.onRecentAuthRequired?.() ?? false
         : await options.onUnauthorized?.() ?? false;
       if (result === "handled") {
         return suspendForNavigation<T>();
       }
+      requireCurrentSession();
       if (result === true || result === "retry") {
         response = await execute();
+        requireCurrentSession();
       }
     }
 
     if (!response.ok) {
       const contentType = response.headers.get("content-type") || "";
       if (contentType.includes("application/problem+json")) {
-        throw new HttpProblem((await response.json()) as ProblemDetail);
+        const problem = (await response.json()) as ProblemDetail;
+        requireCurrentSession();
+        throw new HttpProblem(problem);
       }
       throw new Error(`HTTP ${response.status}`);
     }
@@ -111,7 +124,9 @@ export function createFetchAdapter(options: HttpClientOptions = {}): RequestAdap
       return undefined as T;
     }
 
-    return (await response.json()) as T;
+    const data = (await response.json()) as T;
+    requireCurrentSession();
+    return data;
   };
 }
 
@@ -131,13 +146,15 @@ export function createPortalRequestContext(options: CreatePortalRequestContextOp
   function authenticatedRequest(): RequestAdapter {
     return createFetchAdapter({
       getAccessToken: () => options.useAuthStore().accessToken,
+      getSessionEpoch: () => options.useAuthStore().getSessionEpoch?.(),
       onRecentAuthRequired: requestRecentAuth,
       async onUnauthorized() {
         const authStore = options.useAuthStore();
         try {
           await authStore.refreshAccessToken();
           return true;
-        } catch {
+        } catch (error) {
+          if (error instanceof SessionChangedError) return false;
           authStore.clear();
           return (await redirectPortalToLogin(options.env)) ? "handled" : false;
         }

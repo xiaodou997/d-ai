@@ -17,6 +17,7 @@ export function createStandardPortalAuthStore(options: CreateStandardPortalAuthS
   // raw fetch 不受影响。这里惰性读取 store，避免与下方 useAuthStore 定义形成初始化环。
   const request = createFetchAdapter({
     getAccessToken: () => useAuthStore().accessToken,
+    getSessionEpoch: () => useAuthStore().getSessionEpoch(),
     async onUnauthorized() {
       try {
         await useAuthStore().refreshAccessToken();
@@ -27,7 +28,8 @@ export function createStandardPortalAuthStore(options: CreateStandardPortalAuthS
     }
   });
   const recentAuthRequest = createFetchAdapter({
-    getAccessToken: () => useAuthStore().accessToken
+    getAccessToken: () => useAuthStore().accessToken,
+    getSessionEpoch: () => useAuthStore().getSessionEpoch()
   });
   const authApi = createPortalAuthApi({
     request,

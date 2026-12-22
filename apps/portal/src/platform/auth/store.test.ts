@@ -143,3 +143,79 @@ describe("Portal auth memory and cookie session", () => {
     store.stopAutoRefresh();
   });
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+describe("Portal auth asynchronous session boundaries", () => {
+  it("does not revert a newer profile to an older balance snapshot", async () => {
+    const initial = { ...user, balance: 10 };
+    const old = deferred<typeof initial>();
+    const getCurrentUser = vi.fn().mockResolvedValueOnce(initial)
+      .mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ...initial, balance: 20 });
+    const store = createPortalAuthStore(makeOptions("ordered", { getCurrentUser }))();
+    await store.login("alice", "password");
+    const stale = store.fetchUserInfo();
+    await store.fetchUserInfo();
+    old.resolve(initial);
+    await stale;
+    expect(store.userInfo).toMatchObject({ balance: 20 });
+    store.stopAutoRefresh();
+  });
+
+  it("ignores an old profile after a different login", async () => {
+    const old = deferred<typeof user>();
+    const bob = { ...user, sub: "user-2", username: "bob" };
+    const getCurrentUser = vi.fn().mockResolvedValueOnce(user)
+      .mockReturnValueOnce(old.promise).mockResolvedValueOnce(bob);
+    const store = createPortalAuthStore(makeOptions("sessions", { getCurrentUser }))();
+    await store.login("alice", "password");
+    const stale = store.ensureSession({ force: true });
+    const rejected = expect(stale).rejects.toThrow("登录会话已变化");
+    await store.login("bob", "password");
+    old.resolve(user);
+    await rejected;
+    expect(store.userInfo?.sub).toBe(bob.sub);
+    store.stopAutoRefresh();
+  });
+
+  it.each([true, false])("late refresh (success=%s) cannot replace or clear new login", async (success) => {
+    const old = deferred<{ accessToken: string; expiresIn: number; refreshExpiresIn: number }>();
+    const refreshToken = vi.fn().mockReturnValueOnce(old.promise);
+    const login = vi.fn().mockResolvedValueOnce({ accessToken: "old", expiresIn: 3600, refreshExpiresIn: 3600 })
+      .mockResolvedValueOnce({ accessToken: "new", expiresIn: 3600, refreshExpiresIn: 3600 });
+    const store = createPortalAuthStore(makeOptions("refresh-" + success, { refreshToken, login }))();
+    await store.login("alice", "password");
+    const stale = store.refreshAccessToken();
+    const rejected = expect(stale).rejects.toThrow("登录会话已变化");
+    await vi.waitFor(() => expect(refreshToken).toHaveBeenCalledOnce());
+    await store.login("bob", "password");
+    if (success) old.resolve({ accessToken: "late", expiresIn: 3600, refreshExpiresIn: 3600 });
+    else old.reject(new Error("old session invalid"));
+    await rejected;
+    expect(store.accessToken).toBe("new");
+    expect(store.isAuthenticated).toBe(true);
+    store.stopAutoRefresh();
+  });
+
+  it("does not apply a late tenant operation profile after exiting", async () => {
+    const old = deferred<typeof tenantOperationsUser>();
+    const getCurrentUser = vi.fn().mockResolvedValueOnce(adminUser).mockReturnValueOnce(old.promise);
+    const store = createPortalAuthStore(makeOptions("tenant-epoch", { expectedUserTypes: [2, 3], getCurrentUser }))();
+    await store.login("operator", "password");
+    const enter = store.enterTenantOperations({
+      accessToken: "tenant", expiresIn: 3600, tenantId: "tenant-ops", tenantName: "Tenant"
+    });
+    const rejected = expect(enter).rejects.toThrow("登录会话已变化");
+    expect(store.exitTenantOperations()).toBe(true);
+    old.resolve(tenantOperationsUser);
+    await rejected;
+    expect(store.userInfo?.userType).toBe(2);
+    expect(store.accessToken).toBe("access-1");
+    store.stopAutoRefresh();
+  });
+});
