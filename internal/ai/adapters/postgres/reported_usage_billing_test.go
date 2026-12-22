@@ -147,9 +147,17 @@ func TestReportedUsageSettlementAcrossAllMeters(t *testing.T) {
 					t.Fatalf("missing evidence: %s", breakdown)
 				}
 				if tc.name == "anthropic_ttl" {
-					var evidence domain.UsageEvidence
-					if err := json.Unmarshal(metadata["usage_evidence"], &evidence); err != nil || evidence.Tokens().CacheWrite1hTokens != 50 {
-						t.Fatalf("missing TTL evidence: %s (%v)", breakdown, err)
+					var evidence struct {
+						Usage domain.UsageEvidence `json:"usage"`
+					}
+					if err := json.Unmarshal(metadata["usage_evidence"], &evidence); err != nil {
+						t.Fatalf("invalid TTL evidence: %s (%v)", breakdown, err)
+					}
+					usage := evidence.Usage
+					if usage.Protocol != domain.ProtocolAnthropicMessages || !usage.Terminal ||
+						usage.Fields["cache_write_5m_tokens"] != 30 || usage.Fields["cache_write_1h_tokens"] != 50 ||
+						usage.Tokens().CacheWriteTokens != 80 || usage.Tokens().CacheWrite1hTokens != 50 {
+						t.Fatalf("missing TTL evidence: %s", breakdown)
 					}
 				}
 			})
