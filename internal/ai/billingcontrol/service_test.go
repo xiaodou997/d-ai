@@ -441,15 +441,15 @@ func TestImportFromLiteLLMSkipsImageModels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportFromLiteLLM error = %v", err)
 	}
-	if res.Fetched != 7 || res.Imported != 5 || res.Skipped != 2 {
-		t.Fatalf("result = %+v, want fetched=7 imported=5 skipped=2", res)
+	if res.Fetched != 11 || res.Imported != 9 || res.Skipped != 2 {
+		t.Fatalf("result = %+v, want fetched=11 imported=9 skipped=2", res)
 	}
 	gotCodes := make([]string, 0, len(repo.importedEntries))
 	for _, entry := range repo.importedEntries {
 		gotCodes = append(gotCodes, entry.ModelCode)
 	}
 	slices.Sort(gotCodes)
-	wantCodes := []string{"codex-auto-review", "gpt-5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
+	wantCodes := []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "claude-opus-5-6", "claude-sonnet-5-6", "codex-auto-review", "gpt-5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
 	if !slices.Equal(gotCodes, wantCodes) {
 		t.Fatalf("imported model codes = %v, want %v", gotCodes, wantCodes)
 	}
