@@ -68,6 +68,7 @@
     "yaml": "^2.9.0"
   },
   "overrides": {
+    "axios": "1.21.0",
     "brace-expansion": "2.1.7",
     "cross-spawn": "7.1.1",
     "follow-redirects": "1.16.2",
