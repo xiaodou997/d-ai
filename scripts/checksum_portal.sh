@@ -12,9 +12,13 @@ tmp="${manifest}.tmp"
 trap 'rm -f "$tmp"' EXIT
 
 if command -v sha256sum >/dev/null 2>&1; then
-  (cd "$dist" && find . -type f ! -name SHA256SUMS | sort | while IFS= read -r file; do sha256sum "$file"; done) >"$tmp"
+  hash=(sha256sum)
 else
-  (cd "$dist" && find . -type f ! -name SHA256SUMS | sort | while IFS= read -r file; do shasum -a 256 "$file"; done) >"$tmp"
+  hash=(shasum -a 256)
 fi
+
+# Stage beside the final manifest for an atomic rename. Neither file is an asset.
+(cd "$dist" && find . -type f ! -path './SHA256SUMS' ! -path './SHA256SUMS.tmp' | LC_ALL=C sort |
+  while IFS= read -r file; do "${hash[@]}" "$file"; done) >"$tmp"
 mv "$tmp" "$manifest"
 echo "portal checksum: wrote $manifest"
