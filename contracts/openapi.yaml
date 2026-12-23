@@ -3920,6 +3920,9 @@ components:
         cache_read_per_1m_usd:
           format: double
           type: number
+        cache_write_1h_per_1m_usd:
+          format: double
+          type: number
         cache_write_per_1m_usd:
           format: double
           type: number
@@ -5786,6 +5789,9 @@ components:
       additionalProperties: false
       properties:
         cache_read_per_1m_usd:
+          format: double
+          type: number
+        cache_write_1h_per_1m_usd:
           format: double
           type: number
         cache_write_per_1m_usd:
@@ -12030,8 +12036,13 @@ components:
           description: 缓存读取每 100 万 token 的 USD 单价
           format: double
           type: number
+        cache_write_1h_per_1m_usd:
+          description: 可选一小时缓存写入单价；缺省沿用默认缓存写入价
+          format: double
+          minimum: 0
+          type: number
         cache_write_per_1m_usd:
-          description: 缓存写入每 100 万 token 的 USD 单价
+          description: 默认缓存写入每 100 万 token 的 USD 单价
           format: double
           type: number
         input_per_1m_usd:

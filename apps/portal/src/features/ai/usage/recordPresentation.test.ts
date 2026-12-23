@@ -55,3 +55,15 @@ it("shows service-tier receipts to customers and explains missing reports", () =
     { label: "档位依据", value: "上游未回报，沿用请求档位" }
   ]));
 });
+
+it("shows both cache-write TTL price lines without double-counting tokens", () => {
+  const record = { pricing: { user_breakdown: { price_lines: {
+    cache_write_tokens: 80, cache_write_1h_tokens: 50, cache_write_unit_price_per_1m_usd: 5,
+    cache_write_1h_unit_price_per_1m_usd: 8
+  } } } } as unknown as RequestRecord;
+  expect(receiptFacts(record, "customer")).toEqual(expect.arrayContaining([
+    { label: "缓存写 30 Token", value: "$5 / 百万 Token" },
+    { label: "1 小时缓存写 50 Token", value: "$8 / 百万 Token" }
+  ]));
+  expect(receiptFacts(record, "customer").some(f => f.label === "缓存写 80 Token")).toBe(false);
+});

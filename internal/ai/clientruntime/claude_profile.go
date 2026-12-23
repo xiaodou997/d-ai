@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	ClaudeProfileRevision = "claude-code@2.1.220+dai.1"
+	ClaudeProfileRevision = "claude-code@2.1.220+dai.2"
 	claudeBaseURL         = "https://api.anthropic.com"
 	claudeUserAgent       = "claude-cli/2.1.220 (external, cli)"
 )
@@ -79,7 +79,11 @@ func (claudeProfileV21220) prepare(in Invocation) (*WireRequest, error) {
 }
 
 func applyClaudeMessagesContract(body []byte, model string, stream bool) ([]byte, error) {
-	sanitized, err := claudeformat.SanitizeOAuthRequestBody(body)
+	normalized, err := claudeformat.OmitNullSamplingFields(body, model)
+	if err != nil {
+		return nil, fmt.Errorf("normalize claude sampling: %w", err)
+	}
+	sanitized, err := claudeformat.SanitizeOAuthRequestBodyForModel(normalized, model)
 	if err != nil {
 		return nil, fmt.Errorf("sanitize claude oauth request: %w", err)
 	}

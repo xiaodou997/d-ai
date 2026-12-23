@@ -100,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, onUnmounted, onMounted } from "vue";
 import { Refresh, Loading } from "@element-plus/icons-vue";
 import { Wallet } from "lucide-vue-next";
 import { PortalPagePanel } from "@/platform";
@@ -111,6 +111,7 @@ import { formatDisplayUSD as formatUSD } from "@/shared/currency";
 
 const loading = ref(false);
 const pkgLoading = ref(false);
+let balanceRequestEpoch = 0;
 
 const stats = reactive({
   remainingUsd: 0,
@@ -125,11 +126,12 @@ function formatDate(ts?: string | number | null) {
 }
 
 async function fetchData() {
+  const epoch = ++balanceRequestEpoch;
   loading.value = true;
   pkgLoading.value = true;
   try {
     const data = await platformCustomerApi.getBalance(true);
-    if (data) {
+    if (epoch === balanceRequestEpoch && data) {
       stats.remainingUsd = data.remainingUsd ?? 0;
       stats.availableUsd = data.availableUsd ?? 0;
       stats.outstandingDebtUsd = Number(data.outstandingDebtMicroUsd ?? 0) / 1_000_000;
@@ -153,11 +155,14 @@ async function fetchData() {
   } catch (e) {
     console.error("获取余额失败:", e);
   } finally {
-    loading.value = false;
-    pkgLoading.value = false;
+    if (epoch === balanceRequestEpoch) {
+      loading.value = false;
+      pkgLoading.value = false;
+    }
   }
 }
 
+onUnmounted(() => { balanceRequestEpoch++; });
 onMounted(() => {
   fetchData();
 });

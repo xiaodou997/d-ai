@@ -249,32 +249,35 @@ func floatPtr(value float64) *float64 { return &value }
 // ============================================================================
 
 type priceLineBreakdown struct {
-	InputContextTokens     int     `json:"input_context_tokens"`
-	TokenPriceTierIndex    *int    `json:"token_price_tier_index,omitempty"`
-	TokenPriceTierUpper    *int    `json:"token_price_tier_up_to_input_tokens"`
-	InputTokens            int     `json:"input_tokens"`
-	OutputTokens           int     `json:"output_tokens"`
-	CacheReadTokens        int     `json:"cache_read_tokens"`
-	CacheWriteTokens       int     `json:"cache_write_tokens"`
-	ReasoningTokens        int     `json:"reasoning_tokens"`
-	InputUnitPer1MUSD      float64 `json:"input_unit_price_per_1m_usd"`
-	OutputUnitPer1MUSD     float64 `json:"output_unit_price_per_1m_usd"`
-	CacheReadUnitPer1MUSD  float64 `json:"cache_read_unit_price_per_1m_usd"`
-	CacheWriteUnitPer1MUSD float64 `json:"cache_write_unit_price_per_1m_usd"`
-	InputCostUSD           float64 `json:"input_cost_usd"`
-	OutputCostUSD          float64 `json:"output_cost_usd"`
-	CacheReadCostUSD       float64 `json:"cache_read_cost_usd"`
-	CacheWriteCostUSD      float64 `json:"cache_write_cost_usd"`
-	TotalUSD               float64 `json:"total_usd"`
-	ImageCount             int     `json:"image_count,omitempty"`
-	ImageResolution        string  `json:"image_resolution,omitempty"`
-	ImageUnitPriceUSD      float64 `json:"image_unit_price_usd,omitempty"`
-	ImageCostUSD           float64 `json:"image_cost_usd,omitempty"`
-	VideoSeconds           float64 `json:"video_seconds,omitempty"`
-	VideoResolution        string  `json:"video_resolution,omitempty"`
-	VideoUnitPriceUSD      float64 `json:"video_unit_price_usd,omitempty"`
-	VideoCostUSD           float64 `json:"video_cost_usd,omitempty"`
-	totalExact             *big.Rat
+	InputContextTokens       int      `json:"input_context_tokens"`
+	TokenPriceTierIndex      *int     `json:"token_price_tier_index,omitempty"`
+	TokenPriceTierUpper      *int     `json:"token_price_tier_up_to_input_tokens"`
+	InputTokens              int      `json:"input_tokens"`
+	OutputTokens             int      `json:"output_tokens"`
+	CacheReadTokens          int      `json:"cache_read_tokens"`
+	CacheWriteTokens         int      `json:"cache_write_tokens"`
+	CacheWrite1hTokens       int      `json:"cache_write_1h_tokens,omitempty"`
+	ReasoningTokens          int      `json:"reasoning_tokens"`
+	InputUnitPer1MUSD        float64  `json:"input_unit_price_per_1m_usd"`
+	OutputUnitPer1MUSD       float64  `json:"output_unit_price_per_1m_usd"`
+	CacheReadUnitPer1MUSD    float64  `json:"cache_read_unit_price_per_1m_usd"`
+	CacheWriteUnitPer1MUSD   float64  `json:"cache_write_unit_price_per_1m_usd"`
+	CacheWrite1hUnitPer1MUSD *float64 `json:"cache_write_1h_unit_price_per_1m_usd,omitempty"`
+	InputCostUSD             float64  `json:"input_cost_usd"`
+	OutputCostUSD            float64  `json:"output_cost_usd"`
+	CacheReadCostUSD         float64  `json:"cache_read_cost_usd"`
+	CacheWriteCostUSD        float64  `json:"cache_write_cost_usd"`
+	CacheWrite1hCostUSD      float64  `json:"cache_write_1h_cost_usd,omitempty"`
+	TotalUSD                 float64  `json:"total_usd"`
+	ImageCount               int      `json:"image_count,omitempty"`
+	ImageResolution          string   `json:"image_resolution,omitempty"`
+	ImageUnitPriceUSD        float64  `json:"image_unit_price_usd,omitempty"`
+	ImageCostUSD             float64  `json:"image_cost_usd,omitempty"`
+	VideoSeconds             float64  `json:"video_seconds,omitempty"`
+	VideoResolution          string   `json:"video_resolution,omitempty"`
+	VideoUnitPriceUSD        float64  `json:"video_unit_price_usd,omitempty"`
+	VideoCostUSD             float64  `json:"video_cost_usd,omitempty"`
+	totalExact               *big.Rat
 }
 
 type billingCostLine struct {
@@ -349,6 +352,21 @@ func priceBreakdown(u domain.TokenUsage, e domain.PriceBookEntry) (priceLineBrea
 	nonCachedIn := u.PromptTokens - u.CacheWriteTokens - u.CacheReadTokens
 	cacheWriteTokens := u.CacheWriteTokens
 	cacheReadTokens := u.CacheReadTokens
+	if u.CacheWrite1hTokens < 0 || u.CacheWrite1hTokens > cacheWriteTokens {
+		return priceLineBreakdown{}, fmt.Errorf("one-hour cache writes exceed aggregate cache writes")
+	}
+	// Keep historical pricebooks unchanged when no TTL-specific price was
+	// configured. Do not apply the standard TTL price to an Ultra Fast tier.
+	longTokens := 0
+	longRate := 0.0
+	var longUnit *float64
+	if tier.CacheWrite1hPerToken != nil && u.CacheWrite1hTokens > 0 {
+		longTokens = u.CacheWrite1hTokens
+		longRate = *tier.CacheWrite1hPerToken
+		value := longRate * 1_000_000
+		longUnit = &value
+	}
+	defaultWriteTokens := cacheWriteTokens - longTokens
 	if nonCachedIn < 0 {
 		return priceLineBreakdown{}, fmt.Errorf(
 			"cache tokens exceed prompt tokens: prompt=%d cache_write=%d cache_read=%d",
@@ -359,28 +377,32 @@ func priceBreakdown(u domain.TokenUsage, e domain.PriceBookEntry) (priceLineBrea
 	}
 
 	b := priceLineBreakdown{
-		InputContextTokens:     u.PromptTokens,
-		TokenPriceTierIndex:    &tierIndex,
-		TokenPriceTierUpper:    tier.UpToInputTokens,
-		InputTokens:            nonCachedIn,
-		OutputTokens:           u.CompletionTokens,
-		CacheReadTokens:        cacheReadTokens,
-		CacheWriteTokens:       cacheWriteTokens,
-		ReasoningTokens:        u.ReasoningTokens,
-		InputUnitPer1MUSD:      inputPrice * 1_000_000,
-		OutputUnitPer1MUSD:     outputPrice * 1_000_000,
-		CacheReadUnitPer1MUSD:  cacheRead * 1_000_000,
-		CacheWriteUnitPer1MUSD: cacheWrite * 1_000_000,
-		InputCostUSD:           float64(nonCachedIn) * inputPrice,
-		OutputCostUSD:          float64(u.CompletionTokens) * outputPrice,
-		CacheReadCostUSD:       float64(cacheReadTokens) * cacheRead,
-		CacheWriteCostUSD:      float64(cacheWriteTokens) * cacheWrite,
+		InputContextTokens:       u.PromptTokens,
+		TokenPriceTierIndex:      &tierIndex,
+		TokenPriceTierUpper:      tier.UpToInputTokens,
+		InputTokens:              nonCachedIn,
+		OutputTokens:             u.CompletionTokens,
+		CacheReadTokens:          cacheReadTokens,
+		CacheWriteTokens:         cacheWriteTokens,
+		CacheWrite1hTokens:       longTokens,
+		ReasoningTokens:          u.ReasoningTokens,
+		InputUnitPer1MUSD:        inputPrice * 1_000_000,
+		OutputUnitPer1MUSD:       outputPrice * 1_000_000,
+		CacheReadUnitPer1MUSD:    cacheRead * 1_000_000,
+		CacheWriteUnitPer1MUSD:   cacheWrite * 1_000_000,
+		CacheWrite1hUnitPer1MUSD: longUnit,
+		InputCostUSD:             float64(nonCachedIn) * inputPrice,
+		OutputCostUSD:            float64(u.CompletionTokens) * outputPrice,
+		CacheReadCostUSD:         float64(cacheReadTokens) * cacheRead,
+		CacheWriteCostUSD:        float64(defaultWriteTokens)*cacheWrite + float64(longTokens)*longRate,
+		CacheWrite1hCostUSD:      float64(longTokens) * longRate,
 	}
 	b.totalExact = new(big.Rat)
 	addDecimalTokenCost(b.totalExact, nonCachedIn, inputPrice)
 	addDecimalTokenCost(b.totalExact, u.CompletionTokens, outputPrice)
 	addDecimalTokenCost(b.totalExact, cacheReadTokens, cacheRead)
-	addDecimalTokenCost(b.totalExact, cacheWriteTokens, cacheWrite)
+	addDecimalTokenCost(b.totalExact, defaultWriteTokens, cacheWrite)
+	addDecimalTokenCost(b.totalExact, longTokens, longRate)
 	b.TotalUSD, _ = b.totalExact.Float64()
 	return b, nil
 }
@@ -572,6 +594,9 @@ func settlementUsage(req *serving.Request) domain.TokenUsage {
 	remaining := usage.PromptTokens - usage.CacheReadTokens
 	if usage.CacheWriteTokens > remaining {
 		usage.CacheWriteTokens = remaining
+	}
+	if usage.CacheWrite1hTokens < 0 || usage.CacheWrite1hTokens > usage.CacheWriteTokens {
+		usage.CacheWrite1hTokens = 0
 	}
 	if req.MediaUsageConfirmed {
 		req.TokenUsage = usage

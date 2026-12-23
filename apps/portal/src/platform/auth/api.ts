@@ -5,6 +5,13 @@ export type AuthTokenResponse = components["schemas"]["AuthTokenResponse"];
 export type UserInfoResponse = components["schemas"]["UserInfoOutputBody"];
 export type AuthLogoutResponse = components["schemas"]["AuthLogoutOutputBody"];
 
+export class SessionChangedError extends Error {
+  constructor() {
+    super("登录会话已变化");
+    this.name = "SessionChangedError";
+  }
+}
+
 export class MFARequiredError extends Error {
   readonly challengeToken: string;
 

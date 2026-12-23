@@ -8294,6 +8294,8 @@ export interface components {
             /** Format: double */
             cache_read_per_1m_usd: number;
             /** Format: double */
+            cache_write_1h_per_1m_usd?: number;
+            /** Format: double */
             cache_write_per_1m_usd: number;
             /** Format: double */
             input_per_1m_usd: number;
@@ -9166,6 +9168,8 @@ export interface components {
         LiteLLMTokenPriceTierDTO: {
             /** Format: double */
             cache_read_per_1m_usd: number;
+            /** Format: double */
+            cache_write_1h_per_1m_usd?: number;
             /** Format: double */
             cache_write_per_1m_usd: number;
             /** Format: double */
@@ -12383,7 +12387,12 @@ export interface components {
             cache_read_per_1m_usd: number;
             /**
              * Format: double
-             * @description 缓存写入每 100 万 token 的 USD 单价
+             * @description 可选一小时缓存写入单价；缺省沿用默认缓存写入价
+             */
+            cache_write_1h_per_1m_usd?: number;
+            /**
+             * Format: double
+             * @description 默认缓存写入每 100 万 token 的 USD 单价
              */
             cache_write_per_1m_usd: number;
             /**

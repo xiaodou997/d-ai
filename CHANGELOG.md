@@ -4,6 +4,15 @@ All notable changes to D-AI are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-22
+
+- Claude Opus/Sonnet 5.6 增加常用模型价格与固定账户候选；跨协议推理采用 adaptive thinking，原生请求仅移除显式 null 采样参数。非空采样参数仍由上游验证。
+- Codex OAuth 清理显式占位工具及已知位置的缓存标记；仅在没有上游内置工具时清理不适用的 max_tool_calls，不取消真实上游工具调用限制或改写其他协议。
+- Portal 以会话代次隔离异步状态与 401 重试，避免旧用户信息、旧 Token 和过时响应覆盖新会话。
+- parse5 间接依赖更新至 8.1.1（GHSA-wp8c-jm64-5g84）。
+- 增加 MiniMax M4/M4 Highspeed 官方默认端点参考价格、Kimi K3.1 Pro Highspeed 与 GLM-5.3-FlashX 常用同步候选，沿 LiteLLM 原模型来源选择。不会自动修改已有价卡、凭据或路由。
+- 价卡支持可选 1 小时缓存写入价；只有上游 Messages 响应报告与总量一致的对应 Token 时，才以独立单价结算。未配置或未回报拆分时沿默认写入价；Kimi Chat/Responses 仅声明总量，不能从请求 TTL 推断。现有 Ultra Fast 独立费率不变，Claude Fast 不混用。
+- 不增加数据库迁移，仍要求 schema 56；仍为 schema 54 的环境须先按原 0055、0056 流程备份迁移。上述变化不代表生产部署完成。
 - Responses 续聊沿用生成上一轮响应的上游路由和凭据。旧版本创建或已失效的续聊引用需重发完整上下文。
 - 兼容上游将同步 JSON 响应误标为 SSE 的情况，保留实际用量。仅有推理、没有答案或工具调用的响应按失败处理。
 - Portal 的 DOMPurify 升级至 `3.5.1`。

@@ -132,6 +132,7 @@ function tokenSections(tiers: TenantAiTokenPriceTierUSD[], multiplier: number): 
       priceLine("输入", tier.input_per_1m_usd, multiplier, "/1M", "input"),
       priceLine("输出", tier.output_per_1m_usd, multiplier, "/1M", "output"),
       priceLine("缓存写入", tier.cache_write_per_1m_usd, multiplier, "/1M", "cache"),
+      ...(tier.cache_write_1h_per_1m_usd == null ? [] : [priceLine("1 小时缓存写入", tier.cache_write_1h_per_1m_usd, multiplier, "/1M", "cache")]),
       priceLine("缓存读取", tier.cache_read_per_1m_usd, multiplier, "/1M", "cache")
     ]
   }));

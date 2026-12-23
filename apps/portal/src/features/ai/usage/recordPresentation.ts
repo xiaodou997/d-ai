@@ -78,8 +78,13 @@ export function receiptFacts(record: RequestRecord, role: RecordRole): Array<{ l
     }
     for (const [key, label] of [["input", "输入"], ["output", "输出"], ["cache_read", "缓存读"], ["cache_write", "缓存写"]]) {
       const value = priceLines[`${key}_unit_price_per_1m_usd`];
-      const count = priceLines[`${key}_tokens`];
+      const rawCount = priceLines[`${key}_tokens`];
+      const longWrite = typeof priceLines.cache_write_1h_tokens === "number" ? priceLines.cache_write_1h_tokens : 0;
+      const count = key === "cache_write" && typeof rawCount === "number" ? rawCount - longWrite : rawCount;
       if (typeof value === "number" && typeof count === "number" && (Number(count) > 0 || key === "input" || key === "output")) facts.push({ label: `${label} ${compactCount(Number(count))} Token`, value: `$${value} / 百万 Token` });
+    }
+    if (typeof priceLines.cache_write_1h_unit_price_per_1m_usd === "number" && typeof priceLines.cache_write_1h_tokens === "number" && priceLines.cache_write_1h_tokens > 0) {
+      facts.push({ label: `1 小时缓存写 ${compactCount(priceLines.cache_write_1h_tokens)} Token`, value: `$${priceLines.cache_write_1h_unit_price_per_1m_usd} / 百万 Token` });
     }
     for (const [key, label, unit] of [["image", "图像", "图"], ["video", "视频", "秒"]]) {
       const value = priceLines[`${key}_unit_price_usd`];

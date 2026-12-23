@@ -96,6 +96,7 @@ let chartModel: EChartsType | null = null;
 let chartTimeline: EChartsType | null = null;
 let chartToken: EChartsType | null = null;
 let workspaceGeneration = 0;
+let balanceGeneration = 0;
 let workspaceController: AbortController | undefined;
 
 const last7DayKeys = () => {
@@ -172,9 +173,10 @@ const groupMetricValue = (value: number) => {
 };
 
 const fetchBalance = async () => {
+  const generation = ++balanceGeneration;
   try {
     const data = await platformCustomerApi.getBalance(false);
-    if (data) {
+    if (generation === balanceGeneration && data) {
       balanceInfo.totalUsd = data.remainingUsd ?? 0;
       balanceInfo.availableUsd = data.availableUsd ?? 0;
       balanceInfo.outstandingDebtUsd = Number(data.outstandingDebtMicroUsd ?? 0) / 1_000_000;
@@ -367,6 +369,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  balanceGeneration++;
   workspaceGeneration += 1;
   workspaceController?.abort();
   window.removeEventListener("resize", handleResize);

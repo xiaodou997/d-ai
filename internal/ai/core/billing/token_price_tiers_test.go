@@ -96,3 +96,21 @@ func TestUltraFastRequiresCompleteIndependentPriceBands(t *testing.T) {
 		t.Fatalf("premium rates %+v", premium)
 	}
 }
+
+func TestTTLSpecificRateValidationAndPremiumIsolation(t *testing.T) {
+	negative := -1.0
+	tier := TokenPriceTier{CacheWrite1hPerToken: &negative}
+	if err := ValidateTokenPriceTiers([]TokenPriceTier{tier}); err == nil {
+		t.Fatal("negative TTL rate accepted")
+	}
+	free := 0.0
+	tier.CacheWrite1hPerToken = &free
+	tier.UltraFast = &TokenRates{CacheWritePerToken: 0.000012}
+	if err := ValidateTokenPriceTiers([]TokenPriceTier{tier}); err != nil {
+		t.Fatal(err)
+	}
+	out, ok := UltraFastTiers([]TokenPriceTier{tier})
+	if !ok || out[0].CacheWrite1hPerToken != nil || out[0].CacheWritePerToken != 0.000012 {
+		t.Fatalf("standard TTL rate leaked into premium: %+v", out)
+	}
+}

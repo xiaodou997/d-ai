@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	claudeformat "xiaodou/dai/internal/ai/formats/claude"
 )
 
 // Native Anthropic Messages requests require max_tokens. When OpenAI callers
@@ -757,7 +759,7 @@ func claudeThinkingToCanonical(req map[string]json.RawMessage) *ThinkingConfig {
 	}
 	enabled := true
 	if hasThinking {
-		if t, ok := asString(field(thinking, "type")); ok && t != "enabled" {
+		if t, ok := asString(field(thinking, "type")); ok && t != "enabled" && t != "adaptive" {
 			enabled = false
 		}
 	}
@@ -773,6 +775,19 @@ func claudeThinkingToCanonical(req map[string]json.RawMessage) *ThinkingConfig {
 func writeClaudeThinking(out map[string]any, req *Request) {
 	t := req.Thinking
 	effort := openaiReasoningEffort(t)
+	// 5.6 models reason adaptively and reject explicit thinking budgets.
+	// Keep the declared effort (or the existing cross-protocol budget mapping).
+	// Native Anthropic requests do not pass through this conversion.
+	if claudeformat.IsAdaptiveOnlyModel(req.Model) {
+		if effort == "" && t.BudgetTokens != nil {
+			effort = budgetToReasoningEffort(*t.BudgetTokens)
+		}
+		out["thinking"] = map[string]any{"type": "adaptive"}
+		if oe := openaiEffortToClaudeOutput(effort); oe != "" {
+			out["output_config"] = map[string]any{"effort": oe}
+		}
+		return
+	}
 	var budget *uint64
 	if t.BudgetTokens != nil {
 		budget = t.BudgetTokens

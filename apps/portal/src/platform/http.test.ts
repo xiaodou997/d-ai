@@ -68,3 +68,33 @@ describe("unified Portal HTTP", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("HTTP session boundaries", () => {
+  it("never retries an old request under a new session", async () => {
+    let epoch = 1;
+    let resolve!: (response: Response) => void;
+    const first = new Promise<Response>((done) => { resolve = done; });
+    const fetchMock = vi.fn().mockReturnValueOnce(first);
+    const onUnauthorized = vi.fn().mockResolvedValue("retry");
+    vi.stubGlobal("fetch", fetchMock);
+    const request = createFetchAdapter({ getSessionEpoch: () => epoch, onUnauthorized });
+    const pending = request({ method: "PATCH", path: "/groups/g1/status", baseUrl: env.apiBaseUrl });
+    epoch++;
+    resolve(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toThrow("登录会话已变化");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("rejects a successful response from a prior session", async () => {
+    let epoch = 1;
+    let resolve!: (response: Response) => void;
+    const first = new Promise<Response>((done) => { resolve = done; });
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(first));
+    const request = createFetchAdapter({ getSessionEpoch: () => epoch });
+    const pending = request({ method: "GET", path: "/profile", baseUrl: env.apiBaseUrl });
+    epoch++;
+    resolve(new Response(JSON.stringify({ balance: 100 })));
+    await expect(pending).rejects.toThrow("登录会话已变化");
+  });
+});

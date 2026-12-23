@@ -1,7 +1,7 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 
-import { MFARequiredError } from "./api";
+import { MFARequiredError, SessionChangedError } from "./api";
 import type { AuthTokenResponse, UserInfoResponse } from "./api";
 
 export interface AuthStoreOptions {
@@ -56,6 +56,20 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
     let refreshInFlight: Promise<AuthTokenResponse> | null = null;
     let sessionValidationInFlight: Promise<UserInfoResponse> | null = null;
     let operatorState: RestorableAuthState | null = null;
+    // A session transition invalidates every outstanding token/profile read.
+    // A separate sequence orders profile reads within the same session.
+    let sessionEpoch = 0;
+    let profileReadSequence = 0;
+
+    function invalidatePendingAuth() {
+      sessionEpoch++;
+      refreshInFlight = null;
+      sessionValidationInFlight = null;
+    }
+
+    function requireCurrentSession(epoch: number) {
+      if (epoch !== sessionEpoch) throw new SessionChangedError();
+    }
 
     const isAuthenticated = computed(() => Boolean(accessToken.value && userInfo.value));
     const username = computed(() => userInfo.value?.username || "");
@@ -72,6 +86,7 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
     }
 
     function clearState() {
+      invalidatePendingAuth();
       accessToken.value = "";
       expiresIn.value = 0;
       userInfo.value = null;
@@ -79,8 +94,6 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
       sessionValidatedAt.value = 0;
       tenantOperations.value = null;
       operatorState = null;
-      refreshInFlight = null;
-      sessionValidationInFlight = null;
       stopAutoRefresh();
       stopTenantOperationsTimer();
     }
@@ -116,6 +129,7 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
 
     function restoreOperatorState() {
       if (!operatorState) return false;
+      invalidatePendingAuth();
       accessToken.value = operatorState.accessToken;
       expiresIn.value = operatorState.expiresIn;
       userInfo.value = operatorState.userInfo;
@@ -138,6 +152,8 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
         userInfo: userInfo.value,
         sessionValidatedAt: sessionValidatedAt.value
       };
+      invalidatePendingAuth();
+      const epoch = sessionEpoch;
       stopAutoRefresh();
       accessToken.value = token.accessToken;
       expiresIn.value = token.expiresIn;
@@ -146,8 +162,9 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
       sessionValidatedAt.value = 0;
       try {
         await fetchUserInfo();
+        requireCurrentSession(epoch);
       } catch (error) {
-        restoreOperatorState();
+        if (epoch === sessionEpoch) restoreOperatorState();
         throw error;
       }
 
@@ -165,8 +182,16 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
     }
 
     async function fetchUserInfo() {
+      const epoch = sessionEpoch;
+      const sequence = ++profileReadSequence;
       try {
         const response = await options.getCurrentUser();
+        requireCurrentSession(epoch);
+        if (sequence !== profileReadSequence) {
+          // Never apply a late profile or its authorization verdict.
+          if (userInfo.value) return userInfo.value;
+          throw new Error("用户信息请求已被替换");
+        }
         if (!options.expectedUserTypes.includes(response.userType)) {
           clear();
           throw new Error("当前账号无权访问该平台");
@@ -176,14 +201,18 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
         persist();
         return response;
       } catch (error) {
-        sessionValidatedAt.value = 0;
+        if (epoch === sessionEpoch && sequence === profileReadSequence) {
+          sessionValidatedAt.value = 0;
+        }
         throw error;
       }
     }
 
     async function ensureSession(sessionOptions: EnsureSessionOptions = {}) {
+      const epoch = sessionEpoch;
       if (!accessToken.value) {
         await refreshAccessToken();
+        requireCurrentSession(epoch);
       }
       if (!sessionOptions.force && userInfo.value && Date.now() - sessionValidatedAt.value < SESSION_VALIDATION_TTL_MS) {
         return userInfo.value;
@@ -191,8 +220,9 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
       if (sessionValidationInFlight) {
         return sessionValidationInFlight;
       }
-      sessionValidationInFlight = fetchUserInfo()
+      const pending = fetchUserInfo()
         .catch((error) => {
+          requireCurrentSession(epoch);
           if (userInfo.value && !isSessionInvalidError(error)) {
             sessionValidatedAt.value = Date.now();
             return userInfo.value;
@@ -200,9 +230,10 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
           throw error;
         })
         .finally(() => {
-          sessionValidationInFlight = null;
+          if (sessionValidationInFlight === pending) sessionValidationInFlight = null;
         });
-      return sessionValidationInFlight;
+      sessionValidationInFlight = pending;
+      return pending;
     }
 
     async function login(username: string, password: string) {
@@ -210,7 +241,9 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
         throw new Error("password login is not configured");
       }
       clearState();
+      const epoch = sessionEpoch;
       const token = await options.login(username, password);
+      requireCurrentSession(epoch);
       if (token.mfaRequired) {
         if (!token.mfaChallengeToken) throw new Error("MFA challenge missing");
         mfaChallengeToken.value = token.mfaChallengeToken;
@@ -221,8 +254,9 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
       persist();
       try {
         await fetchUserInfo();
+        requireCurrentSession(epoch);
       } catch (error) {
-        clear();
+        if (epoch === sessionEpoch) clear();
         throw error;
       }
       startAutoRefresh();
@@ -231,15 +265,19 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
 
     async function verifyMFA(code: string) {
       if (!options.verifyMFA || !mfaChallengeToken.value) throw new Error("MFA challenge missing");
+      invalidatePendingAuth();
+      const epoch = sessionEpoch;
       const token = await options.verifyMFA(mfaChallengeToken.value, code);
+      requireCurrentSession(epoch);
       accessToken.value = token.accessToken;
       expiresIn.value = token.expiresIn;
       mfaChallengeToken.value = "";
       persist();
       try {
         await fetchUserInfo();
+        requireCurrentSession(epoch);
       } catch (error) {
-        clear();
+        if (epoch === sessionEpoch) clear();
         throw error;
       }
       startAutoRefresh();
@@ -247,24 +285,32 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
     }
 
     async function refreshAccessToken() {
+      if (isTenantOperations.value) throw new Error("租户代运维会话不可刷新");
       if (refreshInFlight) {
         return refreshInFlight;
       }
-      refreshInFlight = withRefreshLock(`${options.storagePrefix}:refresh-lock`, async () => options.refreshToken())
+      const epoch = sessionEpoch;
+      const pending = withRefreshLock(`${options.storagePrefix}:refresh-lock`, async () => {
+        requireCurrentSession(epoch);
+        return options.refreshToken();
+      })
         .then((token) => {
+          requireCurrentSession(epoch);
           accessToken.value = token.accessToken;
           expiresIn.value = token.expiresIn;
           startAutoRefresh();
           return token;
         })
         .catch((error) => {
+          requireCurrentSession(epoch);
           clear();
           throw error;
         })
         .finally(() => {
-          refreshInFlight = null;
+          if (refreshInFlight === pending) refreshInFlight = null;
         });
-      return refreshInFlight;
+      refreshInFlight = pending;
+      return pending;
     }
 
     async function reauthenticate(password: string, code = "") {
@@ -279,6 +325,9 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
         restoreOperatorState();
         return false;
       }
+      invalidatePendingAuth();
+      const epoch = sessionEpoch;
+      stopAutoRefresh();
       const redirectUrl = resolveLogoutRedirectUrl(options.logoutRedirectUrl);
       try {
         if (!accessToken.value) {
@@ -288,14 +337,16 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
             // There may simply be no active HttpOnly session to revoke.
           }
         }
-        if (accessToken.value) {
+        if (epoch === sessionEpoch && accessToken.value) {
           await options.logout();
         }
       } finally {
-        clear();
-        if (redirectUrl && typeof window !== "undefined") {
-          window.location.assign(redirectUrl);
-          return true;
+        if (epoch === sessionEpoch) {
+          clear();
+          if (redirectUrl && typeof window !== "undefined") {
+            window.location.assign(redirectUrl);
+            return true;
+          }
         }
       }
       return false;
@@ -319,6 +370,7 @@ export function createPortalAuthStore(options: AuthStoreOptions) {
       tenantOperations,
       isTenantOperations,
       isAuthenticated,
+      getSessionEpoch: () => sessionEpoch,
       init,
       clear,
       login,

@@ -63,7 +63,7 @@ func asBool(raw json.RawMessage) (bool, bool) {
 
 // asFloat 解码数字为 float64。
 func asFloat(raw json.RawMessage) (float64, bool) {
-	if len(raw) == 0 {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
 		return 0, false
 	}
 	var f float64
