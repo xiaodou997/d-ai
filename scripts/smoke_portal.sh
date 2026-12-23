@@ -20,4 +20,9 @@ asset=$(grep -oE 'assets/[^" ]+\.(js|css)' "$dist/index.html" | sed -n '1p' || t
   echo "portal smoke: checksum manifest is missing" >&2
   exit 1
 }
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$dist" && sha256sum -c SHA256SUMS >/dev/null)
+else
+  (cd "$dist" && shasum -a 256 -c SHA256SUMS >/dev/null)
+fi
 echo "portal smoke: static artifact passed ($dist)"
