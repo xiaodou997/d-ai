@@ -1063,11 +1063,12 @@ export const platformAdminApi = {
       baseUrl: apiBaseUrl
     }).then(toAdminRechargeOrders);
   },
-  getAdminRechargeOrder(orderId: string) {
+  getAdminRechargeOrder(orderId: string, signal?: AbortSignal) {
     return typedRequest<"admin-get-recharge-order">({
       method: "GET",
       path: `/api/v1/admin/recharge-orders/${encodeURIComponent(orderId)}`,
       pathParams: { orderId },
+      signal,
       headers: apiHeaders,
       baseUrl: apiBaseUrl
     }).then(toAdminRechargeOrder);

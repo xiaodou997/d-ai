@@ -4,7 +4,7 @@
     <PortalPagePanel
       :icon="ReceiptText"
       :breadcrumbs="[{ label: '资金中心' }, { label: '充值订单' }]"
-      description="统一查看手动充值、微信支付、退款和额度冲正状态。"
+      description="核对付款、到账和退款凭证。AI 使用费请在使用记录中查询。"
     >
       <template #filters>
         <DsFilterBar>
@@ -13,6 +13,7 @@
               v-model="query.keyword"
               class="filter-keyword"
               placeholder="订单号、租户或用户"
+              aria-label="搜索充值订单"
               clearable
               @keyup.enter="search"
             >
@@ -46,7 +47,7 @@
               <el-option label="未到账" value="pending" />
               <el-option label="已到账" value="credited" />
               <el-option label="部分撤回" value="partially_reversed" />
-              <el-option label="已撤回 / 冲正" value="reversed" />
+              <el-option label="已撤回或收回" value="reversed" />
             </el-select>
           </DsFilterField>
           <DsFilterField label="退款状态">
@@ -64,7 +65,13 @@
         </DsFilterBar>
       </template>
 
+      <div v-if="listError" class="order-alert" role="alert">
+        订单列表暂时无法读取，请重新查询。
+        <el-button size="small" @click="refresh">重新查询</el-button>
+      </div>
       <DsTable
+        v-else
+        class="order-table"
         :frame="false"
         :columns="columns"
         :rows="rows"
@@ -129,10 +136,14 @@
         <template #cell-actions="{ row }">
           <div class="row-actions">
             <el-tooltip content="查看详情" placement="top">
-              <el-button link type="primary" aria-label="查看详情" @click="openDetail(row)"><PanelRightOpen :size="17" /></el-button>
+              <el-button link type="primary" aria-label="查看详情" :disabled="orderBusy" @click="openDetail(row)"
+                >详情</el-button
+              >
             </el-tooltip>
             <el-tooltip v-if="canSync(row)" content="同步支付状态" placement="top">
-              <el-button link type="primary" aria-label="同步支付状态" @click="syncOrder(row)"><RefreshCw :size="17" /></el-button>
+              <el-button link type="primary" aria-label="同步支付状态" :disabled="orderBusy" @click="syncOrder(row)"
+                ><RefreshCw :size="17"
+              /></el-button>
             </el-tooltip>
           </div>
         </template>
@@ -140,6 +151,7 @@
 
       <template #pagination>
         <DsPagination
+          v-if="!listError"
           :page="page"
           :page-size="pageSize"
           :total="total"
@@ -154,10 +166,24 @@
       title="充值订单详情"
       :subtitle="detail?.orderId"
       width="min(720px, 100vw)"
-      @close="drawerOpen = false"
+      @close="closeDetail"
     >
       <div v-if="detailLoading" class="detail-loading"><DsSkeleton :rows="8" /></div>
+      <div v-else-if="detailError" class="order-alert" role="alert">
+        {{ detailError }}
+        <el-button v-if="selectedOrder" size="small" @click="openDetail(selectedOrder)">重试读取订单</el-button>
+      </div>
       <div v-else-if="detail" class="detail-content">
+        <div class="order-guide">
+          <strong>{{ partyText(detail) }}</strong>
+          <p>{{ rechargeAdvice(detail) }}</p>
+          <p v-if="review?.issue || actionIssue" role="alert" class="order-alert">{{ actionIssue || review?.issue }}</p>
+          <RouterLink
+            v-if="detail.paymentStatus === 'paid' && detail.fulfillmentStatus === 'credited'"
+            to="/admin/ai/usage?lookup=1"
+            >查 AI 使用记录</RouterLink
+          >
+        </div>
         <section class="detail-section detail-summary">
           <div>
             <span class="detail-label">支付状态</span>
@@ -220,10 +246,10 @@
               <dl v-if="credit.refundId" class="credit-metrics credit-metrics--refund">
                 <div><dt>原到账</dt><dd>{{ formatMicroUSD(credit.creditAmountMicroUsd) }}</dd></div>
                 <div><dt>收回可用额度</dt><dd>{{ formatMicroUSD(credit.refundAvailableMicroUsd) }}</dd></div>
-                <div><dt>消费/清欠冲正</dt><dd>{{ formatMicroUSD(credit.refundNonAvailableMicroUsd) }}</dd></div>
-                <div><dt>已过期未重复扣</dt><dd>{{ formatMicroUSD(credit.refundExpiredMicroUsd) }}</dd></div>
+                <div><dt>收回已消费或抵欠额度</dt><dd>{{ formatMicroUSD(credit.refundNonAvailableMicroUsd) }}</dd></div>
+                <div><dt>过期部分不再扣除</dt><dd>{{ formatMicroUSD(credit.refundExpiredMicroUsd) }}</dd></div>
                 <div><dt>账户实际扣减</dt><dd>{{ formatMicroUSD(credit.refundAccountDebitMicroUsd) }}</dd></div>
-                <div><dt>冲正后余额</dt><dd :class="{ 'debt-value': credit.refundBalanceAfterMicroUsd < 0 }">{{ formatMicroUSD(credit.refundBalanceAfterMicroUsd) }}</dd></div>
+                <div><dt>收回后余额</dt><dd :class="{ 'debt-value': credit.refundBalanceAfterMicroUsd < 0 }">{{ formatMicroUSD(credit.refundBalanceAfterMicroUsd) }}</dd></div>
               </dl>
               <dl v-else class="credit-metrics">
                 <div><dt>到账</dt><dd>{{ formatMicroUSD(credit.creditAmountMicroUsd) }}</dd></div>
@@ -246,59 +272,149 @@
       </div>
 
       <template #footer>
-        <el-button v-if="detail && canSync(detail)" :loading="syncing" @click="syncOrder(detail)"><RefreshCw :size="16" />同步支付状态</el-button>
-        <el-button v-if="detail && canRefund(detail)" type="danger" @click="openRefund(detail)"><BanknoteArrowDown :size="16" />登记退款并冲正</el-button>
-        <el-button v-else-if="detail?.method === 'manual' && detail.fulfillmentStatus === 'credited'" type="danger" @click="openReverse(detail)"><Undo2 :size="16" />撤回额度</el-button>
+        <el-button v-if="detail && canSync(detail)" :disabled="orderBusy" :loading="syncing" @click="syncOrder(detail)"
+          ><RefreshCw :size="16" />同步支付状态</el-button
+        >
+        <el-button v-if="review?.issue || actionIssue" @click="reloadOrder" :disabled="orderBusy"
+          >核对最新状态</el-button
+        >
+        <el-button
+          v-else-if="detail && canRefund(detail)"
+          :disabled="orderBusy"
+          type="danger"
+          @click="openRefund(detail)"
+          ><BanknoteArrowDown :size="16" />登记已完成退款</el-button
+        >
+        <el-button
+          v-else-if="detail?.method === 'manual' && detail.fulfillmentStatus === 'credited'"
+          :disabled="orderBusy"
+          type="danger"
+          @click="openReverse(detail)"
+          ><Undo2 :size="16" />撤回额度</el-button
+        >
       </template>
     </DsDrawer>
 
-    <el-dialog v-model="reverseDialogOpen" title="确认撤回额度" width="520px" :close-on-click-modal="false" append-to-body>
+    <el-dialog
+      v-model="reverseDialogOpen"
+      title="确认撤回额度"
+      width="min(520px, 94vw)"
+      :show-close="!reversing"
+      :close-on-press-escape="!reversing"
+      :close-on-click-modal="false"
+      append-to-body
+    >
       <div v-if="reverseTarget" class="reverse-content">
         <div class="reverse-warning">
-          此操作仅用于没有在线支付的手动充值，回收目标账户额度包中的剩余额度；已经消费的部分不会形成额外欠费。
+          只撤回这笔手动充值的剩余额度，不会向客户打款。已使用或过期的部分不会再扣一次。
         </div>
         <dl class="reverse-summary">
-          <div><dt>订单</dt><dd class="mono">{{ reverseTarget.orderId }}</dd></div>
-          <div><dt>原始到账</dt><dd>{{ formatMicroUSD(primaryCredit(reverseTarget)?.creditAmountMicroUsd ?? reverseTarget.creditedAmountMicroUsd) }}</dd></div>
-          <div><dt>已消费</dt><dd>{{ formatMicroUSD(consumedPrimaryCredit(reverseTarget)) }}</dd></div>
-          <div><dt>预计回收</dt><dd class="reclaim-value">{{ formatMicroUSD(primaryCredit(reverseTarget)?.remainingAmountMicroUsd ?? reverseTarget.creditedAmountMicroUsd) }}</dd></div>
+          <div>
+            <dt>充值对象</dt>
+            <dd>{{ partyText(reverseTarget) }}</dd>
+          </div>
+          <div>
+            <dt>订单</dt>
+            <dd class="mono">{{ reverseTarget.orderId }}</dd>
+          </div>
+          <div>
+            <dt>原始到账</dt>
+            <dd>{{ formatMicroUSD(reverseTarget.creditedAmountMicroUsd) }}</dd>
+          </div>
+          <div>
+            <dt>不再扣除</dt>
+            <dd>
+              {{
+                formatMicroUSD(reverseImpact ? reverseTarget.creditedAmountMicroUsd - reverseImpact.available : null)
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt>预计回收</dt>
+            <dd class="reclaim-value">{{ formatMicroUSD(reverseImpact?.available) }}</dd>
+          </div>
         </dl>
         <el-form label-position="top">
           <el-form-item label="撤回原因" required>
-            <el-input v-model="reverseReason" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="记录本次额度撤回的业务原因" />
+            <el-input
+              v-model="reverseReason"
+              :disabled="reversing || !!actionIssue"
+              type="textarea"
+              :rows="3"
+              maxlength="500"
+              show-word-limit
+              placeholder="记录本次额度撤回的业务原因"
+            />
           </el-form-item>
         </el-form>
       </div>
       <template #footer>
-        <el-button @click="reverseDialogOpen = false">取消</el-button>
-        <el-button type="danger" :loading="reversing" @click="confirmReverse">确认撤回额度</el-button>
+        <p v-if="actionIssue" class="order-alert" role="alert">{{ actionIssue }}</p>
+        <el-button :disabled="reversing" @click="reverseDialogOpen = false">取消</el-button>
+        <el-button v-if="actionIssue" type="primary" @click="reloadOrder">核对最新状态</el-button>
+        <el-button v-else type="danger" :loading="reversing" :disabled="!reverseReason.trim()" @click="confirmReverse"
+          >确认撤回额度</el-button
+        >
       </template>
     </el-dialog>
 
-    <el-dialog v-model="refundDialogOpen" title="登记已完成退款并整单冲正" width="640px" :close-on-click-modal="false" append-to-body>
+    <el-dialog
+      v-model="refundDialogOpen"
+      title="登记已完成的充值退款"
+      width="min(640px, 94vw)"
+      :show-close="!refunding"
+      :close-on-press-escape="!refunding"
+      :close-on-click-modal="false"
+      append-to-body
+    >
       <div v-if="refundTarget" class="refund-content">
         <div class="refund-warning">
-          仅在退款资金已经实际退回后执行。确认后将同时冲正用户到账额度和租户收入额度，已消费或曾用于清欠的部分可能使账户形成负余额。
+          这里不会向客户打款。请先在微信或线下完成退款，再登记凭证。确认后将收回本单到账额度及相关租户收入，已使用的额度可能造成账户欠费。
         </div>
         <dl class="refund-order-summary">
-          <div><dt>支付订单</dt><dd class="mono">{{ refundTarget.orderId }}</dd></div>
-          <div><dt>原支付金额</dt><dd>{{ formatPaid(refundTarget.paidAmountMinor) }}</dd></div>
-          <div><dt>用户到账</dt><dd>{{ formatMicroUSD(refundTarget.creditedAmountMicroUsd) }}</dd></div>
-          <div v-if="refundTarget.tenantIncomeMicroUsd > 0"><dt>租户收入</dt><dd>{{ formatMicroUSD(refundTarget.tenantIncomeMicroUsd) }}</dd></div>
+          <div>
+            <dt>充值对象</dt>
+            <dd>{{ partyText(refundTarget) }}</dd>
+          </div>
+          <div>
+            <dt>支付订单</dt>
+            <dd class="mono">{{ refundTarget.orderId }}</dd>
+          </div>
+          <div>
+            <dt>原支付金额</dt>
+            <dd>{{ formatPaid(refundTarget.paidAmountMinor) }}</dd>
+          </div>
+          <div>
+            <dt>{{ refundTarget.targetType === "tenant" ? "租户到账" : "用户到账" }}</dt>
+            <dd>{{ formatMicroUSD(refundTarget.creditedAmountMicroUsd) }}</dd>
+          </div>
+          <div v-if="refundTarget.tenantIncomeMicroUsd > 0">
+            <dt>租户收入</dt>
+            <dd>{{ formatMicroUSD(refundTarget.tenantIncomeMicroUsd) }}</dd>
+          </div>
         </dl>
-        <div v-if="refundTarget.credits?.length" class="refund-impact-list">
-          <div v-for="credit in refundTarget.credits" :key="credit.balanceOrderId" class="refund-impact-row">
-            <div><strong>{{ credit.primary ? "目标到账额度" : "关联租户收入" }}</strong><span class="secondary-text">{{ credit.balanceOrderId }}</span></div>
-            <span>预计扣减 {{ formatMicroUSD(estimatedRefundDebit(credit)) }}</span>
+        <div v-if="review?.impacts.length" class="refund-impact-list">
+          <div v-for="credit in review.impacts" :key="credit.balanceOrderId" class="refund-impact-row">
+            <div>
+              <strong>{{ credit.primary ? "目标到账额度" : "关联租户收入" }}</strong
+              ><span class="secondary-text">{{ credit.balanceOrderId }}</span>
+            </div>
+            <span>预计扣减 {{ formatMicroUSD(credit.estimatedDebit) }}</span>
           </div>
         </div>
-        <el-form label-position="top">
+        <el-form label-position="top" :disabled="refunding || !!actionIssue">
           <div class="refund-form-grid">
             <el-form-item label="退款方式" required>
               <el-segmented v-model="refundForm.method" :options="refundMethodOptions" />
             </el-form-item>
             <el-form-item label="退款完成时间" required>
-              <el-date-picker :popper-options="viewportPopperOptions" v-model="refundForm.refundedAt" type="datetime" placeholder="选择退款完成时间" :disabled-date="disableFutureDate" />
+              <el-date-picker
+                :popper-options="viewportPopperOptions"
+                v-model="refundForm.refundedAt"
+                type="datetime"
+                placeholder="选择退款完成时间"
+                :disabled-date="disableFutureDate"
+              />
             </el-form-item>
             <el-form-item :label="refundForm.method === 'wechat' ? '商户退款单号' : '线下退款凭证号'" required>
               <el-input v-model="refundForm.refundReference" maxlength="128" placeholder="用于退款对账" />
@@ -308,16 +424,47 @@
             </el-form-item>
           </div>
           <el-form-item label="退款原因" required>
-            <el-input v-model="refundForm.reason" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="记录退款与冲正原因" />
+            <el-input
+              v-model="refundForm.reason"
+              type="textarea"
+              :rows="2"
+              maxlength="500"
+              show-word-limit
+              placeholder="说明退款原因，避免填写客户隐私"
+            />
           </el-form-item>
           <el-form-item label="备注">
-            <el-input v-model="refundForm.note" type="textarea" :rows="2" maxlength="1000" show-word-limit placeholder="可记录线下经办信息或其他说明" />
+            <el-input
+              v-model="refundForm.note"
+              type="textarea"
+              :rows="2"
+              maxlength="1000"
+              show-word-limit
+              placeholder="可记录线下经办信息或其他说明"
+            />
           </el-form-item>
         </el-form>
       </div>
       <template #footer>
-        <el-button @click="refundDialogOpen = false">取消</el-button>
-        <el-button type="danger" :loading="refunding" @click="confirmRefund">确认已退款并整单冲正</el-button>
+        <div class="confirm-recharge">
+          <p v-if="actionIssue" class="order-alert" role="alert">{{ actionIssue }}</p>
+          <template v-else-if="refundTarget">
+            <p class="receipt-summary">
+              {{ partyText(refundTarget) }} · 整笔退款 {{ formatPaid(refundTarget.paidAmountMinor) }} · 仅登记，不打款
+            </p>
+            <label class="payment-verified">
+              <input type="checkbox" v-model="paymentVerified" :disabled="refunding" />
+              我已核对凭证，确认款项已退回客户
+            </label>
+          </template>
+          <div>
+            <el-button :disabled="refunding" @click="refundDialogOpen = false">取消</el-button>
+            <el-button v-if="actionIssue" type="primary" @click="reloadOrder">核对最新状态</el-button>
+            <el-button v-else type="danger" :loading="refunding" :disabled="!paymentVerified" @click="confirmRefund"
+              >登记并收回额度</el-button
+            >
+          </div>
+        </div>
       </template>
     </el-dialog>
   </div>
@@ -325,13 +472,15 @@
 
 <script setup lang="ts">
 import { viewportPopperOptions } from "@/shared/ui";
-import { defineComponent, h, reactive, ref } from "vue";
+import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { rechargeAdvice, reviewRecharge, sameRechargeImpact } from "./rechargeReview";
 import { ElMessage } from "element-plus";
-import { BanknoteArrowDown, Copy, PanelRightOpen, ReceiptText, RefreshCw, RotateCcw, Search, Undo2 } from "lucide-vue-next";
+import { BanknoteArrowDown, Copy, ReceiptText, RefreshCw, RotateCcw, Search, Undo2 } from "lucide-vue-next";
 import { platformAdminApi } from "@/api/platformAdmin";
 import type { AdminRechargeOrder, RechargeCreditDetail } from "@/api/types/admin";
 import { PortalPagePanel, useListPage } from "@/platform";
-import { formatDisplayMicroUSD as formatMicroUSD } from "@/shared/currency";
+import { MICRO_USD_PER_USD } from "@/shared/currency";
+
 import {
   DsDrawer,
   DsFilterBar,
@@ -342,6 +491,18 @@ import {
   DsTag,
   type DsTableColumn
 } from "@/shared/ui";
+
+const amountFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6
+});
+function formatMicroUSD(value?: number | null) {
+  return value != null && Number.isSafeInteger(value)
+    ? amountFormatter.format(value / MICRO_USD_PER_USD)
+    : "金额待核实";
+}
 
 const columns: DsTableColumn[] = [
   { key: "orderId", title: "业务单号", width: 205 },
@@ -355,39 +516,53 @@ const columns: DsTableColumn[] = [
 ];
 
 const {
-  rows, total, loading, page, pageSize, query, refresh, search, resetQuery,
-  handlePageChange, handlePageSizeChange
-} = useListPage<{
-  keyword: string;
-  method: "" | "manual" | "online";
-  targetType: "" | "tenant" | "user";
-  paymentStatus: string;
-  fulfillmentStatus: string;
-  refundStatus: "" | "none" | "refunded" | "not_applicable";
-}, AdminRechargeOrder>({
+  rows,
+  total,
+  loading,
+  error: listError,
+  page,
+  pageSize,
+  query,
+  refresh,
+  search,
+  resetQuery,
+  handlePageChange,
+  handlePageSizeChange
+} = useListPage<
+  {
+    keyword: string;
+    method: "" | "manual" | "online";
+    targetType: "" | "tenant" | "user";
+    paymentStatus: string;
+    fulfillmentStatus: string;
+    refundStatus: "" | "none" | "refunded" | "not_applicable";
+  },
+  AdminRechargeOrder
+>({
   initialQuery: { keyword: "", method: "", targetType: "", paymentStatus: "", fulfillmentStatus: "", refundStatus: "" },
   pageSize: 20,
   fetcher: async (params) => {
-    try {
-      const data = await platformAdminApi.listAdminRechargeOrders({
-        keyword: params.keyword || undefined,
-        method: params.method || undefined,
-        targetType: params.targetType || undefined,
-        paymentStatus: params.paymentStatus || undefined,
-        fulfillmentStatus: params.fulfillmentStatus || undefined,
-        refundStatus: params.refundStatus || undefined,
-        page: params.page,
-        size: params.pageSize
-      });
-      return { items: data.items || [], total: data.total || 0 };
-    } catch (error) {
-      ElMessage.error("获取充值订单失败");
-      throw error;
-    }
+    const data = await platformAdminApi.listAdminRechargeOrders({
+      keyword: params.keyword || undefined,
+      method: params.method || undefined,
+      targetType: params.targetType || undefined,
+      paymentStatus: params.paymentStatus || undefined,
+      fulfillmentStatus: params.fulfillmentStatus || undefined,
+      refundStatus: params.refundStatus || undefined,
+      page: params.page,
+      size: params.pageSize
+    });
+    return { items: data.items || [], total: data.total || 0 };
   }
 });
 
 const drawerOpen = ref(false);
+const selectedOrder = ref<AdminRechargeOrder | null>(null);
+const detailError = ref("");
+const actionIssue = ref("");
+const paymentVerified = ref(false);
+let reader: AbortController | undefined;
+let disposed = false;
 const detailLoading = ref(false);
 const detail = ref<AdminRechargeOrder | null>(null);
 const syncing = ref(false);
@@ -411,6 +586,22 @@ const refundForm = reactive({
   note: ""
 });
 
+const review = computed(() => {
+  const order = detail.value;
+  if (!order || !(canRefund(order) || (order.method === "manual" && order.fulfillmentStatus === "credited")))
+    return null;
+  return reviewRecharge(order);
+});
+const reverseImpact = computed(() => review.value?.impacts.find((item) => item.primary));
+const orderBusy = computed(() => syncing.value || refunding.value || reversing.value);
+watch(
+  refundForm,
+  () => {
+    paymentVerified.value = false;
+  },
+  { flush: "sync" }
+);
+
 const DetailSection = defineComponent({
   props: { title: { type: String, required: true } },
   setup(props, { slots }) {
@@ -429,95 +620,190 @@ const DetailRow = defineComponent({
   },
   emits: ["copy"],
   setup(props, { emit }) {
-    return () => h("div", { class: "detail-row" }, [
-      h("dt", props.label),
-      h("dd", { class: { mono: props.mono, "detail-value--strong": props.strong, "detail-value--danger": props.danger } }, [
-        h("span", props.value),
-        props.copyable && props.value !== "—" ? h("button", { class: "copy-button", title: `复制${props.label}`, onClick: () => emit("copy") }, [h(Copy, { size: 13 })]) : null
-      ])
-    ]);
+    return () =>
+      h("div", { class: "detail-row" }, [
+        h("dt", props.label),
+        h(
+          "dd",
+          { class: { mono: props.mono, "detail-value--strong": props.strong, "detail-value--danger": props.danger } },
+          [
+            h("span", props.value),
+            props.copyable && props.value !== "—"
+              ? h("button", { class: "copy-button", title: `复制${props.label}`, onClick: () => emit("copy") }, [
+                  h(Copy, { size: 13 })
+                ])
+              : null
+          ]
+        )
+      ]);
   }
 });
 
+function closeDetail() {
+  if (orderBusy.value || refundDialogOpen.value || reverseDialogOpen.value) return;
+  reader?.abort();
+  drawerOpen.value = false;
+  detail.value = null;
+  selectedOrder.value = null;
+  detailError.value = "";
+}
+
+onBeforeUnmount(() => {
+  disposed = true;
+  reader?.abort();
+});
+
 async function openDetail(row: AdminRechargeOrder) {
+  if (orderBusy.value || disposed) return;
+  reader?.abort();
+  const current = (reader = new AbortController());
+  selectedOrder.value = row;
+  actionIssue.value = "";
   drawerOpen.value = true;
   detail.value = null;
+  detailError.value = "";
   detailLoading.value = true;
   try {
-    detail.value = await platformAdminApi.getAdminRechargeOrder(row.orderId);
-  } catch (error) {
-    ElMessage.error("获取订单详情失败");
-    drawerOpen.value = false;
+    const order = await platformAdminApi.getAdminRechargeOrder(row.orderId, current.signal);
+    if (current.signal.aborted) return;
+    if (order.orderId !== row.orderId) throw new Error("Unexpected order");
+    detail.value = order;
+  } catch {
+    if (!current.signal.aborted) detailError.value = "暂时无法读取这笔订单，请重新查询。";
   } finally {
-    detailLoading.value = false;
+    if (!current.signal.aborted) detailLoading.value = false;
   }
 }
 
 async function syncOrder(row: AdminRechargeOrder) {
+  if (orderBusy.value || !canSync(row)) return;
   syncing.value = true;
   try {
     const updated = await platformAdminApi.syncAdminRechargeOrder(row.orderId);
-    ElMessage.success(`同步完成：${paymentStatusText(updated.paymentStatus)}`);
+    if (disposed) return;
+    if (updated.orderId !== row.orderId) throw new Error("Unexpected order");
+    ElMessage.success("已同步支付状态，" + paymentStatusText(updated.paymentStatus));
     if (detail.value?.orderId === updated.orderId) detail.value = updated;
-    await refresh();
-  } catch (error: any) {
-    ElMessage.error(error?.detail || error?.message || "同步失败");
+    void refresh();
+  } catch {
+    if (!disposed) ElMessage.error("暂时无法同步支付状态，请稍后查询原订单。");
   } finally {
     syncing.value = false;
   }
 }
 
-async function openReverse(row: AdminRechargeOrder) {
+function reloadOrder() {
+  const row = selectedOrder.value;
+  if (!row || orderBusy.value) return;
+  actionIssue.value = "";
+  reverseDialogOpen.value = refundDialogOpen.value = false;
+  void openDetail(row);
+  void refresh();
+}
+
+function openReverse(row: AdminRechargeOrder) {
+  if (
+    !review.value ||
+    review.value.issue ||
+    actionIssue.value ||
+    orderBusy.value ||
+    row !== detail.value ||
+    row.method !== "manual" ||
+    row.fulfillmentStatus !== "credited"
+  )
+    return;
   reverseReason.value = "";
+  actionIssue.value = "";
   reverseTarget.value = row;
-  if (!row.credits) {
-    try {
-      reverseTarget.value = await platformAdminApi.getAdminRechargeOrder(row.orderId);
-    } catch (error) {
-      ElMessage.error("获取可撤回额度失败");
-      return;
-    }
-  }
   reverseDialogOpen.value = true;
 }
 
-async function confirmReverse() {
-  if (!reverseTarget.value) return;
-  if (!reverseReason.value.trim()) {
-    ElMessage.warning("请输入撤回原因");
-    return;
+// Re-read the immutable identifiers, amounts and available lots immediately
+// before a write. A changed order requires another review, never an auto-retry.
+async function confirmCurrentOrder(target: AdminRechargeOrder) {
+  const signal = reader?.signal;
+  if (disposed || signal?.aborted || !drawerOpen.value || detail.value !== target) return false;
+  try {
+    const latest = await platformAdminApi.getAdminRechargeOrder(target.orderId, signal);
+    if (disposed || signal?.aborted || detail.value !== target) return false;
+    if (!sameRechargeImpact(target, latest) || reviewRecharge(latest).issue) {
+      actionIssue.value = "订单状态或额度已变化，本次没有提交。请重新核对订单。";
+      return false;
+    }
+    return true;
+  } catch {
+    if (!disposed && !signal?.aborted) actionIssue.value = "未能核对最新订单，本次没有提交。请重新读取。";
+    return false;
   }
+}
+
+async function confirmReverse() {
+  const target = reverseTarget.value;
+  if (
+    !target ||
+    orderBusy.value ||
+    !reverseDialogOpen.value ||
+    actionIssue.value ||
+    target.method !== "manual" ||
+    target.fulfillmentStatus !== "credited"
+  )
+    return;
+  const reason = reverseReason.value.trim();
+  if (!reason) return;
   reversing.value = true;
   try {
-    const updated = await platformAdminApi.reverseAdminRechargeOrderCredit(reverseTarget.value.orderId, { reason: reverseReason.value.trim() });
+    if (!(await confirmCurrentOrder(target))) return;
+    const updated = await platformAdminApi.reverseAdminRechargeOrderCredit(target.orderId, { reason });
+    if (disposed) return;
+    if (updated.orderId !== target.orderId || !["partially_reversed", "reversed"].includes(updated.fulfillmentStatus)) {
+      throw new Error("Unconfirmed order");
+    }
     reverseDialogOpen.value = false;
-    detail.value = detail.value?.orderId === updated.orderId ? updated : detail.value;
-    ElMessage.success(updated.fulfillmentStatus === "partially_reversed" ? "剩余额度已回收，已消费部分保留" : "额度已撤回");
-    await refresh();
-  } catch (error: any) {
-    ElMessage.error(error?.detail || error?.message || "撤回失败");
+    detail.value = updated;
+    ElMessage.success(
+      updated.fulfillmentStatus === "partially_reversed" ? "剩余额度已回收，已消费部分保留" : "额度已撤回"
+    );
+    void refresh();
+  } catch {
+    if (!disposed) actionIssue.value = "暂时无法确认撤回结果，请先核对原订单，不要重复提交。";
   } finally {
     reversing.value = false;
   }
 }
 
-async function openRefund(row: AdminRechargeOrder) {
+function openRefund(row: AdminRechargeOrder) {
+  if (
+    !review.value ||
+    review.value.issue ||
+    actionIssue.value ||
+    orderBusy.value ||
+    !canRefund(row) ||
+    detail.value !== row
+  )
+    return;
   refundForm.method = "wechat";
   refundForm.refundReference = "";
   refundForm.channelRefundId = "";
   refundForm.refundedAt = new Date();
   refundForm.reason = "";
   refundForm.note = "";
-  try {
-    refundTarget.value = row.credits ? row : await platformAdminApi.getAdminRechargeOrder(row.orderId);
-    refundDialogOpen.value = true;
-  } catch {
-    ElMessage.error("获取退款冲正信息失败");
-  }
+  paymentVerified.value = false;
+  actionIssue.value = "";
+  refundTarget.value = row;
+  refundDialogOpen.value = true;
 }
 
 async function confirmRefund() {
-  if (!refundTarget.value) return;
+  const target = refundTarget.value;
+  if (
+    !target ||
+    orderBusy.value ||
+    !refundDialogOpen.value ||
+    actionIssue.value ||
+    !paymentVerified.value ||
+    !canRefund(target)
+  )
+    return;
   if (!refundForm.refundReference.trim() || !refundForm.reason.trim()) {
     ElMessage.warning("请填写退款单号和退款原因");
     return;
@@ -526,38 +812,41 @@ async function confirmRefund() {
     ElMessage.warning("请填写微信退款单号");
     return;
   }
-  if (!refundForm.refundedAt || refundForm.refundedAt.getTime() > Date.now()) {
-    ElMessage.warning("退款完成时间不能晚于当前时间");
+  if (
+    !refundForm.refundedAt ||
+    !Number.isFinite(refundForm.refundedAt.getTime()) ||
+    refundForm.refundedAt.getTime() > Date.now()
+  ) {
+    ElMessage.warning("请填写有效的退款完成时间，不能晚于当前时间");
     return;
   }
+  if (!target.paidAt || refundForm.refundedAt.getTime() < target.paidAt) {
+    ElMessage.warning("退款时间早于付款时间，请核对退款凭证");
+    return;
+  }
+  const receipt = {
+    method: refundForm.method,
+    refundReference: refundForm.refundReference.trim(),
+    channelRefundId: refundForm.method === "wechat" ? refundForm.channelRefundId.trim() : undefined,
+    refundedAt: refundForm.refundedAt.getTime(),
+    reason: refundForm.reason.trim(),
+    note: refundForm.note.trim() || undefined
+  };
   refunding.value = true;
   try {
-    const updated = await platformAdminApi.recordCompletedRechargeRefund(refundTarget.value.orderId, {
-      method: refundForm.method,
-      refundReference: refundForm.refundReference.trim(),
-      channelRefundId: refundForm.method === "wechat" ? refundForm.channelRefundId.trim() : undefined,
-      refundedAt: refundForm.refundedAt.getTime(),
-      reason: refundForm.reason.trim(),
-      note: refundForm.note.trim() || undefined
-    });
+    if (!(await confirmCurrentOrder(target)) || !paymentVerified.value) return;
+    const updated = await platformAdminApi.recordCompletedRechargeRefund(target.orderId, receipt);
+    if (disposed) return;
+    if (updated.orderId !== target.orderId || updated.refundStatus !== "refunded") throw new Error("Unconfirmed order");
     refundDialogOpen.value = false;
-    if (detail.value?.orderId === updated.orderId) detail.value = updated;
-    ElMessage.success("退款已登记，用户额度与租户收入已完成整单冲正");
-    await refresh();
-  } catch (error: any) {
-    ElMessage.error(error?.detail || error?.message || "退款冲正失败");
+    detail.value = updated;
+    ElMessage.success("退款已登记，相关账户额度已调整。请核对退款记录。");
+    void refresh();
+  } catch {
+    if (!disposed) actionIssue.value = "暂时无法确认登记结果。请先查看原订单，切勿重复退款。";
   } finally {
     refunding.value = false;
   }
-}
-
-function primaryCredit(order: AdminRechargeOrder) {
-  return order.credits?.find((credit) => credit.primary);
-}
-
-function consumedPrimaryCredit(order: AdminRechargeOrder) {
-  const credit = primaryCredit(order);
-  return credit ? consumedCredit(credit) : 0;
 }
 
 function canSync(order: AdminRechargeOrder) {
@@ -565,12 +854,12 @@ function canSync(order: AdminRechargeOrder) {
 }
 
 function canRefund(order: AdminRechargeOrder) {
-  return order.method === "online" && order.paymentStatus === "paid" && order.fulfillmentStatus === "credited" && order.refundStatus === "none";
-}
-
-function estimatedRefundDebit(credit: RechargeCreditDetail) {
-  const expired = credit.lotStatus === "expired" ? credit.remainingAmountMicroUsd : 0;
-  return Math.max(credit.creditAmountMicroUsd - expired, 0);
+  return (
+    order.method === "online" &&
+    order.paymentStatus === "paid" &&
+    order.fulfillmentStatus === "credited" &&
+    order.refundStatus === "none"
+  );
 }
 
 function disableFutureDate(value: Date) {
@@ -588,7 +877,8 @@ async function copyText(value?: string) {
 }
 
 function formatPaid(value?: number | null) {
-  return `$${(Number(value ?? 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (value == null || !Number.isSafeInteger(value) || value < 0) return "金额待核实";
+  return `$${(value / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function formatTime(value?: number | null) {
@@ -597,7 +887,7 @@ function formatTime(value?: number | null) {
 
 function partyText(order: AdminRechargeOrder) {
   return order.targetType === "user"
-    ? `${order.username || "未知用户"} · ${order.tenantName || order.tenantId}`
+    ? `${order.username || order.userId || "用户待核实"} · ${order.tenantName || order.tenantId}`
     : order.tenantName || order.tenantId;
 }
 
@@ -611,7 +901,7 @@ function orderTypeText(value: string) {
 }
 
 function channelText(value?: string) {
-  return ({ wechat_native: "微信 Native 支付", manual: "手动记账" } as Record<string, string>)[value || ""] || value || "—";
+  return ({ wechat_native: "微信扫码支付", manual: "手动记账" } as Record<string, string>)[value || ""] || value || "—";
 }
 
 function paymentStatusText(value: string) {
@@ -619,7 +909,7 @@ function paymentStatusText(value: string) {
 }
 
 function fulfillmentStatusText(value: string, refundStatus?: string, paymentStatus?: string) {
-  if (value === "reversed" && refundStatus === "refunded") return "已冲正";
+  if (value === "reversed" && refundStatus === "refunded") return "额度已收回";
   if (value === "pending" && paymentStatus === "closed") return "已关闭（未到账）";
   if (value === "pending" && paymentStatus === "expired") return "已过期（未到账）";
   return ({ pending: "待到账", credited: "已到账", partially_reversed: "部分撤回", reversed: "已撤回" } as Record<string, string>)[value] || value;
@@ -641,7 +931,7 @@ function fulfillmentTone(value: string, paymentStatus?: string): Tone {
 }
 
 function creditStatusText(credit: RechargeCreditDetail) {
-  if (credit.refundId) return "已冲正";
+  if (credit.refundId) return "额度已收回";
   if (credit.status === "reversed") return credit.lostAmountMicroUsd > 0 ? "部分撤回" : "已撤回";
   return ({ available: "可用", depleted: "已耗尽", expired: "已过期", revoked: "已撤回", no_lot: "无可用额度包" } as Record<string, string>)[credit.lotStatus] || "有效";
 }
@@ -653,6 +943,73 @@ function consumedCredit(credit: RechargeCreditDetail) {
 </script>
 
 <style scoped>
+.order-guide {
+  display: grid;
+  gap: 8px;
+  background: var(--ds-accent-soft);
+  border-radius: var(--ds-radius-control);
+  padding: 14px 16px;
+  line-height: 1.65;
+  color: var(--ds-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.order-guide p,
+.order-alert {
+  margin: 0;
+}
+.order-guide a {
+  color: var(--ds-accent);
+}
+.order-alert {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  text-align: left;
+  color: var(--ds-danger);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.confirm-recharge {
+  display: grid;
+  gap: 10px;
+}
+.receipt-summary {
+  color: var(--ds-ink);
+  font-weight: 600;
+  line-height: 1.5;
+  font-size: 13px;
+  margin: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.payment-verified {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--ds-ink);
+  line-height: 1.6;
+}
+.payment-verified input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  accent-color: var(--ds-accent);
+  margin: 3px 0 0;
+}
+.order-table :deep(.ds-table__th:last-child),
+.order-table :deep(.ds-table__td:last-child) {
+  position: sticky;
+  right: 0;
+  background: var(--ds-panel);
+  border-inline-start: 1px solid var(--ds-line);
+}
+.order-table :deep(.ds-table__th:last-child) {
+  z-index: 2;
+}
 .recharge-orders-page { display: flex; flex-direction: column; gap: 20px; }
 .filter-keyword { width: min(260px, 100%); }
 .filter-select { width: 140px; }

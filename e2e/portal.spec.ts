@@ -885,7 +885,7 @@ test("customer recharge and subscription update the account balance", async ({ p
   expect(errors).toEqual([]);
 });
 
-test("admin refund workflow records a completed refund and reversal", async ({ page }) => {
+test("admin refund workflow records a completed refund and reversal", async ({ page },info) => {
   test.skip(!useMockApi, "uses deterministic refund fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
@@ -894,12 +894,27 @@ test("admin refund workflow records a completed refund and reversal", async ({ p
   await page.getByRole("button", { name: "查看详情" }).click();
   const drawer = page.getByRole("dialog", { name: "充值订单详情" });
   await expect(drawer).toBeVisible();
-  await drawer.getByRole("button", { name: "登记退款并冲正" }).click();
-  const refundDialog = page.getByRole("dialog", { name: "登记已完成退款并整单冲正" });
+  await drawer.getByRole("button", { name: "登记已完成退款" }).click();
+  const refundDialog = page.getByRole("dialog", { name: "登记已完成的充值退款" });
   await refundDialog.getByLabel("商户退款单号").fill("e2e-refund-reference");
   await refundDialog.getByLabel("微信退款单号").fill("e2e-channel-refund");
   await refundDialog.getByLabel("退款原因").fill("E2E 用户退款");
-  await refundDialog.getByRole("button", { name: "确认已退款并整单冲正" }).click();
+  const submit = refundDialog.getByRole("button",{name:"登记并收回额度",exact:true});
+  await expect(refundDialog).toContainText("这里不会向客户打款");
+  await expect(refundDialog).toContainText("预计扣减 $1.00");
+  await expect(refundDialog).toContainText("整笔退款 $5.00");
+  await expect(refundDialog).toContainText("e2e-customer");
+  await expect(submit).toBeDisabled();
+  const proof = refundDialog.getByRole("checkbox",{name:"我已核对凭证，确认款项已退回客户"});
+  await proof.check();
+  await expect(submit).toBeEnabled();
+  await refundDialog.getByLabel("退款原因").fill("E2E 用户退款修订");
+  await expect(proof).not.toBeChecked();
+  await refundDialog.getByLabel("退款原因").fill("E2E 用户退款");
+  expect(state.adminRefunded).toBe(false);
+  await proof.check();
+  await page.screenshot({path:info.outputPath("recharge-confirm.png"),animations:"disabled"});
+  await submit.click();
   await expect.poll(() => state.adminRefunded).toBe(true);
   await expect(drawer.getByText("已退款", { exact: true }).first()).toBeVisible();
   const refundRequest = state.requests.find((request) => request.path.endsWith("/refund-reversal"));
@@ -910,6 +925,142 @@ test("admin refund workflow records a completed refund and reversal", async ({ p
     reason: "E2E 用户退款"
   });
   expect(errors).toEqual([]);
+});
+
+for (const problem of ["stale", "uncertain", "unavailable"] as const) {
+  test(`admin refund workflow checks original receipt after ${problem} state`, async ({ page }) => {
+    test.skip(!useMockApi, "uses simulated payment receipts only");
+    const state = await loginAs(page, roles[1], "/admin/settlement/recharges");
+    let reads = 0;
+    let writes = 0;
+    const path = "**/api/v1/admin/recharge-orders/e2e-refund-order";
+    await page.route(path, async route => {
+      reads++;
+      if (reads === 2 && problem === "stale") state.adminRefunded = true;
+      if (reads === 2 && problem === "unavailable") {
+        return fulfillJson(route, { detail: "internal detail must stay private" }, 503);
+      }
+      await fulfillJson(route, adminRechargeOrderFixture(state));
+    });
+    await page.route(path + "/refund-reversal", async route => {
+      writes++;
+      state.adminRefunded = true;
+      await route.abort("failed");
+    });
+    await page.getByRole("button", { name: "查看详情" }).click();
+    const drawer = page.getByRole("dialog", { name: "充值订单详情" });
+    await drawer.getByRole("button", { name: "登记已完成退款" }).click();
+    const dialog = page.getByRole("dialog", { name: "登记已完成的充值退款" });
+    await dialog.getByLabel("商户退款单号").fill("e2e-refund-reference");
+    await dialog.getByLabel("微信退款单号").fill("e2e-channel-refund");
+    await dialog.getByLabel("退款原因").fill("客户取消了本次充值");
+    await dialog.getByRole("checkbox", { name: "我已核对凭证，确认款项已退回客户" }).check();
+    await dialog.getByRole("button", { name: "登记并收回额度" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(problem === "uncertain" ? "无法确认登记结果" : "本次没有提交");
+    await expect(dialog).not.toContainText("internal detail");
+    await expect(dialog.getByRole("button", { name: "登记并收回额度" })).toHaveCount(0);
+    expect(reads).toBe(2);
+    expect(writes).toBe(problem === "uncertain" ? 1 : 0);
+    if (problem === "uncertain") {
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await expect(drawer.getByRole("button", { name: "登记已完成退款" })).toHaveCount(0);
+      await drawer.getByRole("button", { name: "核对最新状态" }).click();
+    } else {
+      await dialog.getByRole("button", { name: "核对最新状态" }).click();
+    }
+    await expect(dialog).not.toBeVisible();
+    await expect(drawer.getByText(problem === "unavailable" ? "未退款" : "已退款", { exact: true }).first()).toBeVisible();
+    expect(reads).toBe(3);
+    expect(writes).toBe(problem === "uncertain" ? 1 : 0);
+  });
+}
+
+test("manual recharge reclaims remaining credit only, after a second review", async ({ page }) => {
+  test.skip(!useMockApi, "simulated manual credits only");
+  const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
+  const original = adminRechargeOrderFixture(state);
+  const manual = {
+    ...original, method: "manual", paymentStatus: "not_required", refundStatus: "not_applicable",
+    orderType: "tenant_to_user", tenantIncomeMicroUsd: 0, paidAt: null, paidAmountMinor: 0,
+    transactionId: "", outTradeNo: "", channel: "manual",
+    credits: [{ ...original.credits[0], orderType: "tenant_to_user", consumedAmountMicroUsd: 3_100_000, remainingAmountMicroUsd: 1_900_000 }]
+  };
+  let reads = 0;
+  let writes = 0;
+  const path = "**/api/v1/admin/recharge-orders/e2e-refund-order";
+  await page.route(path, async route => {
+    reads++;
+    await fulfillJson(route, manual);
+  });
+  await page.route(path + "/reverse-credit", async route => {
+    writes++;
+    expect(route.request().postDataJSON()).toEqual({ reason: "录入金额错误" });
+    await fulfillJson(route, { ...manual, fulfillmentStatus: "partially_reversed" });
+  });
+  await page.getByRole("button", { name: "查看详情" }).click();
+  const drawer = page.getByRole("dialog", { name: "充值订单详情" });
+  await expect(drawer.getByRole("button", { name: "登记已完成退款" })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "撤回额度" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认撤回额度" });
+  await expect(dialog).toContainText("不会向客户打款");
+  await expect(dialog).toContainText("$1.90");
+  await expect(dialog).toContainText("$3.10");
+  const submit = dialog.getByRole("button", { name: "确认撤回额度" });
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel("撤回原因").fill("录入金额错误");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(writes).toBe(0);
+  await drawer.getByRole("button", { name: "撤回额度" }).click();
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel("撤回原因").fill("录入金额错误");
+  await submit.click();
+  await expect(drawer.getByText("部分撤回", { exact: true }).first()).toBeVisible();
+  expect(reads).toBe(2);
+  expect(writes).toBe(1);
+  expect(state.adminRefunded).toBe(false);
+});
+
+test("recharge list read failure hides stale orders until retry", async ({ page }) => {
+  test.skip(!useMockApi, "simulated recharge order list only");
+  const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
+  const row = page.getByText("e2e-refund-order", { exact: true });
+  await expect(row).toBeVisible();
+  await page.route("**/api/v1/admin/recharge-orders?*", route =>
+    fulfillJson(route, { detail: "untrusted billing diagnostics" }, 503), { times: 1 });
+  await page.getByLabel("搜索充值订单").fill("e2e-customer");
+  await page.getByLabel("搜索充值订单").press("Enter");
+  await expect(page.getByText(/订单列表暂时无法读取/)).toBeVisible();
+  await expect(page.getByText("暂无充值订单")).toHaveCount(0);
+  await expect(page.getByText("untrusted billing diagnostics")).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", {name:"重新查询"}).click();
+  await expect(row).toBeVisible();
+  await expect(page.getByLabel("搜索充值订单")).toHaveValue("e2e-customer");
+  expect(state.adminRefunded).toBe(false);
+});
+
+test("recharge details do not offer a refund for a wrong order or missing income", async ({ page }) => {
+  test.skip(!useMockApi, "simulated payment receipts only");
+  const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
+  let reads = 0;
+  await page.route("**/api/v1/admin/recharge-orders/e2e-refund-order", async route => {
+    const order = adminRechargeOrderFixture(state);
+    if (++reads === 1) order.orderId = "other-id";
+    if (reads === 2) order.credits.pop();
+    await fulfillJson(route, order);
+  });
+  await page.getByRole("button", { name: "查看详情" }).click();
+  const drawer = page.getByRole("dialog", { name: "充值订单详情" });
+  await expect(drawer).toContainText("无法读取这笔订单");
+  await expect(drawer).not.toContainText("other-id");
+  await drawer.getByRole("button", { name: "重试读取订单" }).click();
+  await expect(drawer).toContainText("额度信息不完整");
+  await expect(drawer.getByRole("button", { name: "登记已完成退款" })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "核对最新状态" }).click();
+  await expect(drawer.getByRole("button", { name: "登记已完成退款" })).toBeVisible();
+  expect(reads).toBe(3);
+  expect(state.adminRefunded).toBe(false);
 });
 
 test("tenant and customer AI, user, usage, account, recharge, and subscription paths load", async ({ page }) => {
@@ -1420,18 +1571,37 @@ function adminRechargeOrderFixture(state: MockState) {
       orderType: "online_user_topup",
       primary: true,
       creditAmountMicroUsd: 5_000_000,
-      status: refunded ? "reversed" : "credited",
+      status: refunded ? "reversed" : "active",
       reversedAmountMicroUsd: refunded ? 5_000_000 : 0,
       lostAmountMicroUsd: 0,
       grantedAmountMicroUsd: 5_000_000,
       consumedAmountMicroUsd: 0,
       remainingAmountMicroUsd: refunded ? 0 : 5_000_000,
-      lotStatus: refunded ? "reversed" : "active",
+      lotId: "e2e-grant",
+      lotStatus: refunded ? "revoked" : "available",
       refundAvailableMicroUsd: refunded ? 5_000_000 : 0,
       refundNonAvailableMicroUsd: 0,
       refundExpiredMicroUsd: 0,
       refundAccountDebitMicroUsd: refunded ? 5_000_000 : 0,
       refundBalanceAfterMicroUsd: refunded ? 0 : 5_000_000
+    }, {
+      balanceOrderId: "e2e-income",
+      orderType: "user_topup_income",
+      primary: false,
+      creditAmountMicroUsd: 1_000_000,
+      status: refunded ? "reversed" : "active",
+      reversedAmountMicroUsd: refunded ? 1_000_000 : 0,
+      lostAmountMicroUsd: 0,
+      grantedAmountMicroUsd: 1_000_000,
+      consumedAmountMicroUsd: 0,
+      remainingAmountMicroUsd: refunded ? 0 : 1_000_000,
+      lotId: "e2e-income-lot",
+      lotStatus: refunded ? "revoked" : "available",
+      refundAvailableMicroUsd: refunded ? 1_000_000 : 0,
+      refundNonAvailableMicroUsd: 0,
+      refundExpiredMicroUsd: 0,
+      refundAccountDebitMicroUsd: refunded ? 1_000_000 : 0,
+      refundBalanceAfterMicroUsd: refunded ? 0 : 1_000_000
     }],
     refund: refunded ? {
       refundId: "e2e-refund",
