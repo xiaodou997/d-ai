@@ -8,6 +8,7 @@ import { usePortalChatExperience } from "./usePortalChatExperience";
 const props = withDefaults(
   defineProps<{
     api: PortalChatApi;
+    initialPrompt?: string;
     usageMessage?: string;
     sourceLabel?: string;
     refreshIcon?: unknown;
@@ -38,6 +39,8 @@ const {
   clearConversation,
   copyMessage,
   fetchModels,
+  loadingConversation,
+  failedSession,
   input,
   loadSession,
   loadingModels,
@@ -56,6 +59,7 @@ const {
   stopGeneration
 } = usePortalChatExperience({
   api: props.api,
+  initialPrompt: props.initialPrompt,
   notifySuccess: props.notifySuccess,
   notifyWarning: props.notifyWarning,
   notifyError: props.notifyError,
@@ -92,7 +96,11 @@ const {
         />
       </aside>
 
-      <main class="conversation">
+      <main class="conversation" :aria-busy="loadingConversation">
+        <div v-if="failedSession" role="alert" class="session-error">
+          对话暂时无法读取，请重试或新建对话。
+          <el-button link type="primary" @click="loadSession(failedSession)">重试</el-button>
+        </div>
         <PortalChatMessageList
           ref="messageListRef"
           :messages="messages"
@@ -103,6 +111,7 @@ const {
         <PortalChatComposer
           v-model="input"
           :sending="sending"
+          :loading-conversation="loadingConversation || !!failedSession"
           :can-send="canSend"
           :clear-icon="clearIcon"
           :send-icon="sendIcon"
@@ -123,6 +132,7 @@ const {
 </template>
 
 <style scoped>
+.session-error { padding: 12px; font-size: 13px; color: var(--ds-warning); }
 .chat-page {
   /* 壳层 DsAppShell 的 canvas 用 min-height（非定高），满高页必须自身定高，
      否则内容超视口时 flex:1 无法约束、会退化成整页滚动。

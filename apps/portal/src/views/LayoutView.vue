@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { PortalGithubLink, PortalShellLayout, usePortalShellScaffold } from "@/platform";
 import AnnouncementTopbarAction from "@/features/announcements/AnnouncementTopbarAction.vue";
@@ -7,12 +7,13 @@ import AnnouncementTopbarAction from "@/features/announcements/AnnouncementTopba
 import { portalEnv, themeForUserType } from "@/env";
 import { profilePathForUserType } from "@/modules/portalModules";
 import { useAuthStore } from "@/stores/auth";
-import { defaultBrand } from "@/shared/brand";
+import { defaultBrand, portalBrandKey } from "@/shared/brand";
 import { platformCustomerApi } from "@/api/platformCustomer";
 import { applyPortalDocumentBrand, resolvePortalResourceUrl } from "@/platform/portal-brand";
 import { useMenuStore } from "@/stores/menus";
 
 const tenantBrand = ref<{name:string;icon:string}>({ name: defaultBrand.name, icon: defaultBrand.icon });
+provide(portalBrandKey, tenantBrand);
 let brandGeneration = 0;
 const route = useRoute();
 const router = useRouter();

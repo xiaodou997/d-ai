@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia";
 import { shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,6 +41,7 @@ const chatWorkspaceStub = {
 
 describe("AI chat workspace adapters", () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
     vi.clearAllMocks();
     tenantRuntimeApi.listModels.mockResolvedValue([]);
     customerRuntimeApi.listSessions.mockResolvedValue([]);

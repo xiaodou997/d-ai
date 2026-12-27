@@ -17,7 +17,7 @@ export type SharedArtifact = OperationResponse<"ai-user-workspace-projects-share
 export type TrashItem = NonNullable<OperationResponse<"ai-user-workspace-projects-trash">["items"]>[number];
 const common = { headers: apiHeaders, baseUrl: apiBaseUrl };
 export const workspaceProjectsApi = {
-  list(state: "active" | "archived" = "active", cursor?: string, signal?: AbortSignal) { return request<"ai-user-workspace-projects-list">({ ...common,method:"GET",path:`${prefix}/projects`,query:{state,cursor,limit:100},signal }); },
+  list(state: "active" | "archived" = "active", cursor?: string, signal?: AbortSignal, limit = 100) { return request<"ai-user-workspace-projects-list">({ ...common,method:"GET",path:`${prefix}/projects`,query:{state,cursor,limit},signal }); },
   get(projectID: string, signal?: AbortSignal) { return request<"ai-user-workspace-projects-get">({ ...common,method:"GET",path:`${prefix}/projects/${projectID}`,pathParams:{projectID},signal }); },
   create(title: string, key: string) { return request<"ai-user-workspace-projects-create">({ ...common,method:"POST",path:`${prefix}/projects`,body:{title},headers:mutationHeaders(key) }); },
   rename(p: WorkspaceProject, title: string, key: string) { return request<"ai-user-workspace-projects-rename">({ ...common,method:"PATCH",path:`${prefix}/projects/${p.id}`,pathParams:{projectID:p.id},body:{title},headers:mutationHeaders(key,p.revision) }); },

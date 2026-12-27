@@ -12,6 +12,7 @@ export interface PortalChatModelRecord {
 }
 
 export interface PortalChatSessionRecord {
+  assistant_bound?: boolean;
   id: string;
   title: string;
   model_code: string;
@@ -43,6 +44,7 @@ export interface PortalChatUiMessage {
   content: string;
   protocol?: string;
   streamStatus?: string;
+  note?: string;
 }
 
 export interface PortalChatSessionDetail<

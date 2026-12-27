@@ -9,6 +9,7 @@ const draft = defineModel<string>({ default: "" });
 const props = withDefaults(
   defineProps<{
     sending?: boolean;
+    loadingConversation?: boolean;
     canSend?: boolean;
     clearIcon?: unknown;
     sendIcon?: unknown;
@@ -74,6 +75,7 @@ function handleKeydown(event: KeyboardEvent) {
         v-model="draft"
         class="composer-input"
         type="textarea"
+        :disabled="loadingConversation"
         :autosize="{ minRows: 1, maxRows: 4 }"
         resize="none"
         placeholder="输入消息，Enter 发送，Shift + Enter 换行"
@@ -89,7 +91,7 @@ function handleKeydown(event: KeyboardEvent) {
           size="small"
           filterable
           :loading="loadingModels"
-          :disabled="hasActiveSession"
+          :disabled="hasActiveSession || sending || loadingConversation"
           placeholder="选择模型"
           @update:model-value="emit('update:selectedModel', $event as string)"
         >

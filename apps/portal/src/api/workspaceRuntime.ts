@@ -68,10 +68,10 @@ export const workspaceRuntimeApi = {
       signal,
     });
   },
-  sessions(role: AssetRole, signal?: AbortSignal) {
+  sessions(role: AssetRole, signal?: AbortSignal, limit = 50) {
     return request<
       "ai-api-v1-users-me-workspace-chat-sessions" | "ai-api-v1-tenants-me-workspace-chat-sessions"
-    >({ ...common, method: "GET", path: `${workspaceBase(role)}/chat/sessions`, query: { limit: 50 }, signal });
+    >({ ...common, method: "GET", path: `${workspaceBase(role)}/chat/sessions`, query: { limit }, signal });
   },
   create(role: AssetRole, body: OperationBody<"ai-api-v1-users-me-workspace-chat-sessions:create">) {
     return request<

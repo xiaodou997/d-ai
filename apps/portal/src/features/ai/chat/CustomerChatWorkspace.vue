@@ -3,6 +3,7 @@
   具体会话状态和渲染继续由 platform/ai/chat 负责。
 -->
 <script setup lang="ts">
+import { shallowRef, watch } from "vue";
 import {
   createNamedConfirmDialog,
   notifyError,
@@ -17,6 +18,13 @@ import {
 
 import { runtimeChatApi, streamRuntimeChatMessage } from "@/api/aiCustomer";
 import type { ChatMessageDTO, ChatModel, ChatSession } from "@/api/types/aiCustomer";
+
+import { useWorkspaceContext } from "../workbench/useWorkspaceContext";
+import { takeDraftIntent } from "../workbench/draftTransfer";
+
+const { identity } = useWorkspaceContext();
+const initialPrompt = shallowRef(takeDraftIntent(identity.value, "chat"));
+watch(identity, () => { initialPrompt.value = undefined; });
 
 const chatApi: PortalChatApi<ChatModel, ChatSession, ChatMessageDTO> = {
   listModels: () => runtimeChatApi.listModels(),
@@ -38,7 +46,9 @@ const confirmDelete = createNamedConfirmDialog({
 
 <template>
   <PortalChatWorkspace
+    :key="identity"
     :api="chatApi"
+    :initial-prompt="initialPrompt"
     usage-message="消耗计入个人用量。"
     source-label="个人网页对话"
     v-bind="portalChatWorkspaceIconProps"

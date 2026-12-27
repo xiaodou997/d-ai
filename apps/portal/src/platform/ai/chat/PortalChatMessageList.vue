@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, shallowRef, useTemplateRef } from "vue";
+import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef } from "vue";
 import { ArrowDown } from "@element-plus/icons-vue";
 
 import PortalMarkdownRenderer from "./PortalMarkdownRenderer.vue";
@@ -86,6 +86,8 @@ async function jumpToBottom() {
   }
 }
 
+onBeforeUnmount(() => window.clearTimeout(scrollTimer));
+
 defineExpose({ scrollToBottom, forceScrollToBottom });
 </script>
 
@@ -94,8 +96,8 @@ defineExpose({ scrollToBottom, forceScrollToBottom });
     <div ref="listRef" class="message-list" @scroll="onScroll">
       <div v-if="!messages || messages.length === 0" class="empty-state">
         <el-icon v-if="emptyIcon" :size="42"><component :is="emptyIcon" /></el-icon>
-        <h2>开始一次自动协议对话</h2>
-        <p>选择已授权模型后发送消息，后台会自动匹配最佳协议。</p>
+        <h2>开始一段新对话</h2>
+        <p>选择模型，确认输入内容后发送。</p>
       </div>
 
       <article v-for="message in messages" :key="message.id" class="message-row" :class="message.role">
@@ -122,7 +124,10 @@ defineExpose({ scrollToBottom, forceScrollToBottom });
           </div>
           <p v-if="message.role !== 'assistant' && message.content" class="message-plain">{{ message.content }}</p>
           <PortalMarkdownRenderer v-else-if="message.content" :source="message.content" />
-          <span v-else class="typing-dot">生成中...</span>
+          <span v-else-if="message.streamStatus === 'streaming'" class="typing-dot">生成中…</span>
+          <small v-if="message.note || (!message.content && message.streamStatus !== 'streaming')" role="status">
+            {{ message.note || "暂无回复内容" }}
+          </small>
         </div>
       </article>
     </div>

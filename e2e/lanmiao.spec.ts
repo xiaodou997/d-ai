@@ -90,12 +90,92 @@ test('sidebar keeps its version visible while menus and the long page scroll', a
  }
  await noOverflow(page);
 });
+test("workbench opens a fresh unsent chat without assistants or waiting for projects", async ({page}, info) => {
+ const state = await setup(page);
+ const limits: Record<string, string | null> = {};
+ const writes: string[] = [];
+ page.on("request", request => {
+   const url = new URL(request.url());
+   if (request.method() === "POST" && /workspace|runtime/.test(url.pathname)) writes.push(url.pathname);
+   if (url.searchParams.has("limit") && !limits[url.pathname]) limits[url.pathname] = url.searchParams.get("limit");
+ });
+ let finish!: () => void;
+ const slow = new Promise<void>(resolve => { finish = resolve; });
+ await page.route("**/workspace/projects?*", async route => {
+   await slow;
+   await json(route,{items:[]});
+ });
+ await page.route("**/workspace/assistant-catalog?*", route => json(route,{items:[]}));
+ await page.route("**/workspace/chat/sessions?*", route => json(route,{items:[{...session,title:"旧对话",assistant_bound:false}],total:1}));
+ await page.reload();
+ try {
+   await expect(page.getByRole("button",{name:"创建助手",exact:true})).toBeVisible();
+   await expect(page.getByText("旧对话",{exact:true})).toBeVisible();
+   const base = "/api/v1/users/me/workspace/";
+   expect(limits[base+"projects"]).toBe("4");
+   expect(limits[base+"chat/sessions"]).toBe("4");
+   expect(limits[base+"assistant-catalog"]).toBe("6");
+   await expect(page.getByRole("combobox",{name:"选择任务方式"})).toHaveValue("chat");
+   const prompt = "仅供自己阅读的任务草稿";
+   await page.getByLabel("任务描述").fill(prompt);
+   await page.getByRole("button",{name:"开始任务",exact:true}).click();
+   await expect(page).toHaveURL(/\/customer\/workbench\/chat$/);
+   const input = page.getByPlaceholder("输入消息，Enter 发送，Shift + Enter 换行");
+   await expect(input).toHaveValue(prompt);
+   await expect(page.getByRole("button",{name:"发送消息"})).toBeEnabled();
+   expect(await page.evaluate((secret) => [JSON.stringify(localStorage),JSON.stringify(sessionStorage),location.href].some(value=>value.includes(secret)),prompt)).toBe(false);
+   expect(state.detailReads).toBe(0);
+   expect(writes).toEqual([]);
+   await noOverflow(page);
+   await page.screenshot({path:info.outputPath("workbench-chat.png")});
+ } finally { finish(); }
+});
+
+test("workbench preserves image prompts across a failed assistant catalogue without submitting",async({page})=>{
+ await setup(page);
+ let attempts = 0;
+ const writes:string[] = [];
+ await page.route("**/workspace/assistant-catalog?*", route => {
+   attempts++;
+   return json(route,{detail:"offline"},503);
+ });
+ await page.reload();
+ await expect(page.getByRole("button",{name:"重试助手"})).toBeVisible();
+ const text = "初冬的北方森林，深蓝的夜空";
+ await page.getByLabel("任务描述").fill(text);
+ const before = attempts;
+ await page.getByRole("button",{name:"重试助手"}).click();
+ await expect.poll(()=>attempts).toBeGreaterThan(before);
+ await expect(page.getByLabel("任务描述")).toHaveValue(text);
+ page.on("request", request => {
+  if(request.method()==="POST" && /workspace|runtime/.test(request.url())) writes.push(request.url());
+ });
+ await page.getByRole("button",{name:"生成图片",exact:true}).click();
+ await expect(page).toHaveURL(/\/customer\/workbench\/images$/);
+ await expect(page.getByLabel("生图提示词",{exact:true})).toHaveValue(text);
+ expect(writes).toEqual([]);
+ await page.reload();
+ await expect(page.getByLabel("生图提示词",{exact:true})).toHaveValue("");
+ await noOverflow(page);
+});
+
+test("workbench carries an editable draft through the full assistant catalogue", async ({page}) => {
+ const state = await setup(page);
+ await page.getByLabel("任务描述").fill("帮我润色这个标题");
+ await page.getByRole("button",{name:"全部助手",exact:true}).click();
+ await expect(page.getByText(/选择助手后将带入工作台草稿/)).toBeVisible();
+ await page.getByRole("button",{name:"使用助手"}).first().click();
+ await expect(page.getByLabel("需要处理的内容")).toHaveValue("帮我润色这个标题");
+ expect(state.created).toBe(false);
+ expect(state.submitKeys).toHaveLength(0);
+});
+
 test('workbench preview and primary flow survive uncertain submission and save',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));const state=await setup(page,4,true);
  await expect(page.getByRole('heading',{name:'小蓝，今天想做点什么？'})).toBeVisible();await noOverflow(page);
  await page.screenshot({path:info.outputPath('lanmiao-workbench.png'),fullPage:true});
  const a11y=await new AxeBuilder({page}).analyze();expect(a11y.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
- await page.getByLabel('任务描述').fill('请润色这段介绍');await page.getByRole('button',{name:'开始任务',exact:true}).click();await expect(page).toHaveURL(new RegExp('/assistants/'+aid+'/run'));
+ await page.getByLabel('任务描述').fill('请润色这段介绍');await page.getByRole('combobox',{name:'选择任务方式'}).selectOption(aid);await page.getByRole('button',{name:'开始任务',exact:true}).click();await expect(page).toHaveURL(new RegExp('/assistants/'+aid+'/run'));
  await expect(page.getByLabel('需要处理的内容')).toHaveValue('请润色这段介绍');
  await page.getByText('添加自己的文本资料（可选）',{exact:true}).click();await page.getByRole('button',{name:'选择 TXT / Markdown'}).click();await page.getByRole('checkbox',{name:'写作成果.txt'}).check();await page.getByRole('combobox',{name:'关联项目'}).selectOption(pid);
  await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试本次提交');
@@ -188,7 +268,7 @@ test('files, project navigation and revocation clear private preview',async({pag
 for(const role of [1,2,3])test(`role ${role} gets scoped assistant management`,async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,role);await expect(page.getByRole('button',{name:'创建助手',exact:true})).toBeVisible();
  if(role===3){await page.getByRole('tab',{name:'官方启用'}).click();await expect(page.getByRole('button',{name:'接受更新',exact:true})).toBeVisible();await page.getByRole('button',{name:'停用',exact:true}).click();await page.getByRole('button',{name:'确认',exact:true}).click();}
- else{await expect(page.getByRole('button',{name:'授权范围'}).first()).toBeVisible();await page.getByRole('button',{name:'编辑',exact:true}).first().click();await expect(page.getByRole('checkbox',{name:'允许获准使用者复制提示词配置'})).toBeChecked();await page.getByRole('button',{name:'关闭',exact:true}).last().click();await expect(page.getByLabel('助手名称')).toBeHidden();}
+ else{await expect(page.getByRole('tablist')).toHaveCount(0);await expect(page.getByRole('button',{name:'授权范围'}).first()).toBeVisible();await page.getByRole('button',{name:'编辑',exact:true}).first().click();await expect(page.getByRole('checkbox',{name:'允许获准使用者复制提示词配置'})).toBeChecked();await page.getByRole('button',{name:'关闭',exact:true}).last().click();await expect(page.getByLabel('助手名称')).toBeHidden();}
  await noOverflow(page);await page.screenshot({path:info.outputPath(`lanmiao-role-${role}.png`),fullPage:true});expect(errors).toEqual([]);
 });
 test('device dark appearance stays readable and responsive',async({page},info)=>{
@@ -207,13 +287,13 @@ test('assistant editor preserves input on version conflict and reuses draft retr
 });
 test('refresh after an uncertain paid submission recovers its durable session without resubmitting',async({page})=>{
  const state=await setup(page,4,true);
- await page.getByLabel('任务描述').fill('刷新后仍然只执行一次');await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试本次提交');await expect(page).toHaveURL(new RegExp(`session=${sid}`));
+ await page.getByLabel('任务描述').fill('刷新后仍然只执行一次');await page.getByRole('combobox',{name:'选择任务方式'}).selectOption(aid);await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试本次提交');await expect(page).toHaveURL(new RegExp(`session=${sid}`));
  await page.reload();await expect(page.getByRole('button',{name:'保存成果',exact:true})).toBeVisible();expect(state.submitKeys).toHaveLength(1);expect(state.taskLists).toBe(0);
 });
 test('retrying a failed project association reuses the saved artifact without another model call',async({page})=>{
  const state=await setup(page);const linkKeys:string[]=[];
  await page.route(`**/projects/${pid}/items`,async route=>{if(route.request().method()!=='POST'||route.request().postDataJSON().kind!=='artifact')return route.fallback();linkKeys.push(route.request().headers()['idempotency-key']);return json(route,linkKeys.length===1?{detail:'项目暂时不可写'}:project,linkKeys.length===1?503:200);});
- await page.getByLabel('任务描述').fill('保存并归入项目');await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('combobox',{name:'关联项目'}).selectOption(pid);await page.getByRole('button',{name:'发送',exact:true}).click();await page.getByRole('button',{name:'保存成果',exact:true}).click();
+ await page.getByLabel('任务描述').fill('保存并归入项目');await page.getByRole('combobox',{name:'选择任务方式'}).selectOption(aid);await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('combobox',{name:'关联项目'}).selectOption(pid);await page.getByRole('button',{name:'发送',exact:true}).click();await page.getByRole('button',{name:'保存成果',exact:true}).click();
  await expect(page.getByRole('status')).toContainText('成果已保存，');await page.getByRole('button',{name:'重试加入项目',exact:true}).click();await expect(page.getByRole('status')).toContainText('加入当前项目');expect(linkKeys[0]).toBe(linkKeys[1]);expect(state.saveKeys).toHaveLength(1);expect(state.submitKeys).toHaveLength(1);
 });
 

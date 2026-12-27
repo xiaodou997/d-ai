@@ -6,12 +6,18 @@ import { PortalPagePanel } from "@/platform";
 import { DsButton, DsEmpty, DsInput, DsModal, DsSelect, DsSkeleton, DsTabs, DsTag } from "@/shared/ui";
 import { assistantsApi, type AssistantDefinition, type AssistantDraft, type AssistantSummary, type CatalogAssistant, type OfficialAssistant, type AssistantSubmission } from "@/api/workspaceAssistants";
 import { useWorkspaceContext, useWorkspaceMutation } from "../workbench/useWorkspaceContext";
+import { takeDraft, transferDraft } from "../workbench/draftTransfer";
 import { assistantPresets } from "./presets";
 import AssistantEditor from "./AssistantEditor.vue";
 const { role, identity, root }=useWorkspaceContext(); const router=useRouter(), route=useRoute();
-function startAssistant(id:string) {
+const handoff = ref(takeDraft(identity.value, "catalog"));
+watch(identity, () => { handoff.value = ""; });
+async function startAssistant(id:string) {
  const project = role.value==="user" && typeof route.query.project==="string" ? route.query.project : undefined;
- void router.push({ path: `${root.value}/assistants/${id}/run`, query: { project } });
+ const clear = transferDraft(identity.value, "assistant", handoff.value);
+ try {
+  if (await router.push({ path: `${root.value}/assistants/${id}/run`, query: { project } })) clear();
+ } catch (e) { clear(); throw e; }
 }
 const tab=ref("catalog"),search=ref(""),source=ref("all"),loading=ref(false),loadError=ref("");
 const owned=ref<AssistantSummary[]>([]),catalog=ref<CatalogAssistant[]>([]),official=ref<OfficialAssistant[]>([]),submissions=ref<AssistantSubmission[]>([]),cursor=ref("");
@@ -63,7 +69,11 @@ onBeforeUnmount(()=>{generation++;controller?.abort();});
  <PortalPagePanel :icon="Sparkles" :breadcrumbs="[{label:role==='admin'?'平台管理':role==='tenant'?'空间管理':'工作台',to:role==='user'?root:undefined},{label:role==='admin'?'官方助手':role==='tenant'?'助手管理':'助手'}]" description="把常用提示词变成随时可用的小帮手">
   <template #actions><DsButton variant="primary" @click="create()"><Plus :size="16" />创建助手</DsButton></template>
   <div class="assistant-page">
-   <DsTabs v-model="tab" :tabs="tabs" />
+   <DsTabs v-if="tabs.length > 1" v-model="tab" :tabs="tabs" />
+   <p v-if="handoff && tab === 'catalog'" role="status">
+    选择助手后将带入工作台草稿，可编辑后再发送。
+    <DsButton size="sm" variant="link" @click="handoff = ''">清除草稿</DsButton>
+   </p>
    <div class="assistant-toolbar" v-if="tab==='catalog'||tab==='owned'"><DsInput v-model="search" placeholder="搜索当前已加载的助手" aria-label="搜索助手" /><DsSelect v-if="tab==='catalog'" v-model="source" aria-label="助手来源" :options="[{value:'all',label:'全部来源'},{value:'platform',label:'官方'},{value:'tenant',label:'空间'},{value:'user',label:'我的'}]" /></div>
    <p v-if="loadError" role="alert">{{loadError}} <DsButton @click="load()">重试</DsButton></p><p v-if="error&&!confirm" role="alert">{{error}}</p>
    <DsSkeleton v-if="loading&&!cards.length&&!official.length&&!submissions.length" />
