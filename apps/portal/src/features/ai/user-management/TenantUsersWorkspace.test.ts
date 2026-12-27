@@ -64,6 +64,38 @@ describe("tenant user management", () => {
     document.body.innerHTML = "";
   });
 
+  it("retains the latest search and ignores a delayed response after navigation", async () => {
+    let finish!: (value: {items: (typeof user)[]; total: number}) => void;
+    api.getUsers.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const wrapper = await mountUsers();
+    const first = api.getUsers.mock.calls[0][1] as AbortSignal;
+    const search = wrapper.get(".users-search input");
+    api.getUsers.mockResolvedValueOnce({items:[user],total:1});
+    await search.setValue(" alice ");
+    await search.trigger("keyup.enter");
+    await flushPromises();
+    expect(api.getUsers.mock.calls[1][0]).toMatchObject({keyword:"alice",page:1});
+    expect(first.aborted).toBe(true);
+    finish({items:[{...user,username:"previous"}],total:1});
+    await flushPromises();
+    expect(wrapper.text()).toContain("alice");
+    expect(wrapper.text()).not.toContain("previous");
+    const signal = api.getUsers.mock.calls[1][1] as AbortSignal;
+    wrapper.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("keeps service failures distinct from an empty directory and supports retry",async()=>{
+    api.getUsers.mockRejectedValueOnce(new Error("offline"));
+    const wrapper=await mountUsers();
+    expect(wrapper.text()).toContain("用户列表暂时无法加载");
+    expect(wrapper.text()).not.toContain("暂无终端用户");
+    await wrapper.findAll("button").find(b=>b.text()==="重新加载用户")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("暂无终端用户");
+    wrapper.unmount();
+  });
+
   it("opens the create-user dialog", async () => {
     const wrapper = await mountUsers();
 

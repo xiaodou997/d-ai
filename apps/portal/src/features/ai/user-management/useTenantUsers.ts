@@ -1,4 +1,4 @@
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
 
@@ -13,6 +13,10 @@ function errorMessage(error: unknown, fallback: string): string {
 
 export function useTenantUsers() {
   const keyword = ref("");
+  const appliedKeyword = ref("");
+  const loadFailed = ref(false);
+  let reader: AbortController | undefined;
+  let disposed = false;
   const page = ref(1);
   const pageSize = ref(20);
   const total = ref(0);
@@ -31,25 +35,33 @@ export function useTenantUsers() {
   };
 
   async function fetchUsers() {
+    if (disposed) return;
+    reader?.abort();
+    const current = new AbortController();
+    reader = current;
     loading.value = true;
+    loadFailed.value = false;
     try {
       const res = await platformTenantApi.getUsers({
-        keyword: keyword.value || undefined,
+        keyword: appliedKeyword.value || undefined,
         page: page.value,
         size: pageSize.value
-      });
+      }, current.signal);
+      if (current.signal.aborted) return;
       userList.value = res?.items ?? [];
       total.value = res?.total ?? userList.value.length;
-    } catch (error) {
-      console.error("获取用户列表失败:", error);
+    } catch {
+      if (current.signal.aborted) return;
+      loadFailed.value = true;
       userList.value = [];
       total.value = 0;
     } finally {
-      loading.value = false;
+      if (!current.signal.aborted) loading.value = false;
     }
   }
 
   function handleSearch() {
+    appliedKeyword.value = keyword.value.trim();
     page.value = 1;
     void fetchUsers();
   }
@@ -79,8 +91,9 @@ export function useTenantUsers() {
   }
 
   async function submitCreateUser() {
+    if (createLoading.value || disposed) return;
     const valid = await createFormRef.value?.validate().catch(() => false);
-    if (!valid) return;
+    if (!valid || disposed || createLoading.value) return;
     createLoading.value = true;
     try {
       const data = await platformTenantApi.createEndUser({
@@ -179,8 +192,15 @@ export function useTenantUsers() {
     void fetchUsers();
   });
 
+  onBeforeUnmount(() => {
+    disposed = true;
+    reader?.abort();
+  });
+
   return {
     keyword,
+    appliedKeyword,
+    loadFailed,
     page,
     pageSize,
     total,

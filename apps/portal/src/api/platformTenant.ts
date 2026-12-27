@@ -216,12 +216,13 @@ export const platformTenantApi = {
   },
 
   // ===== 终端用户 =====
-  getUsers(params: { keyword?: string; page?: number; size?: number }) {
+  getUsers(params: { keyword?: string; page?: number; size?: number }, signal?: AbortSignal) {
     return typedRequest<"admin-list-end-users">({
       method: "GET",
       path: "/api/v1/users",
       headers: apiHeaders,
       query: params,
+      signal,
       baseUrl
     }).then(toEndUserPage);
   },

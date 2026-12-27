@@ -793,7 +793,7 @@ test("tenant user management creates an activation credential", async ({ page })
   test.skip(!useMockApi, "uses deterministic tenant user fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[2], "/tenant/users/directory");
-  await page.goto("/tenant/users/directory");
+  await expect(page).toHaveURL(/\/tenant\/users\/directory$/);
   await expect(page.getByText("e2e-end-user", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "创建用户" }).first().click();

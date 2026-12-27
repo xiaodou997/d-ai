@@ -43,7 +43,13 @@
         :loading="loading"
       >
         <template #empty>
-          <DsEmpty title="暂无终端用户" description="还没有终端用户,先创建一个吧">
+          <DsEmpty v-if="loadFailed" role="alert" title="用户列表暂时无法加载" description="请检查网络后重试。">
+            <template #action>
+              <el-button type="primary" @click="fetchUsers">重新加载用户</el-button>
+            </template>
+          </DsEmpty>
+          <DsEmpty v-else-if="appliedKeyword" title="没有匹配的用户" description="请更换关键词后再搜索。" />
+          <DsEmpty v-else title="暂无终端用户" description="还没有终端用户，先创建一个吧">
             <template #action>
               <el-button type="primary" @click="openCreateDialog">创建用户</el-button>
             </template>
@@ -184,6 +190,8 @@ const columns: DsTableColumn[] = [
 const router = useRouter();
 const {
   keyword,
+  appliedKeyword,
+  loadFailed,
   page,
   pageSize,
   total,
