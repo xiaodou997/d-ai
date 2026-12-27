@@ -7,6 +7,7 @@ import { PortalPagePanel, PortalMetricGrid } from "@/platform";
 import { DsTabs } from "@/shared/ui";
 import RecordRangeSelector from "./components/RecordRangeSelector.vue";
 import RecordFilters from "./components/RecordFilters.vue";
+import SupportResults from "./components/SupportResults.vue";
 import RecordTable from "./components/RecordTable.vue";
 import { adminViews, useRecordList } from "./composables/useRecordList";
 import { recordRole, recordPath, recordTitle, timestamp } from "./recordPresentation";
@@ -33,7 +34,15 @@ const initialWindow =
         source: typeof route.query.source === "string" ? route.query.source : "",
       }
     : undefined;
-const stateKey = initialWindow ? `${baseKey}:overview` : baseKey;
+const lookup =
+  !props.embedded &&
+  role.value !== "customer" &&
+  !initialWindow &&
+  !upstreamAccountID &&
+  route.query.lookup === "1"
+    ? { visit: typeof visit === "string" ? visit : undefined }
+    : undefined;
+const stateKey = initialWindow ? `${baseKey}:overview` : lookup ? `${baseKey}:lookup` : baseKey;
 const {
   filters,
   range,
@@ -58,8 +67,9 @@ const {
   next,
   previous,
   save,
-} = useRecordList(role, stateKey, props.userId, container, upstreamAccountID, initialWindow);
+} = useRecordList(role, stateKey, props.userId, container, upstreamAccountID, initialWindow, lookup);
 const tabs = computed(() => [
+  ...(!props.embedded && role.value !== "customer" ? [{ key: "all", label: "客户查单" }] : []),
   { key: "requests", label: "请求记录" },
   { key: "errors", label: "错误请求" },
   ...(role.value === "admin" ? adminViews : []),
@@ -95,12 +105,17 @@ function show(row: RequestRecord) {
           @update:custom-range="changeCustomRange"
         />
         <PortalMetricGrid
+          v-if="tab !== 'all'"
           class="record-metrics"
           :class="{ 'record-metrics--customer': role === 'customer' }"
           :metrics="metrics"
           min-col-width="180px"
         />
-        <p class="records-note">
+        <p v-if="tab === 'all'" class="records-note">
+          {{ timestamp(applied.from) }} 至 {{ timestamp(applied.to) }} ·
+          包含成功、中断和失败的记录。请核对使用时间、账户和金额。
+        </p>
+        <p v-else class="records-note">
           {{ timestamp(applied.from) }} 至 {{ timestamp(applied.to) }} ·
           {{ attention ? notes[attention.key] : "概览包含正常与错误请求，切换这两个列表时统计范围不变。" }}
         </p>
@@ -108,6 +123,7 @@ function show(row: RequestRecord) {
         <RecordFilters
           v-model="filters"
           :role="role"
+          :simple="tab === 'all'"
           :fixed-attempt="tab === 'not_attempted'"
           :fixed-user="Boolean(userId)"
           :busy="busy"
@@ -121,7 +137,15 @@ function show(row: RequestRecord) {
         <p v-if="tab === 'errors'" class="records-note">
           明确报错的请求，费用与计费额度均免收；诊断记录按现有保留策略查询。
         </p>
+        <SupportResults
+          v-if="tab === 'all' && !failure"
+          :role="role"
+          :rows="rows"
+          :busy="busy"
+          @detail="show"
+        />
         <RecordTable
+          v-else-if="tab !== 'all'"
           :role="role"
           :errors="tab === 'errors'"
           :rows="rows"
@@ -141,7 +165,10 @@ function show(row: RequestRecord) {
           ><el-button :disabled="busy || !history.length" @click="previous">上一页</el-button
           ><el-button :disabled="busy || !nextCursor" @click="next">下一页</el-button>
         </div>
-        <p class="records-note">
+        <p v-if="tab === 'all'" class="records-note">
+          查不到时请先核对用户名和时间。充值记录需在充值订单中查询。
+        </p>
+        <p v-else class="records-note">
           统计基于可查询的结算记录。执行记录、错误诊断与财务记录保留期不同，历史统计总量可能大于当前可浏览记录数。
         </p>
       </div>

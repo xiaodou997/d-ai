@@ -1479,6 +1479,11 @@ test("settlement health keeps old blockers visible and distinguishes a failed ch
   await expect(panel.getByText("$0.0085")).toBeVisible();
   await expect(panel.getByRole("link", { name: "review-old" })).toHaveAttribute("href", /admin\/ai\/usage\/review-old.*returnTo=/);
   await expect(panel.getByText("过账超时")).toBeVisible();
+  await expect(panel).toContainText("所有租户暂时都不能发起新的计费请求");
+  await panel.getByText("转交给同事",{exact:true}).click();
+  await expect(panel.getByText(/可核对的请求编号/)).toContainText("review-old");
+  await expect(panel.getByText(/可核对的请求编号/)).not.toContainText("org-A");
+  await panel.getByText("转交给同事",{exact:true}).click();
   await page.screenshot({ path: info.outputPath("settlement-health.png"), animations: "disabled" });
   state.failedPaths = ["/api/v1/dashboard/alerts"];
   await panel.getByRole("button", { name: "检查结算" }).click();
@@ -1989,3 +1994,122 @@ test("tenant custom reporting reuses the selected interval in usage records", as
   await expect(page.getByRole("button",{name:"自定义",exact:true})).toHaveAttribute("aria-pressed","true");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+// Customer support uses an ordinary read of the existing scoped record.
+// No clipboard or request leaves this fixture.
+for (const role of [roles[0],roles[1],roles[2]]) {
+  test(`support desk checks a usage number without a date for role ${role.userType}`, async ({page},info)=>{
+    test.skip(!useMockApi,"Isolated support fixtures only");
+    const errors=watchBrowserErrors(page);
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+        writeText:async(text:string)=>{document.documentElement.setAttribute("data-test-clipboard",text);}
+      }});
+    });
+    const state=await loginAs(page,role,role.defaultPath);
+    const customerCase = {
+      request_id:"case-891", created_at:"2026-09-14T08:00:00Z", tenant_id:"private-tenant",user_id:"private-user",
+      model:"书写助手",source:"web_chat",stream:true,http_status:200,execution_available:true,diagnostics_available:true,
+      is_error:false,delivery:"disconnected",end_reason:"client_interrupted",upstream_attempted:true,first_token_ms:330,total_ms:8450,
+      tokens:{total:632,input:500,output:132,cache_read:0,cache_write:0,reasoning:0},
+      profile:{user_name:"小蓝",tenant_name:"星河空间",api_key_name:"private-contact",requested_model:"书写助手"},
+      charge:{state:"posted",reason:"reported_usage_before_disconnect",source:"payg",user_charged_micro:2572,user_due_micro:2572,
+        tenant_charged_micro:1543,tenant_due_micro:1543,subscription_used_micro:0,api_key_used_micro:0,refund_reason:"private-note"}
+    };
+    const seen:string[] = [];
+    await page.route("**/api/v2/billing/settlements/**",route=>{
+      const request = route.request();
+      seen.push(request.method()+" "+new URL(request.url()).pathname);
+      return fulfillJson(route,customerCase);
+    });
+    const lookup=page.getByRole("region",{name:"客户查单"});
+    await expect(lookup).toBeVisible();
+    const field=lookup.getByLabel("客户提供的请求编号");
+    await field.fill("sk-should-never-leave-browser");
+    await lookup.getByRole("button",{name:"查询费用"}).click();
+    await expect(lookup.getByRole("alert")).toContainText("请勿粘贴密钥");
+    expect(seen).toEqual([]);
+    await field.fill("请求编号：case-891");
+    await page.screenshot({path:info.outputPath("lookup-"+role.userType+".png"),animations:"disabled"});
+    await field.press("Enter");
+    const summary=page.getByRole("region",{name:"本次使用结论"});
+    await expect(summary).toContainText("结果传输中断");
+    await expect(summary).toContainText("已扣 $0.002572");
+    await expect(summary).toContainText("已扣 $0.001543");
+    await summary.getByRole("button",{name:"复制回复"}).click();
+    await expect(summary.getByRole("status")).toContainText("尚未发送");
+    const copied=await page.locator("html").getAttribute("data-test-clipboard");
+    expect(copied).toContain("传输中途断开");
+    expect(copied).toContain("$0.002572");
+    expect(copied).not.toMatch(/private|0\.001543|星河空间|小蓝|case-891/);
+    expect(seen).toEqual(["GET /api/v2/billing/settlements/case-891"]);
+    expect(state.requests.some(r=>r.path.includes("should-never-leave-browser"))).toBe(false);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:info.outputPath("resolution-"+role.userType+".png"),animations:"disabled"});
+    customerCase.charge.state="refunded";
+    await page.getByRole("button",{name:"刷新记录",exact:true}).click();
+    await expect(summary).toContainText("已退回账户余额 $0.002572");
+    await expect(summary.getByRole("button",{name:"复制回复"})).toBeVisible();
+    expect(seen.filter(p=>p.startsWith("POST"))).toEqual([]);
+    await page.getByRole("button",{name:role.userType===3?"返回业务概览":"返回仪表盘"}).click();
+    await expect(lookup).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+test("support lookup recovers from a missing record without exposing diagnostic text", async({page})=>{
+  test.skip(!useMockApi,"Fixture only");
+  await loginAs(page,roles[0],"/admin/dashboard");
+  await page.route("**/api/v2/billing/settlements/not-found",route=>fulfillJson(route,{detail:"private service detail",status:404},404));
+  await page.getByLabel("客户提供的请求编号").fill("not-found");
+  await page.getByRole("button",{name:"查询费用",exact:true}).click();
+  await expect(page.getByText(/没有找到可查看的使用记录/)).toBeVisible();
+  await expect(page.getByText(/private service detail/)).toHaveCount(0);
+  await page.getByRole("button",{name:"按时间查找",exact:true}).click();
+  await expect(page).toHaveURL(/\/admin\/ai\/usage\?lookup=1$/);
+  await expect(page.getByRole("tab",{name:"客户查单"})).toHaveAttribute("aria-selected","true");
+});
+
+for(const role of [roles[0],roles[2]]) {
+  test(`customer lookup by name includes failed calls and returns to the same results for role ${role.userType}`,async({page},info)=>{
+    test.skip(!useMockApi,"Local support fixtures only");
+    await loginAs(page,role,role.defaultPath);
+    let counts=0;
+    const queries:URLSearchParams[]=[];
+    await page.route("**/api/v2/request-summary?*",route=>{
+      counts++;
+      return fulfillJson(route,{requests:5});
+    });
+    const record={
+      request_id:"recent-case",created_at:new Date(Date.now()-3600_000).toISOString(),
+      user_id:"customer-1",tenant_id:"work-group", model:"文案助手", source:"web_chat",execution_available:true,
+      is_error:true,upstream_attempted:false,delivery:"complete",end_reason:"request_error",
+      error:{code:"insufficient_balance",stage:"balance_gate",reason:"user_balance",message:"independent internal reason"},
+      profile:{tenant_name:"星河空间",user_name:"小蓝"},tokens:{},
+      charge:{state:"waived",source:"payg",user_charged_micro:0,tenant_charged_micro:0,reason:"request_error_waived"}
+    };
+    await page.route("**/api/v2/billing/settlements?*",route=>{
+      queries.push(new URL(route.request().url()).searchParams);
+      return fulfillJson(route,{records:[record,{...record,request_id:"paid-case",model:"邮件助手",is_error:false,error:undefined,
+        delivery:"disconnected",end_reason:"client_interrupted", charge:{...record.charge,state:"posted",user_charged_micro:4200}}]});
+    });
+    await page.route("**/api/v2/billing/settlements/recent-case",route=>fulfillJson(route,record));
+    await page.getByRole("link",{name:/没有编号/}).click();
+    await expect(page.getByRole("tab",{name:"客户查单"})).toHaveAttribute("aria-selected","true");
+    await expect(page.getByText("账户余额不足",{exact:true})).toBeVisible();
+    await expect(page.getByText("已扣 $0.0042",{exact:true})).toBeVisible();
+    expect(Date.parse(queries[0].get("to")!)-Date.parse(queries[0].get("from")!)).toBe(7*86400_000);
+    await page.getByLabel("用户名",{exact:true}).fill("小蓝");
+    await page.getByRole("button",{name:"查询",exact:true}).click();
+    await expect.poll(()=>queries.at(-1)?.get("user_name")).toBe("小蓝");
+    await page.getByRole("button",{name:"查看详情",exact:true}).first().click();
+    const summary=page.getByRole("region",{name:"本次使用结论"});
+    await expect(summary).toContainText("未扣费");
+    await expect(summary).not.toContainText("independent internal reason");
+    await page.getByRole("button",{name:"返回列表",exact:true}).click();
+    await expect(page.getByLabel("用户名",{exact:true})).toHaveValue("小蓝");
+    await expect(page.getByText("账户余额不足",{exact:true})).toBeVisible();
+    expect(counts).toBe(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:info.outputPath("customer-finder-"+role.userType+".png"),animations:"disabled"});
+  });
+}

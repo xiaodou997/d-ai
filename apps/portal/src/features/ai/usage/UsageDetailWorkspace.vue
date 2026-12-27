@@ -5,11 +5,12 @@ import { ElMessage } from "element-plus";
 import { ScrollText } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { PortalPagePanel } from "@/platform";
-import { DsEmpty, DsSkeleton } from "@/shared/ui";
+import { DsButton, DsEmpty, DsSkeleton } from "@/shared/ui";
 import { recordsApi, type RequestRecord } from "./recordsApi";
 import { copyRecordText, object, recordPath, recordRole, recordTitle } from "./recordPresentation";
 import { workspaceProjectsApi, type ProjectOrigin } from "@/api/workspaceProjects";
 import { diagnosticsApi, type DiagnosticGrant } from "@/api/workspaceDiagnostics";
+import { requestReadFailure } from "./supportLookup";
 import RecordDetailContent from "./components/RecordDetailContent.vue";
 const route = useRoute(), router = useRouter(), auth = useAuthStore();
 const role = computed(() => recordRole(auth.userInfo?.userType));
@@ -24,6 +25,15 @@ const returnTo = computed(() => {
   // Return only to this role's local area. Route guards still enforce capabilities.
   return value.startsWith(`/${role.value}/`) && !value.includes("\\") ? value : recordPath(role.value);
 });
+const lookupTarget = computed(() => role.value === 'customer' ? recordPath(role.value) :
+  {path:recordPath(role.value),query:{lookup:"1"},state:{reportVisit:crypto.randomUUID?.() ?? String(Date.now())}});
+const returnLabel = computed(() => {
+  const path = returnTo.value.split("?")[0];
+  if (path === "/admin/dashboard") return "仪表盘";
+  if (path === "/tenant/overview/business") return "业务概览";
+  if (path === "/admin/overview/operations") return "运维监控";
+  return "";
+});
 let controller: AbortController | undefined, debugController: AbortController | undefined;
 async function load(id: string) {
   controller?.abort(); debugController?.abort(); debugBusy.value = false;
@@ -35,7 +45,7 @@ async function load(id: string) {
     if (role.value === "customer") void loadProjectOrigin(id, active.signal);
  if (role.value === "admin") void loadDebugGrants(active.signal);
   } }
-  catch (e) { if (!active.signal.aborted) error.value = e instanceof Error ? e.message : "读取详情失败"; }
+  catch (e) { if (!active.signal.aborted) error.value = requestReadFailure(e,role.value); }
   finally { if (!active.signal.aborted) busy.value = false; }
 }
 async function loadProjectOrigin(id: string, signal: AbortSignal) {
@@ -83,11 +93,17 @@ onBeforeUnmount(() => { controller?.abort(); debugController?.abort(); window.cl
 </script>
 <template>
   <div class="record-detail-root">
-  <PortalPagePanel fill :icon="ScrollText" :breadcrumbs="[{ label: '智能服务' }, { label: recordTitle(role), to: returnTo }, { label: '请求详情' }]" description="调用主体、实际费用与请求证据">
-    <template #actions><el-button @click="router.push(returnTo)">返回列表</el-button><el-button v-if="record" @click="copyRecordText(record.request_id)">复制请求 ID</el-button></template>
+  <PortalPagePanel fill :icon="ScrollText" :breadcrumbs="[{ label: '智能服务' }, { label: returnLabel || recordTitle(role), to: returnTo }, { label: '请求详情' }]" description="核对结果、扣费和处理记录">
+    <template #actions>
+      <DsButton @click="router.push(returnTo)">{{ returnLabel ? "返回" + returnLabel : "返回列表" }}</DsButton>
+      <DsButton v-if="record" @click="copyRecordText(record.request_id)">复制请求编号</DsButton>
+      <DsButton v-if="record" :disabled="busy || refundBusy" @click="load(record.request_id)">刷新记录</DsButton>
+    </template>
     <div class="record-detail-page">
       <DsSkeleton v-if="busy" />
-      <DsEmpty v-else-if="error || !record" title="无法读取请求详情" :description="error || '请求不存在或不可访问'"><template #action><el-button @click="load(String(route.params.requestId))">重试</el-button></template></DsEmpty>
+      <DsEmpty v-else-if="error || !record" title="无法读取请求详情" :description="error || '请求不存在或不可访问'"><template #action><DsButton @click="load(String(route.params.requestId))">重试</DsButton>
+        <DsButton @click="router.push(lookupTarget)">按时间查找</DsButton>
+        <DsButton v-if="role === 'admin'" @click="router.push('/admin/settlement/recharges')">查充值订单</DsButton></template></DsEmpty>
       <template v-else>
         <p v-if="!record.execution_available" class="record-detail-note">执行详情已过保留期。以下仍展示可查询的费用、用量及请求时快照。</p>
         <RecordDetailContent :record="record" :role="role" />
@@ -125,4 +141,5 @@ onBeforeUnmount(() => { controller?.abort(); debugController?.abort(); window.cl
 .record-detail-section details { margin-top: 12px; }
 .record-detail-section summary { cursor: pointer; font-size: 13px; }
 .record-detail-section pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; font-size: 12px; }
+@media(max-width:640px){.record-detail-page{padding:12px;gap:14px;}.record-detail-section{padding:14px;}}
 </style>

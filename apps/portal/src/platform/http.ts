@@ -117,7 +117,9 @@ export function createFetchAdapter(options: HttpClientOptions = {}): RequestAdap
         requireCurrentSession();
         throw new HttpProblem(problem);
       }
-      throw new Error(`HTTP ${response.status}`);
+      // Non-problem responses still need the status for scoped recovery.
+      // Keep an untrusted response body out of the user-visible fallback.
+      throw new HttpProblem({ status: response.status, title: `HTTP ${response.status}` });
     }
 
     if (response.status === 204) {

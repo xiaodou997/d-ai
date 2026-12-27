@@ -17,7 +17,13 @@ export interface RecordFilterValues {
   upstream_account_id: string;
 }
 const filters = defineModel<RecordFilterValues>({ required: true });
-const props = defineProps<{ role: RecordRole; fixedUser?: boolean; fixedAttempt?: boolean; busy: boolean }>();
+const props = defineProps<{
+  role: RecordRole;
+  simple?: boolean;
+  fixedUser?: boolean;
+  fixedAttempt?: boolean;
+  busy: boolean;
+}>();
 const emit = defineEmits<{ search: []; reset: []; refresh: [] }>();
 const advanced = ref(false);
 const panelID = useId();
@@ -43,7 +49,23 @@ function searchOnEnter(event: KeyboardEvent) {
 <template>
   <div class="record-filter-panel" @keyup.enter="searchOnEnter">
     <DsFilterBar class="record-filters">
-      <el-input v-model="filters.request_id" clearable placeholder="请求 ID（精确）" aria-label="请求 ID" />
+      <template v-if="simple">
+        <el-input
+          v-if="!fixedUser"
+          v-model="filters.user_name"
+          clearable
+          placeholder="用户名或昵称"
+          aria-label="用户名"
+        />
+        <el-input v-model="filters.model" clearable placeholder="模型全名（可选）" aria-label="模型 ID" />
+      </template>
+      <el-input
+        v-else
+        v-model="filters.request_id"
+        clearable
+        placeholder="请求 ID（精确）"
+        aria-label="请求 ID"
+      />
       <el-input
         v-if="role === 'admin'"
         v-model="filters.tenant_name"
@@ -52,7 +74,7 @@ function searchOnEnter(event: KeyboardEvent) {
         aria-label="租户名"
       />
       <DsButton
-        v-if="role === 'admin'"
+        v-if="!simple && role === 'admin'"
         variant="ghost"
         :aria-expanded="advanced"
         :aria-controls="panelID"
@@ -62,6 +84,7 @@ function searchOnEnter(event: KeyboardEvent) {
         <component :is="advanced ? ChevronUp : ChevronDown" :size="14" />
       </DsButton>
       <div
+        v-if="!simple"
         v-show="role !== 'admin' || advanced"
         :id="panelID"
         class="more-filters"

@@ -38,6 +38,12 @@ describe("unified Portal HTTP", () => {
     expect(context.apiHeaders).toEqual({});
   });
 
+  it("keeps the status for a plain response without rendering the response body", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("internal details", { status: 404 })));
+    const request = createFetchAdapter()({method:"GET",path:"/missing",baseUrl:env.apiBaseUrl});
+    await expect(request).rejects.toMatchObject({ status:404,message:"HTTP 404" });
+  });
+
   it("preserves structured problem metadata", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: 409, code: "conflict", title: "Conflict", meta: { retry_at: "later" } }), { status: 409, headers: { "Content-Type": "application/problem+json" } })));
     const error = await createFetchAdapter()<HttpProblem>({ method: "POST", path: "/orders", baseUrl: env.apiBaseUrl }).catch((caught) => caught as HttpProblem);

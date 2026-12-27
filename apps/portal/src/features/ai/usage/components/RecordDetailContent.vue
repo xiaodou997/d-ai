@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { DsTable, DsTag, type DsTableColumn } from "@/shared/ui";
+import { DsTable, type DsTableColumn } from "@/shared/ui";
 import { balanceFailureNotice, customerRechargePath } from "@/platform/ai/requestFailure";
 import { chargeLabel, chargeReason, microUSD, tokenCount, type RequestRecord } from "../recordsApi";
 import { deliveryLabel, ms, multiplier, object, receiptFacts, sourceLabel, timestamp, type RecordRole } from "../recordPresentation";
+import RequestOutcome from "./RequestOutcome.vue";
 import RecordFacts from "./RecordFacts.vue";
 const props = defineProps<{ record: RequestRecord; role: RecordRole }>();
 const balanceNotice = computed(() => balanceFailureNotice(props.record.error?.reason, props.role === "customer"));
 const fact = (label: string, value: unknown, copy = false) => ({ label, value: value == null || value === "" ? "—" : String(value), copy: copy && value ? String(value) : undefined });
 const overview = computed(() => {
   const r = props.record;
-  return [fact("请求时间", timestamp(r.created_at)), fact("请求 ID", r.request_id, true), fact("请求模型", r.profile?.requested_model || r.model), fact("来源", sourceLabel(r.source)), fact("流式", r.stream ? "是" : "否"), fact("执行情况", !r.execution_available ? "执行详情已过保留期" : r.is_error ? "明确错误" : ["disconnected", "write_failed"].includes(r.delivery) ? "客户端交付中断" : r.delivery === "complete" ? "请求完成" : "未确认完整交付"), fact("响应交付", deliveryLabel(r.delivery)), fact("结算情况", chargeLabel(r)), ...(props.role === "admin" ? [fact("Trace ID", r.admin_context?.trace_id, true)] : [])];
+  return [fact("请求时间", timestamp(r.created_at)), fact("请求 ID", r.request_id, true), fact("请求模型", r.profile?.requested_model || r.model), fact("来源", sourceLabel(r.source)), fact("流式", r.stream ? "是" : "否"), fact("执行情况", !r.execution_available ? "执行详情已过保留期" : r.is_error ? "明确错误" : ["disconnected", "write_failed", "interrupted"].includes(r.delivery) ? "客户端交付中断" : r.delivery === "complete" ? "请求完成" : "未确认完整交付"), fact("响应交付", deliveryLabel(r.delivery)), fact("结算情况", chargeLabel(r)), ...(props.role === "admin" ? [fact("Trace ID", r.admin_context?.trace_id, true)] : [])];
 });
 const identity = computed(() => {
   const r = props.record, p = r.profile;
@@ -69,10 +70,7 @@ const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.
 </script>
 <template>
   <div class="record-detail-content">
-    <section class="record-detail-hero record-detail-wide">
-      <div><span>请求详情</span><h2>{{ record.profile?.requested_model || record.model }}</h2><code>{{ record.request_id }}</code></div>
-      <div class="record-detail-hero__tags"><DsTag tone="info">{{ sourceLabel(record.source) }}</DsTag><DsTag :tone="record.is_error ? 'danger' : 'positive'">{{ record.is_error ? '请求错误' : '请求完成' }}</DsTag><DsTag v-if="record.stream" tone="accent">流式</DsTag></div>
-    </section>
+    <RequestOutcome :key="record.request_id" class="record-detail-wide" :record="record" :role="role" />
     <RecordFacts class="record-detail-wide" title="请求概览" featured :facts="overview" />
     <RecordFacts title="调用主体" :facts="identity" />
     <RecordFacts title="用量与倍率" note="展示上游报告的用量；总 Token 遵循当前系统的协议语义，缓存和推理不能再次重复相加。未报告的字段不是零。" :facts="usage" />
@@ -93,18 +91,11 @@ const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.
 <style scoped>
 .record-detail-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; min-width: 0; }
 .record-detail-wide { grid-column: 1 / -1; }
-.record-detail-hero { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 22px 24px; border-radius: var(--ds-radius-panel); color: var(--ds-ink); background: linear-gradient(120deg, var(--ds-accent-soft), var(--ds-panel) 62%); border: 1px solid color-mix(in srgb, var(--ds-accent) 22%, var(--ds-line)); box-shadow: var(--ds-shadow-panel); }
-.record-detail-hero span { color: var(--ds-muted); font-size: 11px; }
-.record-detail-hero h2 { margin: 5px 0 7px; color: var(--ds-accent); font-family: var(--ds-font-mono); font-size: 20px; }
-.record-detail-hero code { color: var(--ds-muted); font-family: var(--ds-font-mono); font-size: 11px; overflow-wrap: anywhere; }
-.record-detail-hero__tags { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .detail-expand { margin-top: 16px; font-size: 13px; color: var(--ds-muted); }
 .detail-expand summary { cursor: pointer; padding: 8px 0; color: var(--ds-ink); }
 .detail-expand pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 450px; overflow: auto; font-size: 12px; background: var(--ds-panel-muted); padding: 16px; }
 @media (max-width: 900px) {
   .record-detail-content { grid-template-columns: minmax(0, 1fr); }
   .record-detail-wide { grid-column: auto; }
-  .record-detail-hero { align-items: flex-start; flex-direction: column; }
-  .record-detail-hero__tags { justify-content: flex-start; }
 }
 </style>

@@ -15,7 +15,7 @@ import {
   type SettlementFilter,
 } from "../recordsApi";
 import { recordMetrics, type RecordRole } from "../recordPresentation";
-export type RecordView = "requests" | "errors" | "not_attempted" | SettlementFilter;
+export type RecordView = "all" | "requests" | "errors" | "not_attempted" | SettlementFilter;
 export const adminViews = [
   { key: "review", label: "结算待复核" },
   { key: "not_attempted", label: "未发往上游" },
@@ -23,6 +23,7 @@ export const adminViews = [
   { key: "refunded", label: "已退款" },
 ] as const;
 function viewFor(role: RecordRole, key: string): RecordView {
+  if (role !== "customer" && key === "all") return "all";
   if (role === "admin") {
     const view = adminViews.find((item) => item.key === key);
     if (view) return view.key;
@@ -49,14 +50,15 @@ export function useRecordList(
   container: Ref<HTMLElement | null>,
   upstreamAccountID?: string,
   initialWindow?: { from: string; to: string; source: string; visit?: string },
+  lookup?: { visit?: string },
 ) {
-  let reportVisit = initialWindow?.visit;
+  let reportVisit = initialWindow?.visit ?? lookup?.visit;
   const filters = ref(emptyFilters());
-  const range = ref<WorkbenchRangeId>("today");
+  const range = ref<WorkbenchRangeId>(lookup ? "7d" : "today");
   const customRange = ref<[Date, Date] | null>(null);
   const appliedRange = ref<WorkbenchRangeId>("today");
   const applied = ref<RecordQuery>({});
-  const tab = ref<RecordView>("requests");
+  const tab = ref<RecordView>(lookup ? "all" : "requests");
   const attention = computed(() => adminViews.find((item) => item.key === tab.value));
   // A diagnostic view includes the durable decisions for both successful
   // and failed requests, even after their execution logs have expired.
@@ -65,7 +67,7 @@ export function useRecordList(
     if (role.value !== "admin") return query;
     const view = tab.value;
     if (view === "not_attempted") query.upstream_attempt = "not_attempted";
-    else if (view !== "requests" && view !== "errors") query.settlement_filter = view;
+    else if (view !== "requests" && view !== "errors" && view !== "all") query.settlement_filter = view;
     return query;
   }
   const pageSize = ref(20);
@@ -124,6 +126,7 @@ export function useRecordList(
         stateKey,
         JSON.stringify({
           initialWindow: initialWindow && { ...initialWindow, visit: reportVisit },
+          lookupVisit: lookup && reportVisit,
           filters: filters.value,
           range: range.value,
           customRange: customRange.value,
@@ -146,13 +149,23 @@ export function useRecordList(
       const raw = sessionStorage.getItem(stateKey);
       if (!raw) return;
       const state = JSON.parse(raw);
+      if (lookup) {
+        if (reportVisit && state.lookupVisit !== reportVisit) return;
+        reportVisit ??= state.lookupVisit;
+      }
       if (initialWindow) {
         // An explicit drilldown always starts from the report, even if a
         // previous visit to that window added filters or reached another page.
         // A detail return has no new visit and resumes the saved query instead.
         const prior = state.initialWindow;
-        if (!prior || prior.from !== initialWindow.from || prior.to !== initialWindow.to ||
-            prior.source !== initialWindow.source || (reportVisit && prior.visit !== reportVisit)) return;
+        if (
+          !prior ||
+          prior.from !== initialWindow.from ||
+          prior.to !== initialWindow.to ||
+          prior.source !== initialWindow.source ||
+          (reportVisit && prior.visit !== reportVisit)
+        )
+          return;
         reportVisit ??= prior.visit;
       }
       filters.value = { ...emptyFilters(), ...state.filters };
@@ -224,9 +237,14 @@ export function useRecordList(
     try {
       const query = viewQuery();
       const kind = tab.value === "requests" || tab.value === "errors" ? tab.value : "settlements";
+      if (tab.value === "all") {
+        pendingSummary?.controller.abort();
+        pendingSummary = undefined;
+        summary.value = null;
+      }
       const [page, totals] = await Promise.all([
         recordsApi.list(kind, { ...query, cursor: cursor.value, limit: pageSize.value }, active.signal),
-        loadSummary(query, forceSummary),
+        tab.value === "all" ? Promise.resolve(null) : loadSummary(query, forceSummary),
       ]);
       if (active.signal.aborted) return;
       rows.value = page.records || [];
@@ -234,7 +252,12 @@ export function useRecordList(
       summary.value = totals;
     } catch (error) {
       if (!active.signal.aborted) {
-        failure.value = error instanceof Error ? error.message : "读取记录失败";
+        failure.value =
+          tab.value === "all"
+            ? "使用记录暂时无法加载，请稍后重试。"
+            : error instanceof Error
+              ? error.message
+              : "读取记录失败";
         rows.value = [];
         summary.value = null;
         nextCursor.value = undefined;
@@ -287,6 +310,12 @@ export function useRecordList(
     if (current !== tab.value) {
       rows.value = [];
       if (attention.value || adminViews.some((item) => item.key === current)) summary.value = null;
+    }
+    if (tab.value === "all") {
+      const { tenant_name, user_name, model } = filters.value;
+      filters.value = { ...emptyFilters(), tenant_name, user_name, model };
+      const { tenant_name: tenant, user_name: user, model: chosen, from, to } = applied.value;
+      applied.value = { tenant_name: tenant, user_name: user, model: chosen, from, to, user_id: fixedUser };
     }
     if (tab.value === "requests" || (attention.value && current === "errors")) {
       filters.value.error_code = "";

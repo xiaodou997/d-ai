@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import SupportLookup from "@/features/ai/usage/components/SupportLookup.vue";
 import SettlementHealthPanel from "./SettlementHealthPanel.vue";
 import { computed, onMounted, ref } from "vue";
 import { LayoutDashboard, TrendingUp } from "lucide-vue-next";
 
 import { PortalContentCard, PortalMetricGrid, PortalPagePanel } from "@/platform";
-import { DsEmpty, DsMetricCard, DsTable, type DsTableColumn } from "@/shared/ui";
+import { DsEmpty, DsMetricCard, DsSkeleton, DsTable, type DsTableColumn } from "@/shared/ui";
 import OverviewAccountTable from "./OverviewAccountTable.vue";
 import OverviewDataWarning from "./OverviewDataWarning.vue";
 import OverviewQualityStrip from "./OverviewQualityStrip.vue";
@@ -43,12 +44,15 @@ onMounted(() => { void refresh(); });
 
 <template>
   <div class="overview-page">
-    <PortalPagePanel :icon="LayoutDashboard" :breadcrumbs="[{ label: '概览' }, { label: '仪表盘' }]" description="从经营规模、收入质量和账号产出判断平台当前状态。">
+    <PortalPagePanel :icon="LayoutDashboard" :breadcrumbs="[{ label: '概览' }, { label: '仪表盘' }]" description="检查服务状态，处理客户咨询，查看经营数据。">
       <template #actions><OverviewRangeControls :model-value="selectedRangeId" :loading="loading" :updated-at="lastUpdatedAt" @update:model-value="changeRange" @refresh="refreshAll" /></template>
       <div class="overview-body">
         <SettlementHealthPanel ref="settlement" compact />
+        <SupportLookup role="admin" />
         <OverviewDataWarning :sections="failedSections" />
-        <PortalMetricGrid>
+        <DsSkeleton v-if="loading && !lastUpdatedAt" :rows="4" />
+        <template v-else-if="!error">
+        <PortalMetricGrid class="dashboard-metrics">
           <DsMetricCard label="活跃租户" :value="formatNumber(summary.active_tenants)" :hint="`${selectedRange.label}内有请求`" />
           <DsMetricCard label="活跃用户" :value="formatNumber(summary.active_users)" :hint="`${selectedRange.label}内有请求`" />
           <DsMetricCard label="请求总量" :value="formatNumber(summary.total_requests)" :hint="`成功 ${formatNumber(summary.successful_requests)}`" />
@@ -99,6 +103,7 @@ onMounted(() => { void refresh(); });
             <DsEmpty v-else title="暂无租户数据" description="当前时间范围内没有可分析的租户调用记录。" />
           </PortalContentCard>
         </div>
+        </template>
       </div>
     </PortalPagePanel>
   </div>
@@ -107,6 +112,11 @@ onMounted(() => { void refresh(); });
 <style scoped>
 .overview-page { min-height: 100%; }
 .overview-body { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
+.overview-body .dashboard-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.dashboard-metrics :deep(.ds-metric-card) { min-width:0;overflow-wrap:anywhere; }
+@media (max-width:900px){ .overview-body .dashboard-metrics {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media (max-width:600px){ .dashboard-metrics :deep(.ds-metric-card){padding:12px;} .dashboard-metrics :deep(.ds-metric-card__value){font-size:18px;} }
+@media (max-width:350px){ .overview-body .dashboard-metrics {grid-template-columns:1fr;} }
 .overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .overview-grid--wide { grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); }
 .trend-divider { margin: 18px 0 8px; color: var(--ds-muted); font-size: 11px; font-weight: 700; }
@@ -116,5 +126,6 @@ onMounted(() => { void refresh(); });
 .signal-list svg { color: var(--ds-accent); }
 .signal-list span { color: var(--ds-muted); font-size: 12px; }
 .signal-list strong { overflow: hidden; color: var(--ds-ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+@media(max-width:640px){ .overview-body {padding:12px;gap:14px;} }
 @media (max-width: 980px) { .overview-grid, .overview-grid--wide { grid-template-columns: 1fr; } }
 </style>

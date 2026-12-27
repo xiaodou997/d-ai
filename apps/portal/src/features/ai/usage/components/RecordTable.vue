@@ -10,7 +10,9 @@ const positive = (value?: number | null) => value != null && value > 0;
 </script>
 <template>
   <DsTable class="record-table" :class="{ 'record-table--fill': fill }" :style="{ '--record-table-width': `${columns.reduce((sum, col) => sum + Number(col.width || 150), 0)}px` }" :columns="columns" :rows="rows" row-key="request_id" :loading="busy" :frame="false" empty-title="当前范围没有记录" empty-description="请调整时间或筛选条件；历史执行记录可能已过保留期">
-    <template #cell-time="{ row }"><strong>{{ new Date(row.created_at).toLocaleTimeString('zh-CN', { hour12: false }) }}</strong><small>{{ new Date(row.created_at).toLocaleDateString('zh-CN') }}</small></template>
+    <template #cell-time="{ row }"><strong>{{ new Date(row.created_at).toLocaleTimeString('zh-CN', { hour12: false }) }}</strong><small>{{ new Date(row.created_at).toLocaleDateString('zh-CN') }}</small>
+      <button v-if="role === 'customer'" type="button" class="copy-number" @click="copyRecordText(row.request_id)">复制请求编号</button>
+    </template>
     <template #cell-subject="{ row }"><button v-if="role === 'admin'" class="record-copy" :title="`复制租户 ID：${row.tenant_id}`" @click="copyRecordText(row.tenant_id)">{{ row.profile?.tenant_name || row.tenant_id }}</button><button v-if="row.user_id" class="record-copy" :title="`复制用户 ID：${row.user_id}`" @click="copyRecordText(row.user_id)">{{ row.profile?.user_name || row.user_id }}</button><small v-else>租户调用</small></template>
     <template #cell-model="{ row }">
       <strong class="record-model" :title="row.profile?.requested_model || row.model">{{ row.profile?.requested_model || row.model || '未命中模型' }}</strong>
@@ -40,6 +42,8 @@ const positive = (value?: number | null) => value != null && value > 0;
   </DsTable>
 </template>
 <style scoped>
+.copy-number {font:inherit;font-size:11px;color:var(--ds-accent);background:none;border:0;padding:4px 0;cursor:pointer;}
+.copy-number:hover {text-decoration:underline;}
 .record-table { max-height: 540px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--ds-muted) var(--ds-panel-muted); scrollbar-gutter: stable; overscroll-behavior: contain; }
 .record-table--fill { max-height: none; }
 .record-table :deep(td) { vertical-align: top; }

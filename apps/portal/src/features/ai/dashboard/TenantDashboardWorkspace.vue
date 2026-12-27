@@ -6,6 +6,7 @@ import { BarChart3, RefreshCw } from "lucide-vue-next";
 import { PortalPagePanel } from "@/platform";
 import { DsButton, viewportPopperOptions } from "@/shared/ui";
 
+import SupportLookup from "../usage/components/SupportLookup.vue";
 import TenantWorkbenchRangeTabs from "@/components/workbench/TenantWorkbenchRangeTabs.vue";
 import AiWorkbenchMetricsSection from "./components/AiWorkbenchMetricsSection.vue";
 import AiWorkbenchChartsSection from "./components/AiWorkbenchChartsSection.vue";
@@ -263,6 +264,7 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="ai-dashboard-body">
+        <SupportLookup role="tenant" class="tenant-lookup" />
         <div class="applied-range">
           <div v-if="customOpen" class="custom-range">
             <el-date-picker
@@ -321,6 +323,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.tenant-lookup { margin: 16px; }
 .applied-range,
 .custom-range {
   display: flex;
