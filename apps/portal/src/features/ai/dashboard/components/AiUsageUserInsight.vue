@@ -43,6 +43,10 @@ const renderChart = () => {
     return;
   }
 
+  if (chartInstance && chartInstance.getDom() !== chartRef.value) {
+    chartInstance.dispose();
+    chartInstance = null;
+  }
   if (!chartInstance) {
     chartInstance = init(chartRef.value);
   }
@@ -72,12 +76,13 @@ const renderChart = () => {
       containLabel: true
     },
     tooltip: {
+      renderMode: "richText",
       trigger: "axis",
       axisPointer: { type: "none" },
       formatter: (params: Array<{ name: string; value: number; dataIndex: number }>) => {
         const param = params[0];
         const item = chartRows[param.dataIndex];
-        return `${item.userLabel}<br/>${item.requestCount.toLocaleString("zh-CN")} 次请求 · ${item.errorRateText} 明确错误率 · ${item.amountText}`;
+        return `${item.userLabel}\n${item.requestCount.toLocaleString("zh-CN")} 次请求 · ${item.errorRateText} 明确错误率 · ${item.amountText}`;
       }
     },
     xAxis: {
@@ -118,7 +123,7 @@ const handleResize = () => {
   chartInstance?.resize();
 };
 
-watch(activeItems, async () => {
+watch([activeItems, chartRef], async () => {
   await nextTick();
   renderChart();
 }, { deep: true });
@@ -140,7 +145,7 @@ onUnmounted(() => {
     <div class="user-insight__header">
       <div>
         <h3 class="user-insight__title">核心调用用户 Top 6</h3>
-        <p class="user-insight__desc">基于当前调用样本按请求量排序，并补充明确错误率、结算金额和最近活跃时间。</p>
+        <p class="user-insight__desc">按所选时段的请求量排序，展示明确错误率、用户净扣款和最近活跃时间。</p>
       </div>
     </div>
 

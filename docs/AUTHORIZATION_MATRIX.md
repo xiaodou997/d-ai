@@ -3,9 +3,9 @@
 
 Source: `contracts/openapi.yaml`
 
-Contract SHA-256: `4483cfdf25ed6db96cd91e73f5198e5ca02f434dcbf990f52668146d5883c8fe`
+Contract SHA-256: `b4daa4c5a703cffc3364c8fdf1f8f58e51f7e1429a8da9618cd81873e7fc5610`
 
-Coverage: **440/440 operations (100%)**
+Coverage: **441/441 operations (100%)**
 
 The matrix is a review artifact and a generation gate. Middleware and application services remain the enforcement points; `ownership` describes the second authorization check required after capability admission.
 
@@ -21,6 +21,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `public` | 9 | `public` | `none` |
 | `super_admin` | 2 | `super_admin` | `global` |
 | `tenant_or_customer` | 4 | `tenant_or_customer` | `actor.tenant + actor.user` |
+| `tenant_or_customer_self` | 1 | `tenant_or_customer_self` | `claims tenant/user` |
 | `tenant_self` | 130 | `tenant_self` | `actor.tenant` |
 
 ## Operation matrix
@@ -462,6 +463,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `GET` | `/api/v2/requests` | `ai-v2-requests` | `authenticated` | `claims tenant/user; administrators global` |
 | `GET` | `/api/v2/requests/{requestID}` | `ai-v2-request-detail` | `authenticated` | `claims tenant/user; administrators global` |
 | `GET` | `/api/v2/requests/{requestID}/debug` | `ai-v2-debug-payload` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v2/usage-overview` | `ai-v2-usage-overview` | `tenant_or_customer_self` | `claims tenant/user` |
 | `GET` | `/public/jwks.json` | `get-jwks-public` | `public` | `none` |
 | `GET` | `/v1/tasks` | `ai-list-tasks` | `api_key_or_session` | `resource` |
 | `POST` | `/v1/tasks` | `ai-create-task` | `api_key_or_session` | `resource` |

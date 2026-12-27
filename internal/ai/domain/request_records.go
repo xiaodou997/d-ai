@@ -215,10 +215,45 @@ type RecordSummary struct {
 	TenantRefunded    *int64   `json:"tenant_refunded_micro,omitempty"`
 	UserRefunded      int64    `json:"user_refunded_micro"`
 }
+
+// UsageOverviewQuery is scoped to the signed-in tenant or customer. Dates
+// delimit instants. The time zone affects only the civil-day labels.
+type UsageOverviewQuery struct {
+	RecordScope
+	From, To time.Time
+	TimeZone string
+	Source   string
+}
+
+type UsageBucket struct {
+	Key          string     `json:"key"`
+	UserName     string     `json:"user_name,omitempty"`
+	Requests     int64      `json:"requests"`
+	Errors       int64      `json:"errors"`
+	TokenSamples int64      `json:"token_samples"`
+	InputTokens  int64      `json:"input_tokens"`
+	OutputTokens int64      `json:"output_tokens"`
+	TotalTokens  int64      `json:"total_tokens"`
+	UserCharged  int64      `json:"user_charged_micro"`
+	UserRefunded int64      `json:"user_refunded_micro"`
+	TenantNet    *int64     `json:"tenant_net_micro,omitempty"`
+	AvgTotalMs   *float64   `json:"avg_total_ms"`
+	LastActive   *time.Time `json:"last_active,omitempty"`
+}
+
+type UsageOverview struct {
+	Total   UsageBucket   `json:"total"`
+	Days    []UsageBucket `json:"days" doc:"终端用户按指定时区统计的有请求的自然日"`
+	Models  []UsageBucket `json:"models" doc:"按净扣款降序的前八个模型"`
+	Sources []UsageBucket `json:"sources" doc:"租户按来源汇总的全部调用"`
+	Users   []UsageBucket `json:"users" doc:"租户请求量前六名调用主体，空键表示租户自身"`
+}
+
 type RequestRecordRepository interface {
 	Records(context.Context, RecordQuery) (RecordPage, error)
 	Record(context.Context, RecordScope, string) (RequestRecord, error)
 	RecordSummary(context.Context, RecordQuery) (RecordSummary, error)
+	UsageOverview(context.Context, UsageOverviewQuery) (UsageOverview, error)
 	Refund(context.Context, string, string, string) error
 }
 

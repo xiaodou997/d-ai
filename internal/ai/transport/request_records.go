@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"net/http"
 	"strings"
+	"time"
 	"xiaodou/dai/internal/ai/domain"
 )
 
@@ -29,6 +30,39 @@ type recordListInput struct {
 	Cursor            string `query:"cursor"`
 	Limit             int    `query:"limit" default:"20" minimum:"1" maximum:"100"`
 }
+type usageOverviewInput struct {
+	From     string `query:"from" required:"true" doc:"开始时间，RFC3339"`
+	To       string `query:"to" required:"true" doc:"结束时间，不包含终点，时间跨度最多 93 天"`
+	TimeZone string `query:"time_zone" default:"UTC" maxLength:"80" doc:"自然日分组使用的 IANA 时区"`
+	Source   string `query:"source" maxLength:"80"`
+}
+type usageOverviewOutput struct{ Body domain.UsageOverview }
+
+func usageOverviewQuery(ctx context.Context, in *usageOverviewInput) (domain.UsageOverviewQuery, error) {
+	scope, err := recordScope(ctx, "", "")
+	if err != nil {
+		return domain.UsageOverviewQuery{}, err
+	}
+	if scope.Admin {
+		return domain.UsageOverviewQuery{}, huma.Error403Forbidden("tenant or customer account required")
+	}
+	from, to, err := parseOptionalRFC3339Window(in.From, in.To)
+	if err != nil {
+		return domain.UsageOverviewQuery{}, err
+	}
+	if from == nil || to == nil || to.Sub(*from) > 93*24*time.Hour {
+		return domain.UsageOverviewQuery{}, huma.Error400BadRequest("usage window must be between 0 and 93 days")
+	}
+	zone := strings.TrimSpace(in.TimeZone)
+	if zone == "" {
+		zone = "UTC"
+	}
+	if _, err := time.LoadLocation(zone); err != nil || zone == "Local" {
+		return domain.UsageOverviewQuery{}, huma.Error400BadRequest("invalid time zone")
+	}
+	return domain.UsageOverviewQuery{RecordScope: scope, From: *from, To: *to, TimeZone: zone, Source: strings.TrimSpace(in.Source)}, nil
+}
+
 type recordListOutput struct{ Body domain.RecordPage }
 type recordDetailInput struct {
 	RequestID string `path:"requestID"`
@@ -134,6 +168,23 @@ func registerRequestRecords(api huma.API, d UsageHTTPDeps) {
 			return &recordDetailOutput{Body: record}, nil
 		})
 	}
+	huma.Register(group, huma.Operation{
+		OperationID: "ai-v2-usage-overview", Method: http.MethodGet, Path: "/api/v2/usage-overview",
+		Summary: "当前租户或用户的用量分布与净扣款", Tags: []string{"request-records"},
+	}, func(ctx context.Context, in *usageOverviewInput) (*usageOverviewOutput, error) {
+		q, err := usageOverviewQuery(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		if d.Records == nil {
+			return nil, huma.Error503ServiceUnavailable("request records unavailable")
+		}
+		result, err := d.Records.UsageOverview(ctx, q)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("unable to read usage overview")
+		}
+		return &usageOverviewOutput{Body: result}, nil
+	})
 	huma.Register(group, huma.Operation{OperationID: "ai-v2-record-summary", Method: http.MethodGet, Path: "/api/v2/request-summary", Summary: "用量与实际扣款日汇总", Tags: []string{"request-records"}}, func(ctx context.Context, in *recordListInput) (*recordSummaryOutput, error) {
 		if d.Records == nil {
 			return nil, huma.Error503ServiceUnavailable("request records unavailable")

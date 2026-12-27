@@ -13745,6 +13745,107 @@ components:
         - stability_declining
         - models
       type: object
+    UsageBucket:
+      additionalProperties: false
+      properties:
+        avg_total_ms:
+          format: double
+          type:
+            - number
+            - "null"
+        errors:
+          format: int64
+          type: integer
+        input_tokens:
+          format: int64
+          type: integer
+        key:
+          type: string
+        last_active:
+          format: date-time
+          type: string
+        output_tokens:
+          format: int64
+          type: integer
+        requests:
+          format: int64
+          type: integer
+        tenant_net_micro:
+          format: int64
+          type: integer
+        token_samples:
+          format: int64
+          type: integer
+        total_tokens:
+          format: int64
+          type: integer
+        user_charged_micro:
+          format: int64
+          type: integer
+        user_name:
+          type: string
+        user_refunded_micro:
+          format: int64
+          type: integer
+      required:
+        - key
+        - requests
+        - errors
+        - token_samples
+        - input_tokens
+        - output_tokens
+        - total_tokens
+        - user_charged_micro
+        - user_refunded_micro
+        - avg_total_ms
+      type: object
+    UsageOverview:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/UsageOverview.json
+          format: uri
+          readOnly: true
+          type: string
+        days:
+          description: 终端用户按指定时区统计的有请求的自然日
+          items:
+            $ref: "#/components/schemas/UsageBucket"
+          type:
+            - array
+            - "null"
+        models:
+          description: 按净扣款降序的前八个模型
+          items:
+            $ref: "#/components/schemas/UsageBucket"
+          type:
+            - array
+            - "null"
+        sources:
+          description: 租户按来源汇总的全部调用
+          items:
+            $ref: "#/components/schemas/UsageBucket"
+          type:
+            - array
+            - "null"
+        total:
+          $ref: "#/components/schemas/UsageBucket"
+        users:
+          description: 租户请求量前六名调用主体，空键表示租户自身
+          items:
+            $ref: "#/components/schemas/UsageBucket"
+          type:
+            - array
+            - "null"
+      required:
+        - total
+        - days
+        - models
+        - sources
+        - users
+      type: object
     UsageRefundInputBody:
       additionalProperties: false
       properties:
@@ -33899,6 +34000,57 @@ paths:
                 $ref: "#/components/schemas/AppError"
           description: Error
       summary: 读取所有者授权期间采集的调试内容
+      tags:
+        - request-records
+  /api/v2/usage-overview:
+    get:
+      operationId: ai-v2-usage-overview
+      parameters:
+        - description: 开始时间，RFC3339
+          explode: false
+          in: query
+          name: from
+          required: true
+          schema:
+            description: 开始时间，RFC3339
+            type: string
+        - description: 结束时间，不包含终点，时间跨度最多 93 天
+          explode: false
+          in: query
+          name: to
+          required: true
+          schema:
+            description: 结束时间，不包含终点，时间跨度最多 93 天
+            type: string
+        - description: 自然日分组使用的 IANA 时区
+          explode: false
+          in: query
+          name: time_zone
+          schema:
+            default: UTC
+            description: 自然日分组使用的 IANA 时区
+            maxLength: 80
+            type: string
+        - explode: false
+          in: query
+          name: source
+          schema:
+            maxLength: 80
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageOverview"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/AppError"
+          description: Error
+      summary: 当前租户或用户的用量分布与净扣款
       tags:
         - request-records
   /public/jwks.json:

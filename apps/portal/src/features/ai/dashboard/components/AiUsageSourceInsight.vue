@@ -49,6 +49,10 @@ const renderChart = () => {
     return;
   }
 
+  if (chartInstance && chartInstance.getDom() !== chartRef.value) {
+    chartInstance.dispose();
+    chartInstance = null;
+  }
   if (!chartInstance) {
     chartInstance = init(chartRef.value);
   }
@@ -63,9 +67,10 @@ const renderChart = () => {
   chartInstance.setOption({
     animationDuration: 500,
     tooltip: {
+      renderMode: "richText",
       trigger: "item",
       formatter: (params: { name: string; value: number; percent: number }) =>
-        `${params.name}<br/>${params.value.toLocaleString("zh-CN")} 次调用 (${params.percent}%)`
+        `${params.name}\n${params.value.toLocaleString("zh-CN")} 次调用 (${params.percent}%)`
     },
     series: [
       {
@@ -98,7 +103,7 @@ const handleResize = () => {
   chartInstance?.resize();
 };
 
-watch(activeItems, async () => {
+watch([activeItems, chartRef], async () => {
   await nextTick();
   renderChart();
 }, { deep: true });
@@ -129,13 +134,13 @@ onUnmounted(() => {
       <el-icon class="source-insight__spinner" :size="32"><Loading /></el-icon>
     </div>
 
-    <div v-else-if="!activeItems.length" class="source-insight__empty">暂无调用样本</div>
+    <div v-else-if="!activeItems.length" class="source-insight__empty">暂无调用记录</div>
 
     <div v-else class="source-insight__body">
       <div class="source-insight__chart-shell">
         <div ref="chartRef" class="source-insight__chart"></div>
         <div class="source-insight__center">
-          <span>样本请求</span>
+          <span>总请求</span>
           <strong>{{ totalRequestsText }}</strong>
         </div>
       </div>
@@ -146,7 +151,7 @@ onUnmounted(() => {
             <span class="source-insight__dot" :style="{ backgroundColor: resolvedColors[item.key] || undefined }"></span>
             <div>
               <p class="source-insight__legend-label">{{ item.label }}</p>
-              <p class="source-insight__legend-meta">{{ item.shareText }} 样本占比 · {{ item.errorRateText }} 明确错误率</p>
+              <p class="source-insight__legend-meta">{{ item.shareText }} 请求占比 · {{ item.errorRateText }} 明确错误率</p>
             </div>
           </div>
           <div class="source-insight__legend-values">

@@ -1,5 +1,5 @@
 <!--
-  AI 工作台异常与质量信号区:最近请求错误 + 样本用户消耗 Top（dashboard feature）。
+  AI 工作台异常与质量信号区:最近请求错误 + 用户消耗 Top（dashboard feature）。
   重构:迁移至 DsUI——TenantWorkbenchSection(自研卡片)→ AiWorkbenchSection 分区,
        错误列表 el-table → DsTable(子面板内 :frame="false"),状态 el-tag → DsTag。
 -->
@@ -33,7 +33,7 @@ const router = useRouter();
 <template>
   <AiWorkbenchSection
     title="调用主体"
-    :description="`查看 ${props.rangeLabel} 的主要调用主体，区分终端用户、外部标识与租户自身调用。`"
+    :description="`查看 ${props.rangeLabel} 的主要调用主体，区分终端用户与租户自身调用。`"
   >
     <template #actions>
       <el-button text type="primary" class="!text-xs font-bold" @click="router.push('/tenant/ai/usage')">

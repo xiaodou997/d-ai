@@ -95,6 +95,10 @@ func (s *debugRecordsStub) RecordSummary(context.Context, domain.RecordQuery) (d
 	return domain.RecordSummary{}, nil
 }
 
+func (s *debugRecordsStub) UsageOverview(context.Context, domain.UsageOverviewQuery) (domain.UsageOverview, error) {
+	return domain.UsageOverview{}, nil
+}
+
 func (s *debugRecordsStub) Refund(context.Context, string, string, string) error {
 	return nil
 }
@@ -148,4 +152,40 @@ func TestDebugPayloadRequiresRecentAuthentication(t *testing.T) {
 		t.Fatalf("legacy capture: %d", response.Code)
 	}
 
+}
+
+func TestUsageOverviewScopeAndBounds(t *testing.T) {
+	input := usageOverviewInput{From: "2026-12-21T00:00:00+08:00", To: "2026-12-28T00:00:00+08:00", TimeZone: "Asia/Shanghai", Source: " web_chat "}
+	for _, role := range []int{1, 2, 3, 4} {
+		ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{UserType: role, TenantID: "t", UserID: "me"})
+		got, err := usageOverviewQuery(ctx, &input)
+		if role < 3 {
+			if err == nil {
+				t.Fatalf("role %d accepted", role)
+			}
+			continue
+		}
+		if err != nil || got.TenantID != "t" || (role == 4 && (got.UserID != "me" || !got.EndUser)) ||
+			(role == 3 && (got.UserID != "" || got.EndUser)) || got.Source != "web_chat" {
+			t.Fatalf("%d %+v %v", role, got, err)
+		}
+		for _, field := range []string{"empty", "backwards", "large", "unknown-zone", "local"} {
+			inv := input
+			switch field {
+			case "empty":
+				inv.From = ""
+			case "backwards":
+				inv.From = input.To
+			case "large":
+				inv.From = "2025-12-01T00:00:00Z"
+			case "unknown-zone":
+				inv.TimeZone = "Not/A_Zone"
+			case "local":
+				inv.TimeZone = "Local"
+			}
+			if _, err := usageOverviewQuery(ctx, &inv); err == nil {
+				t.Fatalf("invalid %s accepted", field)
+			}
+		}
+	}
 }

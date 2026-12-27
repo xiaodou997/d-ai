@@ -12,14 +12,14 @@ import { init, use, type EChartsType, graphic } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
 import { formatUSD } from "@/api/aiTenant";
-import type { TenantAiDashboardTopModel } from "@/api/types/aiTenant";
+import type { OverviewModel } from "../overviewModel";
 import { resolveDsColor } from "./chartTokens";
 
 use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 const props = defineProps<{
   loading: boolean;
-  items: TenantAiDashboardTopModel[];
+  items: OverviewModel[];
   rangeLabel: string;
 }>();
 
@@ -30,8 +30,8 @@ const activeItems = computed(() => props.items.filter((item) => item.net_tenant_
 const totalAmount = computed(() => activeItems.value.reduce((sum, item) => sum + item.net_tenant_payable_usd, 0));
 const totalAmountText = computed(() => formatUSD(totalAmount.value));
 const totalTokens = computed(() => activeItems.value.reduce((sum, item) => sum + Number(item.total_tokens || 0), 0));
-const amountShare = (item: TenantAiDashboardTopModel) => totalAmount.value ? item.net_tenant_payable_usd / totalAmount.value * 100 : 0;
-const tokenShare = (item: TenantAiDashboardTopModel) => totalTokens.value ? (Number(item.total_tokens || 0) / totalTokens.value) * 100 : 0;
+const amountShare = (item: OverviewModel) => totalAmount.value ? item.net_tenant_payable_usd / totalAmount.value * 100 : 0;
+const tokenShare = (item: OverviewModel) => totalTokens.value ? (Number(item.total_tokens || 0) / totalTokens.value) * 100 : 0;
 const pieGradient = (kind: "amount" | "tokens") => {
   const total = kind === "amount" ? totalAmount.value : totalTokens.value;
   if (!total) return "conic-gradient(var(--ds-line) 0 100%)";
@@ -50,6 +50,10 @@ const renderChart = () => {
     return;
   }
 
+  if (chartInstance && chartInstance.getDom() !== chartRef.value) {
+    chartInstance.dispose();
+    chartInstance = null;
+  }
   if (!chartInstance) {
     chartInstance = init(chartRef.value);
   }
@@ -79,11 +83,12 @@ const renderChart = () => {
       containLabel: true
     },
     tooltip: {
+      renderMode: "richText",
       trigger: "axis",
       axisPointer: { type: "none" },
       formatter: (params: Array<{ dataIndex: number }>) => {
         const item = chartRows[params[0].dataIndex];
-        return `${item.model_code}<br/>${formatUSD(item.net_tenant_payable_usd)} · ${item.request_count.toLocaleString("zh-CN")} 次请求 · ${item.total_tokens.toLocaleString("zh-CN")} Token`;
+        return `${item.model_code}\n${formatUSD(item.net_tenant_payable_usd)} · ${item.request_count.toLocaleString("zh-CN")} 次请求 · ${item.total_tokens.toLocaleString("zh-CN")} Token`;
       }
     },
     xAxis: {
@@ -124,7 +129,7 @@ const handleResize = () => {
   chartInstance?.resize();
 };
 
-watch(activeItems, async () => {
+watch([activeItems, chartRef], async () => {
   await nextTick();
   renderChart();
 }, { deep: true });

@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
 }));
 const balanceApi = vi.hoisted(() => ({ getBalance: vi.fn() }));
 const usageApi = vi.hoisted(() => ({
-  getCustomerUsageSummary: vi.fn(),
+  getUsageOverview: vi.fn(),
   listCustomerUsageRecords: vi.fn()
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -47,11 +47,10 @@ describe("CustomerWorkspace", () => {
     api.listWorkspaceImageJobs.mockResolvedValue({ items: [] });
     balanceApi.getBalance.mockResolvedValue({ remainingUsd: 12.5, availableUsd: 10, outstandingDebtMicroUsd: 2500000 });
     usageApi.listCustomerUsageRecords.mockResolvedValue({ items: [] });
-    usageApi.getCustomerUsageSummary.mockResolvedValue({
-      total_user_charged_usd: 1.2,
-      total_prompt_tokens: 10,
-      total_completion_tokens: 20,
-      request_count: 2
+    usageApi.getUsageOverview.mockResolvedValue({
+      total: { user_charged_micro: 1200000, user_refunded_micro: 200000, input_tokens: 10, output_tokens: 20,
+        token_samples: 2, total_tokens: 30, requests: 2, errors: 0 },
+      days: [], models: []
     });
   });
 
@@ -69,6 +68,9 @@ describe("CustomerWorkspace", () => {
           UsageTag: true,
           UsageTokenCell: true,
           ElButton: ButtonStub,
+          DsButton: ButtonStub,
+          DsSelect: true,
+          CustomerUsageCharts: true,
           ElSelect: true,
           ElOption: true,
           ElAlert: true
@@ -82,9 +84,15 @@ describe("CustomerWorkspace", () => {
     expect(api.listWorkspaceImageJobs).toHaveBeenCalledWith({ limit: 6 }, expect.any(AbortSignal));
     expect(balanceApi.getBalance).toHaveBeenCalledWith(false);
     expect(usageApi.listCustomerUsageRecords).toHaveBeenCalledWith(
-      { limit: 100, request_source: undefined },
+      { limit: 10, request_source: undefined, date_from: expect.any(String), date_to: expect.any(String) },
       expect.any(AbortSignal)
     );
+
+    const [{ from, to, time_zone }] = usageApi.getUsageOverview.mock.calls[0];
+    expect(time_zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(usageApi.listCustomerUsageRecords.mock.calls[0][0]).toMatchObject({ date_from: from, date_to: to });
+    await wrapper.findAll("button").find((button) => button.text() === "使用记录")!.trigger("click");
+    expect(router.push).toHaveBeenCalledWith({ path: "/customer/usage", query: { from, to, source: undefined } });
 
     await wrapper.findAll("button").find((button) => button.text() === "进入对话")!.trigger("click");
     expect(router.push).toHaveBeenCalledWith("/customer/workbench/chat");

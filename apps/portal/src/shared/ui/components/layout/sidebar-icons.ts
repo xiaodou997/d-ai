@@ -53,6 +53,7 @@ const sidebarIcons: Record<string, FunctionalComponent> = {
   "arrow-left-right": ArrowLeftRight,
   banknote: Banknote,
   "bar-chart-3": BarChart3,
+  "chart-column": BarChart3,
   "book-open": BookOpen,
   blocks: Blocks,
   bot: Bot,

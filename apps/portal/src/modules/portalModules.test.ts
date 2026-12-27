@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveSidebarIcon } from "@/shared/ui/components/layout/sidebar-icons";
 
 import {
   buildPortalNav,
@@ -13,6 +14,14 @@ function leavesFor(userType: number, path = defaultPortalPathForUserType(userTyp
 }
 
 describe("portal module registry", () => {
+  it("resolves every icon in visible role navigation", () => {
+    for (const role of [1, 2, 3, 4]) {
+      for (const item of leavesFor(role)) {
+        if (item.icon) expect(resolveSidebarIcon(item.icon), item.icon).toBeDefined();
+      }
+    }
+  });
+
   it("exposes the approved workbench navigation for each role", () => {
     expect(leavesFor(1)).toHaveLength(22);
     expect(leavesFor(2)).toHaveLength(21);

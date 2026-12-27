@@ -6,7 +6,7 @@ import type { RecordFilterValues } from "../components/RecordFilters.vue";
 import { recordsApi, type RecordQuery, type RequestRecord, type RecordSummary } from "../recordsApi";
 import { recordMetrics, type RecordRole } from "../recordPresentation";
 const emptyFilters = (): RecordFilterValues => ({ model: "", tenant_name: "", user_name: "", group: "", api_key_name: "", request_id: "", source: "", error_code: "", error_stage: "", upstream_attempt: "", upstream_account_id: "" });
-export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser: string | undefined, container: Ref<HTMLElement | null>, upstreamAccountID?: string) {
+export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser: string | undefined, container: Ref<HTMLElement | null>, upstreamAccountID?: string, initialWindow?: { from: string; to: string; source: string }) {
   const filters = ref(emptyFilters());
   const range = ref<WorkbenchRangeId>("today");
   const customRange = ref<[Date, Date] | null>(null);
@@ -49,12 +49,13 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
   const metrics = computed(() => recordMetrics(summary.value, role.value, rangeLabel.value));
   function ancestors() { const result: HTMLElement[] = []; let el = container.value; while (el) { result.push(el); el = el.parentElement; } return result; }
   function save() {
-    try { sessionStorage.setItem(stateKey, JSON.stringify({ filters: filters.value, range: range.value, customRange: customRange.value, applied: applied.value, appliedRange: appliedRange.value, tab: tab.value, pageSize: pageSize.value, cursor: cursor.value, history: history.value, tableScroll: container.value?.querySelector(".record-table")?.scrollLeft || 0, scroll: ancestors().map(el => el.scrollTop) })); } catch { /* Storage is optional. */ }
+    try { sessionStorage.setItem(stateKey, JSON.stringify({ initialWindow, filters: filters.value, range: range.value, customRange: customRange.value, applied: applied.value, appliedRange: appliedRange.value, tab: tab.value, pageSize: pageSize.value, cursor: cursor.value, history: history.value, tableScroll: container.value?.querySelector(".record-table")?.scrollLeft || 0, scroll: ancestors().map(el => el.scrollTop) })); } catch { /* Storage is optional. */ }
   }
   function restore() {
     try {
       const raw = sessionStorage.getItem(stateKey); if (!raw) return;
       const state = JSON.parse(raw);
+      if (initialWindow && JSON.stringify(state.initialWindow) !== JSON.stringify(initialWindow)) return;
       filters.value = { ...emptyFilters(), ...state.filters };
       range.value = getWorkbenchRangeOption(state.range).id;
       appliedRange.value = getWorkbenchRangeOption(state.appliedRange).id;
@@ -135,6 +136,17 @@ export function useRecordList(role: Ref<RecordRole>, stateKey: string, fixedUser
   async function previous() { if (!history.value.length || busy.value) return; cursor.value = history.value.pop(); await load(); }
   onMounted(async () => {
     restore();
+    if (initialWindow && role.value === "customer" && !applied.value.from) {
+      const from = new Date(initialWindow.from), to = new Date(initialWindow.to);
+      if (from < to && to.getTime() - from.getTime() <= 93 * 86_400_000) {
+        filters.value = { ...emptyFilters(), source: initialWindow.source };
+        range.value = "custom";
+        customRange.value = [from, to];
+        tab.value = "requests";
+        applyDraft();
+        firstPage();
+      }
+    }
     if (role.value === "admin" && upstreamAccountID && applied.value.upstream_account_id !== upstreamAccountID) {
       filters.value = { ...emptyFilters(), upstream_account_id: upstreamAccountID };
       range.value = "7d";

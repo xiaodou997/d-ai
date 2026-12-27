@@ -1,12 +1,5 @@
-<!--
-  租户 AI 业务概览工作区:服务资产 + 核心调用信号 + 模型/来源结构 + 质量信号。
-  重构:迁移至新设计系统一体面板(PortalPagePanel:图标徽章+面包屑标题+描述同行,
-       时间窗口/快捷入口/刷新收进 #actions,三个区块收进同卡 body、以 1px 分隔线分区,
-       指标卡统一 DsMetricCard);来源分布等图表色值由硬编码 hex 改为运行时解析
-       var(--ds-*) token(见 components/chartTokens.ts);业务逻辑与请求参数不变。
--->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
 import { useRouter } from "vue-router";
 import { BarChart3, RefreshCw } from "lucide-vue-next";
 
@@ -22,365 +15,108 @@ import {
   buildWorkbenchRangeWindow,
   getWorkbenchRangeOption,
   isWorkbenchRangeId,
-  type WorkbenchRangeId,
-  type WorkbenchRangeOption
+  type WorkbenchRangeId
 } from "@/components/workbench/workbenchRanges";
-import { aiTenantApi, formatUSD } from "@/api/aiTenant";
-import { listTenantUsageRecords, type TenantUsageLog } from "@/features/ai/usage";
-import { tenantApi } from "@/api/tenant";
-import type { TenantAiDashboardTopModel } from "@/api/types/aiTenant";
-import type { TenantEndUserItem } from "@/api/types/tenant";
+import { aiTenantApi } from "@/api/aiTenant";
+import { formatUnitPriceUSD } from "@/shared/currency";
+import { getUsageOverview, type UsageOverview, type UsageBucket } from "@/features/ai/usage";
+import { sourceLabel } from "../usage/recordPresentation";
 
 const router = useRouter();
-const loading = ref(false);
-const aiLoading = ref(false);
-const signalLoading = ref(false);
-const gatewayLoading = ref(false);
-const analysisLoading = ref(false);
-
-const topModels = ref<TenantAiDashboardTopModel[]>([]);
-const usageInsightLogs = ref<TenantUsageLog[]>([]);
-const usageInsightTotal = ref(0);
-const users = ref<TenantEndUserItem[]>([]);
 const selectedRangeId = ref<WorkbenchRangeId>(DEFAULT_WORKBENCH_RANGE_ID);
-
-let latestRangeRequestEpoch = 0;
-
-const aiStats = reactive({
-  groupCount: 0,
-  modelCount: 0,
-  apiKeyCount: 0,
-  totalRequests: 0,
-  errorRequests: 0,
-  totalTokens: 0,
-  avgLatency: 0
-});
-
 const selectedRange = computed(() => getWorkbenchRangeOption(selectedRangeId.value));
 const selectedRangeLabel = computed(() => selectedRange.value.label);
+const usage = shallowRef<UsageOverview>();
+const access = shallowRef<{ groups?: number; models?: number; keys?: number }>({});
+const failed = ref(false);
+const missingAccess = ref(false);
+const analysisLoading = ref(false);
+const aiLoading = ref(false);
+const loading = computed(() => aiLoading.value || analysisLoading.value);
+let controller: AbortController | undefined;
+let accessVersion = 0;
 
-const errorRate = computed(() => {
-  const total = Number(aiStats.totalRequests) || 0;
-  if (!total) return "0%";
-  return `${((Number(aiStats.errorRequests) || 0) * 100) / total}`.slice(0, 5).replace(/\.?0+$/, "") + "%";
-});
-
-const formatTime = (ts?: number | null) => {
-  if (!ts) return "—";
-  return new Date(ts).toLocaleString("zh-CN");
-};
-
-const formatMetricNumber = (value?: number | null) => Number(value ?? 0).toLocaleString("zh-CN");
-const formatCompactNumber = (value?: number | null) => {
-  const number = Number(value ?? 0);
-  if (!Number.isFinite(number)) return "0";
-  const units = [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const;
-  const unit = units.find(([threshold]) => Math.abs(number) >= threshold);
-  if (!unit) return Math.round(number).toLocaleString("zh-CN");
-  return `${(number / unit[0]).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}${unit[1]}`;
-};
-
-const requestSourceLabel = (value?: string | null) =>
-  ({
-    api_key: "API",
-    web_chat: "网页对话",
-    web_image: "网页生图"
-  } as Record<string, string>)[value || ""] || value || "未知来源";
-
-// 图表分类色不再硬编码 hex,只记录 DsUI token,渲染时对主题子树内元素解析(components/chartTokens.ts)
-const sourceDefinitions = [
-  { key: "api_key", label: "API", colorToken: "--ds-info" },
-  { key: "web_chat", label: "网页对话", colorToken: "--ds-positive" },
-  { key: "web_image", label: "网页生图", colorToken: "--ds-warning" }
-] as const;
-
-const userMap = computed(() => {
-  const map = new Map<string, TenantEndUserItem>();
-  for (const user of users.value) {
-    map.set(String(user.userId), user);
-  }
-  return map;
-});
+const percent = (n: number, total: number) => total
+  ? (n / total).toLocaleString("zh-CN", { style: "percent", maximumFractionDigits: 2 }) : "—";
+const number = (value?: number) => value == null ? "—" : value.toLocaleString("zh-CN");
+const net = (item: UsageBucket) => (item.user_charged_micro - item.user_refunded_micro) / 1_000_000;
 
 const accessMetrics = computed(() => [
-  {
-    key: "group-count",
-    label: "自有分组数",
-    value: formatMetricNumber(aiStats.groupCount),
-    hint: "当前租户创建的零售分组",
-    loading: aiLoading.value
-  },
-  {
-    key: "model-count",
-    label: "可用模型数",
-    value: formatMetricNumber(aiStats.modelCount),
-    hint: "分组上游与零售价共同覆盖的模型",
-    loading: aiLoading.value
-  },
-  {
-    key: "api-key-count",
-    label: "API 密钥数",
-    value: formatMetricNumber(aiStats.apiKeyCount),
-    hint: "租户侧已创建的 API 密钥",
-    loading: aiLoading.value
-  }
+  { key: "group-count", label: "自有分组数", value: number(access.value.groups), hint: "当前租户创建的零售分组", loading: aiLoading.value },
+  { key: "model-count", label: "可用模型数", value: number(access.value.models), hint: "已配置上游和零售价的模型", loading: aiLoading.value },
+  { key: "api-key-count", label: "API 密钥数", value: number(access.value.keys), hint: "当前租户创建的密钥", loading: aiLoading.value }
 ]);
 
-const signalMetrics = computed(() => [
-  {
-    key: "total-requests",
-    label: "请求总数",
-    value: formatMetricNumber(aiStats.totalRequests),
-    hint: `${selectedRangeLabel.value}调用`,
-    loading: signalLoading.value
-  },
-  {
-    key: "success-rate",
-    label: "明确错误率",
-    value: errorRate.value,
-    hint: `${formatMetricNumber(aiStats.errorRequests)} 次明确错误`,
-    loading: signalLoading.value
-  },
-  {
-    key: "total-tokens",
-    label: "Token 使用量",
-    value: formatCompactNumber(aiStats.totalTokens),
-    hint: `${selectedRangeLabel.value}输入与输出合计`,
-    loading: signalLoading.value
-  },
-  {
-    key: "avg-latency",
-    label: "平均延迟",
-    value: `${Math.round(aiStats.avgLatency)} ms`,
-    hint: `${selectedRangeLabel.value}端到端响应`,
-    loading: signalLoading.value
-  }
-]);
-
-const usageInsightSummary = computed(() => {
-  const sampleCount = usageInsightLogs.value.length;
-  const total = usageInsightTotal.value;
-  if (!sampleCount && !total) return `${selectedRangeLabel.value}暂无调用数据`;
-  if (!total) return `${selectedRangeLabel.value}最新 ${formatMetricNumber(sampleCount)} 条调用样本`;
-  return `${selectedRangeLabel.value}最新 ${formatMetricNumber(sampleCount)} 条调用样本 / 共 ${formatMetricNumber(total)} 条`;
+const signalMetrics = computed(() => {
+  const t = usage.value?.total;
+  return [
+    { key: "requests", label: "请求总数", value: number(t?.requests), hint: selectedRangeLabel.value },
+    { key: "error-rate", label: "明确错误率", value: t ? percent(t.errors, t.requests) : "—", hint: t ? `${number(t.errors)} 次明确错误` : "" },
+    { key: "tokens", label: "Token 使用量", value: t?.token_samples ? number(t.total_tokens) : "—", hint: t ? `${number(t.token_samples)} 次请求报告用量` : "" },
+    { key: "latency", label: "平均耗时", value: t?.avg_total_ms == null ? "—" : `${Math.round(t.avg_total_ms)} ms`, hint: "有耗时记录的请求" }
+  ];
 });
 
-const sourceInsights = computed(() => {
-  const buckets = new Map<
-    string,
-    { key: string; label: string; colorToken: string; requestCount: number; errorCount: number; totalAmountUSD: number; totalTokens: number }
-  >(
-    sourceDefinitions.map((item) => [
-      item.key,
-      {
-        key: item.key,
-        label: item.label,
-        colorToken: item.colorToken,
-        requestCount: 0,
-        errorCount: 0,
-        totalAmountUSD: 0,
-        totalTokens: 0
-      }
-    ])
-  );
-
-  for (const row of usageInsightLogs.value) {
-    const sourceKey = sourceDefinitions.some((item) => item.key === row.source) ? row.source : "unknown";
-    if (!buckets.has(sourceKey)) {
-      buckets.set(sourceKey, {
-        key: sourceKey,
-        label: requestSourceLabel(sourceKey),
-        colorToken: "--ds-faint",
-        requestCount: 0,
-        errorCount: 0,
-        totalAmountUSD: 0,
-        totalTokens: 0
-      });
-    }
-    const bucket = buckets.get(sourceKey);
-    if (!bucket) continue;
-    bucket.requestCount += 1;
-    if (row.is_error) bucket.errorCount += 1;
-    bucket.totalAmountUSD += Number((row.charge.user_charged_micro || 0) / 1_000_000);
-    bucket.totalTokens += Number((row.tokens.input || 0) + (row.tokens.output || 0));
-  }
-
-  const sampleTotal = usageInsightLogs.value.length;
-  return Array.from(buckets.values()).map((bucket) => {
-    const errorRateValue = bucket.requestCount ? (bucket.errorCount / bucket.requestCount) * 100 : 0;
-    return {
-      ...bucket,
-      shareText: sampleTotal ? `${((bucket.requestCount / sampleTotal) * 100).toFixed(0)}%` : "0%",
-      errorRateText: `${errorRateValue.toFixed(0)}%`,
-      amountText: formatUSD(bucket.totalAmountUSD),
-      tokensText: formatMetricNumber(bucket.totalTokens)
-    };
-  });
-});
-
-const topUserInsights = computed(() => {
-  const buckets = new Map<
-    string,
-    {
-      key: string;
-      userLabel: string;
-      requestCount: number;
-      errorCount: number;
-      totalAmountUSD: number;
-      lastActive: number;
-    }
-  >();
-
-  for (const row of usageInsightLogs.value) {
-    const key = row.user_id ? `user:${row.user_id}` : "tenant-self";
-    const fallbackLabel = row.user_id
-      ? userMap.value.get(String(row.user_id))?.username || userMap.value.get(String(row.user_id))?.email || row.user_id
-      : "租户自身调用";
-    const bucket = buckets.get(key) || {
-      key,
-      userLabel: fallbackLabel,
-      requestCount: 0,
-      errorCount: 0,
-      totalAmountUSD: 0,
-      lastActive: 0
-    };
-    bucket.requestCount += 1;
-    if (row.is_error) bucket.errorCount += 1;
-    bucket.totalAmountUSD += Number((row.charge.user_charged_micro || 0) / 1_000_000);
-    bucket.lastActive = Math.max(bucket.lastActive, new Date(row.created_at).getTime());
-    buckets.set(key, bucket);
-  }
-
-  return Array.from(buckets.values())
-    .sort((a, b) => b.requestCount - a.requestCount || b.totalAmountUSD - a.totalAmountUSD || b.lastActive - a.lastActive)
-    .slice(0, 6)
-    .map((bucket) => ({
-      ...bucket,
-      amountText: formatUSD(bucket.totalAmountUSD),
-      errorRateText: bucket.requestCount ? `${((bucket.errorCount / bucket.requestCount) * 100).toFixed(0)}%` : "0%",
-      lastActiveText: formatTime(bucket.lastActive)
-    }));
-});
-
-const buildUsageRange = (range: WorkbenchRangeOption) => {
-  const window = buildWorkbenchRangeWindow(range);
-  return {
-    date_from: window.date_from,
-    date_to: window.date_to
-  };
+const topModels = computed(() => (usage.value?.models || []).map(item => ({
+  model_code: item.key || "未记录模型", request_count: item.requests, total_tokens: item.total_tokens,
+  net_tenant_payable_usd: (item.tenant_net_micro ?? 0) / 1_000_000
+})));
+const usageInsightSummary = computed(() => `${selectedRangeLabel.value}共 ${number(usage.value?.total.requests)} 次请求`);
+const sourceColors: Record<string, string> = {
+  api_key: "--ds-info", web_chat: "--ds-positive", web_image: "--ds-warning",
+  web_video: "--ds-accent", workspace: "--ds-accent-hover"
 };
+const sourceInsights = computed(() => (usage.value?.sources || []).map(item => ({
+  key: item.key, label: sourceLabel(item.key) || "未知来源", colorToken: sourceColors[item.key] || "--ds-muted",
+  requestCount: item.requests, errorRateText: percent(item.errors, item.requests),
+  shareText: percent(item.requests, usage.value?.total.requests || 0),
+  amountText: formatUnitPriceUSD(net(item)), tokensText: item.token_samples ? number(item.total_tokens) : "—"
+})));
+const topUserInsights = computed(() => (usage.value?.users || []).map(item => ({
+  key: item.key, userLabel: item.user_name || item.key || "租户自身调用",
+  requestCount: item.requests, totalAmountUSD: net(item), amountText: formatUnitPriceUSD(net(item)),
+  errorRateText: percent(item.errors, item.requests),
+  lastActiveText: item.last_active ? new Date(item.last_active).toLocaleString("zh-CN") : "—"
+})));
 
-const fetchAccessOverview = async () => {
+async function fetchAccessOverview() {
+  const version = ++accessVersion;
   aiLoading.value = true;
-  try {
-    const [groupsRes, modelsRes, keysRes] = await Promise.all([
-      aiTenantApi.listMyGroups().catch(() => ({ items: [], total: 0 })),
-      aiTenantApi.listAvailableModels().catch(() => ({ items: [], total: 0 })),
-      aiTenantApi.listApiKeys().catch(() => ({ items: [], total: 0 }))
-    ]);
-    aiStats.groupCount = groupsRes.total || groupsRes.items?.length || 0;
-    aiStats.modelCount = modelsRes.items?.length || 0;
-    aiStats.apiKeyCount = keysRes.items?.length || 0;
-  } catch (e) {
-    console.error("获取AI统计失败:", e);
-  } finally {
-    aiLoading.value = false;
-  }
-};
+  const results = await Promise.allSettled([
+    aiTenantApi.listMyGroups(), aiTenantApi.listAvailableModels(), aiTenantApi.listApiKeys()
+  ]);
+  if (version !== accessVersion) return;
+  const [groups, models, keys] = results;
+  access.value = {
+    groups: groups.status === "fulfilled" ? groups.value.total ?? groups.value.items?.length : undefined,
+    models: models.status === "fulfilled" ? models.value.total ?? models.value.items?.length : undefined,
+    keys: keys.status === "fulfilled" ? keys.value.total ?? keys.value.items?.length : undefined
+  };
+  missingAccess.value = results.some(result => result.status === "rejected");
+  aiLoading.value = false;
+}
 
-const fetchUsers = async () => {
-  try {
-    const usersRes = await tenantApi.listEndUsers({ page: 1, size: 200 }).catch(() => ({ items: [], total: 0, page: 1, size: 200 }));
-    users.value = usersRes.items || [];
-  } catch (e) {
-    console.error("获取终端用户列表失败:", e);
-    users.value = [];
-  }
-};
-
-const fetchRangeBoundData = async (range: WorkbenchRangeOption, requestEpoch: number) => {
-  signalLoading.value = true;
-  gatewayLoading.value = true;
+async function refreshRangeData() {
+  controller?.abort();
+  const current = controller = new AbortController();
+  const window = buildWorkbenchRangeWindow(selectedRange.value);
+  failed.value = false;
+  usage.value = undefined;
   analysisLoading.value = true;
   try {
-    const rangeQuery = buildUsageRange(range);
-    const [summaryRes, modelsRes, usageRes] = await Promise.all([
-      aiTenantApi.getDashboardSummary(rangeQuery).catch(() => null),
-      aiTenantApi.getDashboardTopModels({ ...rangeQuery, limit: 8 }).catch(() => ({ items: [], total: 0 })),
-      listTenantUsageRecords({
-          limit: range.sampleLimit,
-          offset: 0,
-          ...rangeQuery
-        }).catch(() => ({
-          total: 0,
-          stats: {
-            requests: 0,
-            errors: 0,
-            interruptions: 0,
-            input_tokens: 0, output_tokens: 0,
-            user_charged_micro: 0, user_refunded_micro: 0,
-            avg_latency_ms: 0
-          },
-          records: []
-        }))
-    ]);
-
-    if (requestEpoch !== latestRangeRequestEpoch) return;
-
-    aiStats.totalRequests = Number(summaryRes?.total_requests ?? usageRes.stats?.requests ?? 0);
-    aiStats.errorRequests = Number(usageRes.stats?.errors ?? 0);
-    aiStats.totalTokens = Number(summaryRes?.total_tokens ?? ((usageRes.stats?.input_tokens || 0) + (usageRes.stats?.output_tokens || 0)));
-    aiStats.avgLatency = Number(summaryRes?.avg_latency_ms ?? 0);
-    topModels.value = modelsRes.items || [];
-    usageInsightTotal.value = usageRes.total ?? 0;
-    usageInsightLogs.value = usageRes.records ?? [];
-  } catch (e) {
-    console.error("获取调用结构分析失败:", e);
-    if (requestEpoch !== latestRangeRequestEpoch) return;
-    aiStats.totalRequests = 0;
-    aiStats.errorRequests = 0;
-    aiStats.totalTokens = 0;
-    aiStats.avgLatency = 0;
-    topModels.value = [];
-    usageInsightTotal.value = 0;
-    usageInsightLogs.value = [];
+    const result = await getUsageOverview({ from: window.date_from, to: window.date_to }, current.signal);
+    if (!current.signal.aborted) usage.value = result;
+  } catch {
+    if (!current.signal.aborted) failed.value = true;
   } finally {
-    if (requestEpoch === latestRangeRequestEpoch) {
-      signalLoading.value = false;
-      gatewayLoading.value = false;
-      analysisLoading.value = false;
-    }
+    if (!current.signal.aborted) analysisLoading.value = false;
   }
-};
+}
 
-const nextRangeRequestEpoch = () => {
-  latestRangeRequestEpoch += 1;
-  return latestRangeRequestEpoch;
-};
-
-const refreshRangeData = async () => {
-  const requestEpoch = nextRangeRequestEpoch();
-  loading.value = true;
-  try {
-    await fetchRangeBoundData(selectedRange.value, requestEpoch);
-  } finally {
-    if (requestEpoch === latestRangeRequestEpoch) {
-      loading.value = false;
-    }
-  }
-};
-
-const fetchData = async () => {
-  const requestEpoch = nextRangeRequestEpoch();
-  loading.value = true;
-  try {
-    await Promise.all([fetchAccessOverview(), fetchUsers(), fetchRangeBoundData(selectedRange.value, requestEpoch)]);
-  } finally {
-    if (requestEpoch === latestRangeRequestEpoch) {
-      loading.value = false;
-    }
-  }
-};
+function fetchData() {
+  void fetchAccessOverview();
+  void refreshRangeData();
+}
 
 const handleRangeChange = (rangeId: string) => {
   if (!isWorkbenchRangeId(rangeId)) return;
@@ -389,9 +125,8 @@ const handleRangeChange = (rangeId: string) => {
   void refreshRangeData();
 };
 
-onMounted(() => {
-  void fetchData();
-});
+onMounted(fetchData);
+onBeforeUnmount(() => { accessVersion++; controller?.abort(); });
 </script>
 
 <template>
@@ -405,7 +140,7 @@ onMounted(() => {
       <template #actions>
         <TenantWorkbenchRangeTabs
           :model-value="selectedRangeId"
-          :options="WORKBENCH_RANGE_OPTIONS"
+          :options="WORKBENCH_RANGE_OPTIONS.filter(option => option.id !== 'custom')"
           :loading="loading"
           aria-label="AI 工作台分析窗口"
           @update:model-value="handleRangeChange"
@@ -419,22 +154,26 @@ onMounted(() => {
       </template>
 
       <div class="ai-dashboard-body">
+        <div v-if="failed || missingAccess" class="dashboard-warning" role="alert">
+          {{ [failed && "用量数据", missingAccess && "部分服务资产"].filter(Boolean).join("、") }}暂时无法加载
+          <el-button size="small" @click="fetchData">重试</el-button>
+        </div>
         <AiWorkbenchMetricsSection
           :access-metrics="accessMetrics"
           :signal-metrics="signalMetrics"
           :range-label="selectedRangeLabel"
         />
 
-        <AiWorkbenchChartsSection
+        <AiWorkbenchChartsSection v-if="!failed"
           :top-models="topModels"
-          :model-loading="gatewayLoading"
+          :model-loading="analysisLoading"
           :source-items="sourceInsights"
           :source-loading="analysisLoading"
           :source-summary="usageInsightSummary"
           :range-label="selectedRangeLabel"
         />
 
-        <AiWorkbenchQualitySection
+        <AiWorkbenchQualitySection v-if="!failed"
           :user-insights="topUserInsights"
           :users-loading="analysisLoading"
           :range-label="selectedRangeLabel"
@@ -446,6 +185,16 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.dashboard-warning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--ds-warning);
+  background: var(--ds-warning-soft);
+  padding: 12px 16px;
+  border-radius: var(--ds-radius-control);
+}
 .ai-dashboard-page {
   display: flex;
   flex: 1;

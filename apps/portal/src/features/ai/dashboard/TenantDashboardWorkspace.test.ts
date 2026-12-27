@@ -13,12 +13,12 @@ const aiApi = vi.hoisted(() => ({
   listMyGroups: vi.fn()
 }));
 const tenantApi = vi.hoisted(() => ({ listEndUsers: vi.fn() }));
-const usageApi = vi.hoisted(() => ({ listTenantUsageRecords: vi.fn() }));
+const usageApi = vi.hoisted(() => ({ getUsageOverview: vi.fn() }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 
 vi.mock("@/api/aiTenant", () => ({ aiTenantApi: aiApi, formatUSD: (value: number) => `$${value.toFixed(2)}` }));
 vi.mock("@/api/tenant", () => ({ tenantApi }));
-vi.mock("@/features/ai/usage", () => ({ listTenantUsageRecords: usageApi.listTenantUsageRecords }));
+vi.mock("@/features/ai/usage", () => ({ getUsageOverview: usageApi.getUsageOverview }));
 vi.mock("vue-router", () => ({ useRouter: () => router }));
 
 const PanelStub = defineComponent({ template: "<div><slot name=\"actions\" /><slot /></div>" });
@@ -49,7 +49,12 @@ describe("TenantDashboardWorkspace", () => {
     aiApi.getDashboardTopModels.mockResolvedValue({ items: [], total: 0 });
     aiApi.listDashboardRecentErrors.mockResolvedValue({ items: [], total: 0 });
     tenantApi.listEndUsers.mockResolvedValue({ items: [], total: 0, page: 1, size: 200 });
-    usageApi.listTenantUsageRecords.mockResolvedValue({ total: 0, stats: {}, records: [] });
+    usageApi.getUsageOverview.mockResolvedValue({
+      total: { requests: 1200, errors: 120, total_tokens: 12000, token_samples: 1100, avg_total_ms: 50 },
+      models: [],
+      sources: [{ key: "web_chat", requests: 1200, errors: 120, user_charged_micro: 100, user_refunded_micro: 100 }],
+      users: [{ key: "u1", user_name: "小蓝", requests: 1200, errors: 120, user_charged_micro: 100, user_refunded_micro: 50 }]
+    });
   });
 
   it("loads tenant access, usage and quality data for the default range", async () => {
@@ -59,9 +64,13 @@ describe("TenantDashboardWorkspace", () => {
     expect(aiApi.listMyGroups).toHaveBeenCalledOnce();
     expect(aiApi.listAvailableModels).toHaveBeenCalledOnce();
     expect(aiApi.listApiKeys).toHaveBeenCalledOnce();
-    expect(aiApi.getDashboardSummary).toHaveBeenCalledWith({ date_from: expect.any(String), date_to: expect.any(String) });
-    expect(tenantApi.listEndUsers).toHaveBeenCalledWith({ page: 1, size: 200 });
-    expect(usageApi.listTenantUsageRecords).toHaveBeenCalledWith(expect.objectContaining({ limit: 120, offset: 0, date_from: expect.any(String), date_to: expect.any(String) }));
+    expect(aiApi.getDashboardSummary).not.toHaveBeenCalled();
+    expect(tenantApi.listEndUsers).not.toHaveBeenCalled();
+    expect(usageApi.getUsageOverview).toHaveBeenCalledWith({ from: expect.any(String), to: expect.any(String) }, expect.any(AbortSignal));
+    expect(wrapper.getComponent({ name: "AiWorkbenchChartsSection" }).props("sourceItems")[0])
+      .toMatchObject({ requestCount: 1200, shareText: "100%", errorRateText: "10%", amountText: "$0.00" });
+    expect(wrapper.getComponent({ name: "AiWorkbenchQualitySection" }).props("userInsights")[0])
+      .toMatchObject({ userLabel: "小蓝", amountText: "$0.00005" });
 
     wrapper.unmount();
   });
@@ -73,14 +82,29 @@ describe("TenantDashboardWorkspace", () => {
     await wrapper.get("[data-range]").trigger("click");
     await flushPromises();
 
-    expect(aiApi.getDashboardSummary).toHaveBeenCalledTimes(2);
-    expect(aiApi.getDashboardTopModels).toHaveBeenCalledTimes(2);
+    expect(aiApi.getDashboardSummary).not.toHaveBeenCalled();
+    expect(aiApi.getDashboardTopModels).not.toHaveBeenCalled();
     expect(aiApi.listDashboardRecentErrors).not.toHaveBeenCalled();
-    expect(usageApi.listTenantUsageRecords).toHaveBeenCalledTimes(2);
+    expect(usageApi.getUsageOverview).toHaveBeenCalledTimes(2);
     expect(aiApi.listMyGroups).toHaveBeenCalledOnce();
-    expect(tenantApi.listEndUsers).toHaveBeenCalledOnce();
-    expect(usageApi.listTenantUsageRecords).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 240, offset: 0 }));
+    expect(tenantApi.listEndUsers).not.toHaveBeenCalled();
+    const [range, signal] = usageApi.getUsageOverview.mock.calls[1];
+    expect(Date.parse(range.to) - Date.parse(range.from)).toBe(7 * 86_400_000);
+    expect(usageApi.getUsageOverview.mock.calls[0][1].aborted).toBe(true);
+    expect(signal.aborted).toBe(false);
 
+    wrapper.unmount();
+  });
+
+  it("does not report failed reads as zero activity", async () => {
+    usageApi.getUsageOverview.mockRejectedValueOnce(new Error("offline"));
+    const wrapper = shallowMount(TenantDashboardWorkspace, { global });
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("用量数据暂时无法加载");
+    expect(wrapper.getComponent({ name: "AiWorkbenchMetricsSection" }).props("signalMetrics")[0].value).toBe("—");
+    await wrapper.get('[role="alert"] button').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     wrapper.unmount();
   });
 });

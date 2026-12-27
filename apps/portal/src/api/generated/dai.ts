@@ -6049,6 +6049,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/usage-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前租户或用户的用量分布与净扣款 */
+        get: operations["ai-v2-usage-overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/jwks.json": {
         parameters: {
             query?: never;
@@ -13323,6 +13340,49 @@ export interface components {
             /** Format: int64 */
             successes: number;
             window: string;
+        };
+        UsageBucket: {
+            /** Format: double */
+            avg_total_ms: number | null;
+            /** Format: int64 */
+            errors: number;
+            /** Format: int64 */
+            input_tokens: number;
+            key: string;
+            /** Format: date-time */
+            last_active?: string;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            tenant_net_micro?: number;
+            /** Format: int64 */
+            token_samples: number;
+            /** Format: int64 */
+            total_tokens: number;
+            /** Format: int64 */
+            user_charged_micro: number;
+            user_name?: string;
+            /** Format: int64 */
+            user_refunded_micro: number;
+        };
+        UsageOverview: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/UsageOverview.json
+             */
+            readonly $schema?: string;
+            /** @description 终端用户按指定时区统计的有请求的自然日 */
+            days: components["schemas"]["UsageBucket"][] | null;
+            /** @description 按净扣款降序的前八个模型 */
+            models: components["schemas"]["UsageBucket"][] | null;
+            /** @description 租户按来源汇总的全部调用 */
+            sources: components["schemas"]["UsageBucket"][] | null;
+            total: components["schemas"]["UsageBucket"];
+            /** @description 租户请求量前六名调用主体，空键表示租户自身 */
+            users: components["schemas"]["UsageBucket"][] | null;
         };
         UsageRefundInputBody: {
             /**
@@ -35271,6 +35331,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AppError"];
+                };
+            };
+        };
+    };
+    "ai-v2-usage-overview": {
+        parameters: {
+            query: {
+                /** @description 开始时间，RFC3339 */
+                from: string;
+                /** @description 结束时间，不包含终点，时间跨度最多 93 天 */
+                to: string;
+                /** @description 自然日分组使用的 IANA 时区 */
+                time_zone?: string;
+                source?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageOverview"];
                 };
             };
             /** @description Error */

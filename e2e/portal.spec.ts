@@ -901,10 +901,10 @@ test("tenant and customer AI, user, usage, account, recharge, and subscription p
   await loginAs(page, roles[3], "/customer/workbench");
   await page.getByRole("button", { name: "用量与费用" }).click();
   await expect(page).toHaveURL(/\/customer\/usage\/overview$/);
-  await expect(page.getByText("模型消耗分布", { exact: true })).toBeVisible();
-  await expect(page.getByText("近 7 天 Token 趋势", { exact: true })).toBeVisible();
+  await expect(page.getByText("模型净扣款", { exact: true })).toBeVisible();
+  await expect(page.getByText("每日用量", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "使用记录", exact: true }).click();
-  await expect(page).toHaveURL(/\/customer\/usage$/);
+  await expect(page).toHaveURL(/\/customer\/usage\?from=/);
   const customerPaths: Array<[string, string]> = [
     ["/customer/workbench/chat", "AI 对话"],
     ["/customer/workbench/images", "AI 生图"],
@@ -1464,7 +1464,62 @@ test("settlement health keeps old blockers visible and distinguishes a failed ch
   await expect(panel.getByText("review-old")).toHaveCount(0);
 });
 
+function overviewBucket(key: string) {
+  return {
+    key, requests: 120, errors: 2, token_samples: 118, avg_total_ms: 290, input_tokens: 12_000,
+    output_tokens: 1_200, total_tokens: 13_200, user_charged_micro: 1_200_000, user_refunded_micro: 100_000
+  };
+}
+
+test.describe("customer calendar reporting", () => {
+  test.use({ timezoneId: "Asia/Shanghai" });
+  test("covers all seven local days, net refunds and filtered drilldown", async ({ page }, info) => {
+    test.skip(!useMockApi, "Uses an isolated calendar");
+    await page.clock.setFixedTime(new Date("2026-12-27T16:00:00+08:00"));
+    await loginAs(page, roles[3], "/customer/workbench");
+    await expect(page).toHaveURL(/workbench$/);
+    const reads: URL[] = [];
+    await page.route("**/api/v2/usage-overview?*", async route => {
+      reads.push(new URL(route.request().url()));
+      const days = [10, 20, 15, 5, 10, 20, 40].map((n, i) => ({
+        ...overviewBucket("2026-12-" + (i + 21)), requests: n, token_samples: n, input_tokens: n * 100,
+        output_tokens: n * 10, total_tokens: n * 110, user_charged_micro: n * 10_000, user_refunded_micro: i === 1 ? 100_000 : 0
+      }));
+      const models = [400000, 200000, 140000, 120000, 80000, 50000, 40000, 30000].map((amount, i) => ({
+        ...overviewBucket("model-" + (i + 1)), user_charged_micro: amount, user_refunded_micro: 0
+      }));
+      await fulfillJson(route, { total: overviewBucket(""), days, models, users: [], sources: [] });
+    });
+    await page.getByRole("button", { name: "用量与费用" }).click();
+    await expect(page.getByText("其他模型", { exact: true })).toBeVisible();
+    await expect(page.getByText("$1.10", { exact: true })).toBeVisible();
+    await expect(page.getByText("12/27 · $0.40", { exact: true })).toBeVisible();
+    expect(reads[0].searchParams.get("time_zone")).toBe("Asia/Shanghai");
+    expect(reads[0].searchParams.get("from")).toBe("2026-12-20T16:00:00.000Z");
+    expect(reads[0].searchParams.get("to")).toBe("2026-12-27T16:00:00.000Z");
+    await page.getByRole("combobox", { name: "请求来源" }).selectOption("web_chat");
+    await expect.poll(() => reads.at(-1)?.searchParams.get("source")).toBe("web_chat");
+    await page.getByRole("button", { name: "Token", exact: true }).click();
+    await page.getByRole("button", { name: /2026-12-22，2,200/ }).click();
+    await expect(page.getByText("12/22 · $0.10")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("usage-overview.png"), animations: "disabled" });
+    const summary = page.waitForRequest("**/api/v2/request-summary?*");
+    await page.getByRole("button", { name: "当日记录" }).click();
+    const params = new URL((await summary).url()).searchParams;
+    expect(params.get("from")).toBe("2026-12-21T16:00:00.000Z");
+    expect(params.get("to")).toBe("2026-12-22T16:00:00.000Z");
+    expect(params.get("source")).toBe("web_chat");
+  });
+});
+
 function fixtureFor(path: string, method: string, state: MockState): unknown {
+  if (path === "/api/v2/usage-overview") {
+    const base = { ...overviewBucket(""), tenant_net_micro: 880000 };
+    return {
+      total: base, days: [], models: [{ ...base, key: "model-1" }],
+      users: [{ ...base, user_name: "客户", key: "user-1" }], sources: [{ ...base, key: "web_chat" }]
+    };
+  }
   if (path === "/api/v1/dashboard/alerts") return settlementAlerts(false);
   if (path === "/api/v1/admin/overview/snapshot") {
     return {

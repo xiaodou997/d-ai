@@ -339,6 +339,13 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 	}
 	return out, nil
 }
+
+// Use the same protocol-specific definition of reported tokens for request
+// totals, trends and per-model, source and user breakdowns.
+const recordTokenTotalSQL = `COALESCE((s.evidence->'usage'->'reported_fields'->>'input_tokens')::bigint,0) + COALESCE((s.evidence->'usage'->'reported_fields'->>'output_tokens')::bigint,0)
+ + CASE WHEN s.evidence->'usage'->>'protocol'='anthropic_messages' THEN COALESCE((s.evidence->'usage'->'reported_fields'->>'cache_read_tokens')::bigint,0)+COALESCE((s.evidence->'usage'->'reported_fields'->>'cache_write_tokens')::bigint,0) ELSE 0 END
+ + CASE WHEN s.evidence->'usage'->>'protocol' IN ('gemini_generate','gemini_embeddings') THEN COALESCE((s.evidence->'usage'->'reported_fields'->>'reasoning_tokens')::bigint,0) ELSE 0 END`
+
 func (s *RequestStore) RecordSummary(ctx context.Context, q domain.RecordQuery) (domain.RecordSummary, error) {
 	var r domain.RecordSummary
 	var tc, tr int64
@@ -348,9 +355,7 @@ func (s *RequestStore) RecordSummary(ctx context.Context, q domain.RecordQuery) 
  COALESCE(sum(s.tenant_charged),0),COALESCE(sum(s.user_charged),0),COALESCE(sum(s.tenant_charged) FILTER(WHERE s.state='refunded'),0),COALESCE(sum(s.user_charged) FILTER(WHERE s.state='refunded'),0),
  COALESCE(sum((s.evidence->'usage'->'reported_fields'->>'cache_read_tokens')::bigint),0),
  COALESCE(sum((s.evidence->'usage'->'reported_fields'->>'cache_write_tokens')::bigint),0),
- COALESCE(sum(COALESCE((s.evidence->'usage'->'reported_fields'->>'input_tokens')::bigint,0) + COALESCE((s.evidence->'usage'->'reported_fields'->>'output_tokens')::bigint,0)
- + CASE WHEN s.evidence->'usage'->>'protocol'='anthropic_messages' THEN COALESCE((s.evidence->'usage'->'reported_fields'->>'cache_read_tokens')::bigint,0)+COALESCE((s.evidence->'usage'->'reported_fields'->>'cache_write_tokens')::bigint,0) ELSE 0 END
- + CASE WHEN s.evidence->'usage'->>'protocol' IN ('gemini_generate','gemini_embeddings') THEN COALESCE((s.evidence->'usage'->'reported_fields'->>'reasoning_tokens')::bigint,0) ELSE 0 END),0),
+ COALESCE(sum(`+recordTokenTotalSQL+`),0),
  count(*) FILTER(WHERE COALESCE(s.evidence->'usage'->'reported_fields','{}'::jsonb)<>'{}'::jsonb),
  avg((s.dimensions->>'request_total_ms')::float8) FILTER(WHERE (s.dimensions->>'request_total_ms')::float8>0),
  avg((s.dimensions->>'first_token_latency_ms')::float8) FILTER(WHERE (s.dimensions->>'first_token_latency_ms')::float8>0),

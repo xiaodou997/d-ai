@@ -120,6 +120,8 @@ func classify(op operation) (rule, bool) {
 	switch {
 	case strings.HasPrefix(p, "/api/v2/") && (strings.HasSuffix(p, "/refund") || strings.HasSuffix(p, "/debug") || p == "/api/v2/request-debug-sessions"):
 		return rule{"platform_admin", "global/resource", "settlement refund and scoped request diagnostics"}, true
+	case p == "/api/v2/usage-overview":
+		return rule{"tenant_or_customer_self", "claims tenant/user", "current account usage and scoped aggregates"}, true
 	case strings.HasPrefix(p, "/api/v2/requests") || p == "/api/v2/request-errors" || p == "/api/v2/request-summary" || strings.HasPrefix(p, "/api/v2/billing/settlements"):
 		return rule{"authenticated", "claims tenant/user; administrators global", "execution and independent settlement evidence"}, true
 	case p == "/.well-known/jwks.json" || p == "/public/jwks.json" || p == "/api/v1/info":

@@ -10,7 +10,7 @@ import { useRouter } from "vue-router";
 import AiWorkbenchSection from "./AiWorkbenchSection.vue";
 import AiUsageModelInsight from "./AiUsageModelInsight.vue";
 import AiUsageSourceInsight from "./AiUsageSourceInsight.vue";
-import type { TenantAiDashboardTopModel } from "@/api/types/aiTenant";
+import type { OverviewModel } from "../overviewModel";
 
 interface SourceInsightItem {
   key: string;
@@ -24,7 +24,7 @@ interface SourceInsightItem {
 }
 
 const props = defineProps<{
-  topModels: TenantAiDashboardTopModel[];
+  topModels: OverviewModel[];
   modelLoading: boolean;
   sourceItems: SourceInsightItem[];
   sourceLoading: boolean;
