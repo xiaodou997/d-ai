@@ -28,6 +28,7 @@ type MockState = {
   chatMessageSent: boolean;
   imageTaskCreated: boolean;
   failedPaths?: string[];
+  settlementBlocked?: boolean;
   lowBalanceUserCount?: number;
   adminRefunded: boolean;
 };
@@ -331,6 +332,9 @@ async function loginAs(page: Page, role: PortalRole, redirect = "/overview", opt
   await page.locator('input[name="username"]').fill(credentials.username);
   await page.locator('input[name="password"]').fill(credentials.password);
   await page.getByRole("button", { name: "登录" }).click();
+  // A redirect parameter also ends in the destination name. Wait for
+  // navigation itself before tests can replace the page or simulate reload.
+  await page.waitForURL(url => url.pathname !== "/login");
   return state;
 }
 
@@ -1469,13 +1473,8 @@ function settlementAlerts(blocked: boolean) {
 
 test("settlement health keeps old blockers visible and distinguishes a failed check from recovery", async ({ page }, info) => {
   test.skip(!useMockApi, "Uses isolated settlement fixtures");
-  await loginAs(page, roles[0], "/admin/dashboard");
-  await expect(page).toHaveURL(/dashboard$/);
-  let status = "blocked";
-  await page.route("**/api/v1/dashboard/alerts", route => status === "error"
-    ? fulfillJson(route, { message: "unavailable" }, 503)
-    : fulfillJson(route, settlementAlerts(status === "blocked")));
-  await page.reload();
+  const state = await loginAs(page, roles[0], "/admin/dashboard", {settlementBlocked:true});
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
   await expect(page.getByText("全局暂停新请求")).toBeVisible();
   await page.getByRole("link", { name: "查看运维监控" }).click();
   const panel = page.getByRole("region", { name: "结算健康" });
@@ -1484,11 +1483,12 @@ test("settlement health keeps old blockers visible and distinguishes a failed ch
   await expect(panel.getByRole("link", { name: "review-old" })).toHaveAttribute("href", /admin\/ai\/usage\/review-old.*returnTo=/);
   await expect(panel.getByText("过账超时")).toBeVisible();
   await page.screenshot({ path: info.outputPath("settlement-health.png"), animations: "disabled" });
-  status = "error";
+  state.failedPaths = ["/api/v1/dashboard/alerts"];
   await panel.getByRole("button", { name: "检查结算" }).click();
   await expect(panel.getByText("状态未知")).toBeVisible();
   await expect(panel.getByText("允许新请求")).toHaveCount(0);
-  status = "open";
+  state.failedPaths = [];
+  state.settlementBlocked = false;
   await panel.getByRole("button", { name: "重试" }).click();
   await expect(panel.getByText("允许新请求")).toBeVisible();
   await expect(panel.getByText("review-old")).toHaveCount(0);
@@ -1550,7 +1550,12 @@ function fixtureFor(path: string, method: string, state: MockState): unknown {
       users: [{ ...base, user_name: "客户", key: "user-1" }], sources: [{ ...base, key: "web_chat" }]
     };
   }
-  if (path === "/api/v1/dashboard/alerts") return settlementAlerts(false);
+  if (path === "/api/v1/dashboard/alerts") return settlementAlerts(!!state.settlementBlocked);
+  if (path === "/api/v1/admin/proxy-nodes" || path === "/api/v1/admin/modules") return [];
+  if (path === "/api/v1/system/status") return {
+    timestamp: Date.now(), db:{status:"ok"}, redis:{status:"ok"},
+    health:{total_tracked:1,open_count:0,half_open_count:0,records:[]}
+  };
   if (path === "/api/v1/admin/overview/snapshot") {
     return {
       meta: { view: "dashboard", date_from: 0, date_to: 0, generated_at: 0 },
@@ -1803,47 +1808,52 @@ for (const role of [roles[0], roles[2], roles[3]]) {
 }
 
 for (const role of roles) {
-  test(`responsive page inventory for role ${role.userType}`, async ({ page, isMobile }, info) => {
-    test.skip(!useMockApi, 'Responsive audit uses fixtures and never submits production operations');
-    test.setTimeout(240_000);
-    const { readFile, writeFile } = await import('node:fs/promises');
-    const { inspectResponsiveLayout } = await import('./responsive-layout');
-    const manifest = JSON.parse(await readFile('e2e/fixtures/production-responsive-routes.json', 'utf8')) as { routes: Record<string, string[]> };
-    await loginAs(page, role);
-    const registered = manifest.routes[String(role.userType)];
-    const navigation = await page.locator('.ds-sidebar a[href]').evaluateAll(links => links.map(link => link.getAttribute('href')!));
-    const paths = [...new Set([...registered, ...navigation.filter(path => !registered.some(known => known === path || known.startsWith(path + '/')))])];
-    const sizes = isMobile ? [{ width: 390, height: 700 }, { width: 320, height: 568 }, { width: 844, height: 390 }] : [{ width: 1280, height: 600 }, { width: 1024, height: 600 }, { width: 1440, height: 900 }];
-    const results: Array<Record<string, unknown>> = [];
-    const issues: Array<Record<string, unknown>> = [];
-    for (const size of sizes) {
-      await page.setViewportSize(size);
-      for (const path of paths) {
-        const errors: string[] = [];
-        const onError = (e: Error) => errors.push(e.message);
-        page.on('pageerror', onError);
-        try {
-          await page.goto(path, { waitUntil: 'networkidle' });
-          await expect(page.locator('.ds-app-shell__content')).toBeVisible();
-          expect(new URL(page.url()).pathname).toBe(path);
-          expect((await page.locator('.ds-app-shell__content').innerText()).trim().length).toBeGreaterThan(10);
-          const geometry = await inspectResponsiveLayout(page);
-          const record = { path, ...size, ...geometry, errors };
-          results.push(record);
-          if (size === sizes[0] && ['/admin/dashboard', '/admin/system-modules', '/customer/account/topup', '/customer/workbench/library', '/tenant/workbench/assistants'].includes(path)) {
-            await page.screenshot({ path: info.outputPath(`checked-${path.replace(/\W/g, '-')}-${size.width}.png`), animations: 'disabled' });
-          }
-          if (geometry.horizontalOverflow || geometry.clippedControls.length || geometry.crushedScrollers.length || errors.length) {
-            issues.push(record);
-            await page.screenshot({ path: info.outputPath(`${path.replace(/\W/g, '-')}-${size.width}x${size.height}.png`) });
-          }
-        } catch (error) {
-          const record = { path, ...size, error: String(error).slice(0, 300) };results.push(record);issues.push(record);
-        } finally { page.off('pageerror', onError); }
+  test.describe("Responsive navigation", () => {
+    // Opaque content-page previews reject the worker-blocking hook. This is
+    // the same harness as content-pages.spec.ts, keeping the iframe sandbox.
+    if (role.userType === 4) test.use({ serviceWorkers: "allow" });
+    test(`responsive page inventory for role ${role.userType}`, async ({ page, isMobile }, info) => {
+      test.skip(!useMockApi, 'Responsive audit uses fixtures and never submits production operations');
+      test.setTimeout(240_000);
+      const { readFile, writeFile } = await import('node:fs/promises');
+      const { inspectResponsiveLayout } = await import('./responsive-layout');
+      const manifest = JSON.parse(await readFile('e2e/fixtures/production-responsive-routes.json', 'utf8')) as { routes: Record<string, string[]> };
+      await loginAs(page, role);
+      const registered = manifest.routes[String(role.userType)];
+      const navigation = await page.locator('.ds-sidebar a[href]').evaluateAll(links => links.map(link => link.getAttribute('href')!));
+      const paths = [...new Set([...registered, ...navigation.filter(path => !registered.some(known => known === path || known.startsWith(path + '/')))])];
+      const sizes = isMobile ? [{ width: 390, height: 700 }, { width: 320, height: 568 }, { width: 844, height: 390 }] : [{ width: 1280, height: 600 }, { width: 1024, height: 600 }, { width: 1440, height: 900 }];
+      const results: Array<Record<string, unknown>> = [];
+      const issues: Array<Record<string, unknown>> = [];
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        for (const path of paths) {
+          const errors: string[] = [];
+          const onError = (e: Error) => errors.push(e.message);
+          page.on('pageerror', onError);
+          try {
+            await page.goto(path, { waitUntil: 'networkidle' });
+            await expect(page.locator('.ds-app-shell__content')).toBeVisible();
+            expect(new URL(page.url()).pathname).toBe(path);
+            expect((await page.locator('.ds-app-shell__content').innerText()).trim().length).toBeGreaterThan(10);
+            const geometry = await inspectResponsiveLayout(page);
+            const record = { path, ...size, ...geometry, errors };
+            results.push(record);
+            if (size === sizes[0] && ['/admin/dashboard', '/admin/system-modules', '/customer/account/topup', '/customer/workbench/library', '/tenant/workbench/assistants'].includes(path)) {
+              await page.screenshot({ path: info.outputPath(`checked-${path.replace(/\W/g, '-')}-${size.width}.png`), animations: 'disabled' });
+            }
+            if (geometry.horizontalOverflow || geometry.clippedControls.length || geometry.crushedScrollers.length || errors.length) {
+              issues.push(record);
+              await page.screenshot({ path: info.outputPath(`${path.replace(/\W/g, '-')}-${size.width}x${size.height}.png`) });
+            }
+          } catch (error) {
+            const record = { path, ...size, error: String(error).slice(0, 300) };results.push(record);issues.push(record);
+          } finally { page.off('pageerror', onError); }
+        }
       }
-    }
-    await writeFile(info.outputPath('responsive-audit.json'), JSON.stringify({ role: role.userType, results, issues }, null, 2));
-    expect(issues, JSON.stringify(issues, null, 2)).toEqual([]);
+      await writeFile(info.outputPath('responsive-audit.json'), JSON.stringify({ role: role.userType, results, issues }, null, 2));
+      expect(issues, JSON.stringify(issues, null, 2)).toEqual([]);
+    });
   });
 }
 
