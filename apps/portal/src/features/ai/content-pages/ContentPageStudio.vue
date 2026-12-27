@@ -11,7 +11,8 @@ import { renderPage, type ReadingMode } from "./render";
 import themes from "./themes.json";
 import "./studio.css";
 
-const props = defineProps<{ identity: string; demo?: boolean }>();
+const props = defineProps<{ identity: string; demo?: boolean; initialDraft?: string }>();
+const emit = defineEmits<{ openedDraft: [] }>();
 const owner = props.identity;
 const page = ref<PageDocument>(), assets = ref<Assets>({}), revision = ref(0), versions = ref<SavedVersion[]>([]);
 const library = ref<StoredPage[]>([]), libraryVisible = ref(false), editing = ref(false), mobile = ref(false), selected = ref("");
@@ -93,7 +94,9 @@ watch(page, () => {
 async function adopt(stored: StoredPage) {
   ready.value = false; clearTimeout(timer); page.value = undefined; assets.value = {}; inspectorDirty.value = false;
   const found = await readAssets(owner, stored.document, ...stored.versions.map(v => v.document));
-  try { const sample = await ensureSampleAsset(owner); found[sample.id] = sample; } catch (e) { if (alive) notice.value = message(e); }
+  if (!props.initialDraft || referencedAssets(stored.document).includes("river-scroll")) {
+    try { const sample = await ensureSampleAsset(owner); found[sample.id] = sample; } catch (e) { if (alive) notice.value = message(e); }
+  }
   if (!alive) return;
   await setActive(owner, stored.document.id);
   if (!alive) return;
@@ -188,6 +191,19 @@ async function resolveConflict(copy = false) {
 }
 function beforeUnload(event: BeforeUnloadEvent) { if (changed.value || inspectorDirty.value) { event.preventDefault(); event.returnValue = ""; } }
 onMounted(() => { window.addEventListener("beforeunload", beforeUnload); window.addEventListener("message", viewerState); void run(async () => {
+  if (props.initialDraft) {
+    const requested = await readPage(owner, props.initialDraft);
+    if (!requested) {
+      library.value = await listPages(owner);
+      libraryVisible.value = true;
+      throw new Error("此账号在当前浏览器中没有这份本机内容页。请从资料与成果重新导入。");
+    }
+    await adopt(requested);
+    if (!alive) return;
+    editing.value = true;
+    emit("openedDraft");
+    return;
+  }
   const active = await readActive(owner), stored = active ? await readPage(owner, active) : undefined;
   if (stored) await adopt(stored); else await adopt(await savePage(owner, sampleDocument("lesson"), 0));
 }); });
@@ -203,7 +219,7 @@ onBeforeUnmount(() => { clearTimeout(timer); void flush().catch(() => {}); alive
       <p v-if="notice" class="cp-notice" role="status">{{ notice }}</p>
       <div v-if="conflict" class="cp-conflict"><strong>当前修改未覆盖另一个窗口的保存。</strong><div class="cp-row"><DsButton @click="exportPage()">导出当前修改</DsButton><DsButton @click="resolveConflict(true)">另存副本</DsButton><DsButton @click="resolveConflict()">载入已保存版本</DsButton></div></div>
       <div v-if="libraryVisible" class="cp-library">
-        <div class="cp-library-heading"><div><span class="cp-eyebrow">YOUR CONTENT LIBRARY</span><h2>让资料有一个清楚的表达</h2><p>从真实内容出发，组合文字、图片、时间线和讨论。</p></div><DsButton @click="libraryVisible=false">继续当前内容</DsButton></div>
+        <div class="cp-library-heading"><div><span class="cp-eyebrow">YOUR CONTENT LIBRARY</span><h2>让资料有一个清楚的表达</h2><p>从真实内容出发，组合文字、图片、时间线和讨论。</p></div><DsButton v-if="page" @click="libraryVisible=false">继续当前内容</DsButton></div>
         <h3>从示例开始</h3>
         <div class="cp-sample-grid"><button v-for="sample in samples" :key="sample.kind" :disabled="busy" @click="create(sample.kind)"><span>{{ kindNames[sample.kind] }}</span><strong>{{ sample.title }}</strong><small>{{ sample.sections.length }} 个章节 · 可编辑示例</small></button></div>
         <h3>我的本机草稿</h3>

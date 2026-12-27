@@ -326,3 +326,88 @@ test('responsive content preview and assistant drawer keep actions reachable', a
  await editor.getByRole('button',{name:'关闭',exact:true}).last().click();
  await expect(editor).toBeHidden();
 });
+test.describe("local artifact documents", () => {
+ // Match content-pages.spec.ts. The worker blocking hook reads navigator.serviceWorker
+ // inside opaque sandbox frames. The app has no worker and the preview stays sandboxed.
+ test.use({ serviceWorkers: "allow" });
+
+test("project text artifact becomes an editable local page with an original version", async ({ page }, info) => {
+  const state = await setup(page);
+  const errors:string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const text = "## 本季进展\n复盘核心指标\n## 后续计划\n优化团队协作";
+  await page.route("**/files/*/content?*", route => route.fulfill({contentType:"text/plain",body:text}));
+  await page.goto("/customer/workbench/projects/"+pid);
+  await expect(page.getByRole("button",{ name:"继续编辑本机内容页" })).toHaveCount(0);
+  await page.getByRole("button",{name:"打开",exact:true}).click();
+  await page.getByRole("button",{name:"转为内容页",exact:true}).click();
+  await expect(page.getByText(/删除原成果后，本机副本仍保留/)).toBeVisible();
+  await page.getByLabel("内容页标题",{exact:true}).fill("季度复盘");
+  await page.getByRole("button",{name:"确认创建本机副本",exact:true}).click();
+  await expect(page).toHaveURL(/\/customer\/workbench\/content-pages$/);
+  await expect(page.getByRole("heading",{name:"季度复盘",exact:true})).toBeVisible();
+  await expect(page.getByText("图文报告 / 2 个章节",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("正文 1",{exact:true})).toHaveValue("复盘核心指标");
+  await noOverflow(page);
+  await page.screenshot({path:info.outputPath("artifact-page.png"), animations:"disabled"});
+  await page.getByLabel("正文 1",{exact:true}).fill("补充人工校对后的本季指标");
+  await page.getByRole("button",{name:"应用内容修改", exact:true}).click();
+  await expect(page.getByText("已保存到当前浏览器",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"版本",exact:true}).click();
+  await expect(page.getByText("导入原稿",{exact:true})).toBeVisible();
+  await page.getByLabel("版本名称",{exact:true}).fill("本季校对稿");
+  await page.getByRole("button",{name:"保存版本",exact:true}).click();
+  await expect(page.getByText("命名版本已保存在当前浏览器。")).toBeVisible();
+  await page.goto("/customer/workbench/projects/"+pid);
+  await page.getByRole("button",{name:"继续编辑本机内容页"}).click();
+  await expect(page.getByLabel("正文 1",{exact:true})).toHaveValue("补充人工校对后的本季指标");
+  await page.getByRole("button",{name:"版本",exact:true}).click();
+  await expect(page.getByText("本季校对稿",{exact:true})).toBeVisible();
+  await expect(page.getByText("导入原稿",{exact:true})).toBeVisible();
+  await page.goto("/customer/workbench/library?artifact="+rid);
+  await expect(page.getByRole("button",{name:"继续编辑本机内容页"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"转为内容页",exact:true})).toHaveCount(0);
+  await page.route("**/api/auth/me",route=>json(route,{sub:aid,username:"另一用户",userType:4,tenantId:pid,tenantName:"蓝喵空间",mfaEnabled:false}));
+  await page.goto("/customer/workbench/projects/"+pid);
+  await expect(page.getByRole("button",{name:"打开",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"继续编辑本机内容页"})).toHaveCount(0);
+  await page.goto("/customer/workbench/library?artifact="+rid);
+  await expect(page.getByRole("button",{name:"转为内容页",exact:true})).toBeVisible();
+  expect(state.submitBodies).toEqual([]);
+  expect(state.saveKeys).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("expired or unconfirmed artifacts are never imported from the preview",async({page})=>{
+  const state=await setup(page);
+  await page.goto("/customer/workbench/library?artifact="+rid);
+  await page.getByRole("button",{name:"转为内容页",exact:true}).click();
+  await page.route("**/workspace/artifacts/"+rid,route=>json(route,{...file,id:rid,kind:"text",file:{...file,state:"failed"}}));
+  await page.getByRole("button",{name:"确认创建本机副本",exact:true}).click();
+  await expect(page.getByRole("alert")).toContainText("原成果已变更或不可用");
+  await page.goto("/customer/workbench/projects/"+pid);
+  await expect(page.getByRole("button",{name:"打开",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"继续编辑本机内容页"})).toHaveCount(0);
+  expect(state.submitKeys).toHaveLength(0);
+});
+
+test("two tabs importing the same full artifact converge on one draft without truncation", async ({page})=>{
+ const second = await page.context().newPage();
+ try {
+   const body = "分段文字".repeat(13000) + "完整原文的末尾";
+   for (const sheet of [page,second]) {
+     await setup(sheet);
+     await sheet.route("**/files/*/content?*", route => route.fulfill({contentType:"text/plain",body}));
+     await sheet.goto("/customer/workbench/library?artifact="+rid);
+     await expect(sheet.getByText(/仅预览前 50,000/)).toBeVisible();
+     await sheet.getByRole("button",{name:"转为内容页",exact:true}).click();
+   }
+   await Promise.all([page,second].map(sheet=>sheet.getByRole("button",{name:"确认创建本机副本",exact:true}).click()));
+   for (const sheet of [page,second]) {
+     await expect(sheet.getByLabel("正文 4",{exact:true})).toHaveValue(/完整原文的末尾$/);
+     await sheet.getByRole("button",{name:"我的内容页",exact:true}).click();
+     await expect(sheet.locator(".cp-saved-list > button")).toHaveCount(1);
+   }
+ } finally { await second.close(); }
+});
+});

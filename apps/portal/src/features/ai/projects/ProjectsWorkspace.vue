@@ -32,6 +32,27 @@ const mutation = useWorkspaceMutation(),
 let epoch = 0,
   controller: AbortController | undefined;
 const projectID = computed(() => (typeof route.params.projectId === "string" ? route.params.projectId : ""));
+const localDrafts = ref(new Map<string, string>());
+watch(
+  [identity, items],
+  async ([owner, entries], _, cleanup) => {
+    let active = true;
+    cleanup(() => {
+      active = false;
+    });
+    localDrafts.value = new Map();
+    const ids = entries.filter((item) => item.kind === "artifact").map((item) => item.resource_id);
+    if (!ids.length) return;
+    try {
+      const { artifactDrafts } = await import("../content-pages/storage");
+      const drafts = await artifactDrafts(owner, ids);
+      if (active) localDrafts.value = drafts;
+    } catch {
+      // Local storage may be disabled. Server projects are still usable.
+    }
+  },
+  { immediate: true },
+);
 const shares = computed(() =>
   artifacts.value
     .filter((a) => items.value.some((i) => i.kind === "artifact" && i.resource_id === a.id))
@@ -247,6 +268,17 @@ onBeforeUnmount(() => {
               <h2>{{ item.title || "未命名内容" }}</h2>
             </div>
             <div>
+              <DsButton
+                v-if="item.kind === 'artifact' && localDrafts.has(item.resource_id)"
+                variant="link"
+                @click="
+                  router.push({
+                    path: root + '/content-pages',
+                    query: { draft: localDrafts.get(item.resource_id) },
+                  })
+                "
+                >继续编辑本机内容页</DsButton
+              >
               <DsButton @click="open(item)">打开<ArrowUpRight :size="14" /></DsButton
               ><DsButton
                 :disabled="busy || project.state !== 'active'"

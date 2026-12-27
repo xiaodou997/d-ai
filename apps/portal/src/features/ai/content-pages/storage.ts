@@ -43,7 +43,30 @@ export async function listPages(owner: string): Promise<StoredPage[]> {
     tx.onerror = () => { db.close(); reject(new Error("读取内容页列表失败。")); };
   });
 }
-export async function savePage(owner: string, raw: PageDocument, expected: number, versionName?: string): Promise<StoredPage> {
+// The active store already maps an account to its last page. A compound
+// key records the local page for one owned artifact without loading the
+// bodies of every saved page or exposing remote identifiers in exports.
+function artifactKey(owner: string, artifact: string) {
+  return [owner, "artifact", artifact];
+}
+export async function artifactDrafts(owner: string, ids: string[]) {
+  const result = new Map<string, string>();
+  if (!ids.length) return result;
+  const db = await open();
+  return new Promise<Map<string, string>>((resolve, reject) => {
+    const tx = db.transaction("active"), store = tx.objectStore("active");
+    for (const id of new Set(ids)) {
+      const request = store.get(artifactKey(owner, id));
+      request.onsuccess = () => {
+        if (typeof request.result === "string") result.set(id, request.result);
+      };
+    }
+    tx.oncomplete = () => { db.close(); resolve(result); };
+    tx.onabort = () => { db.close(); reject(new Error("无法读取本机内容页。")); };
+  });
+}
+
+export async function savePage(owner: string, raw: PageDocument, expected: number, versionName?: string, fromArtifact?: string): Promise<StoredPage> {
   const document = parsePage(raw), db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["pages", "active"], "readwrite"), store = tx.objectStore("pages");
@@ -58,7 +81,17 @@ export async function savePage(owner: string, raw: PageDocument, expected: numbe
         if (versionName && versions.some(v => v.name === versionName.trim())) throw new Error("版本名称已存在，请使用其他名称。");
         const now = new Date().toISOString();
         result = { revision: expected + 1, document, updatedAt: now, versions: versionName ? [...versions, { id: newID(), name: versionName.trim(), createdAt: now, document: clone(document) }] : versions };
-        store.put(result, [owner, document.id]); tx.objectStore("active").put(document.id, owner);
+        const active = tx.objectStore("active");
+        if (fromArtifact) {
+          if (expected !== 0) throw new PageConflict();
+          // add() makes concurrent imports across tabs atomic. A duplicate
+          // aborts both the new page and its pointer, preserving earlier edits.
+          const link = active.add(document.id, artifactKey(owner, fromArtifact));
+          link.onerror = () => {
+            if (link.error?.name === "ConstraintError") failure = new PageConflict();
+          };
+        }
+        store.put(result, [owner, document.id]); active.put(document.id, owner);
       } catch (e) { failure = e; tx.abort(); }
     };
     tx.oncomplete = () => { db.close(); resolve(result); };
