@@ -829,8 +829,7 @@ test("customer API key, chat, and image workflows submit runtime requests", asyn
   test.skip(!useMockApi, "uses deterministic customer runtime fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[3], "/customer/developer/keys");
-
-  await page.goto("/customer/developer/keys");
+  await expect(page).toHaveURL(url => url.pathname === "/customer/developer/keys");
   await expect(page.getByRole("heading", { name: "API 密钥" }).last()).toBeVisible();
   await page.getByRole("button", { name: "创建模型 API 密钥" }).first().click();
   const keyDialog = page.getByRole("dialog", { name: "创建模型 API 密钥" });
@@ -864,8 +863,7 @@ test("customer recharge and subscription update the account balance", async ({ p
   test.skip(!useMockApi, "uses deterministic payment fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[3], "/customer/account/topup");
-
-  await page.goto("/customer/account/topup");
+  await expect(page).toHaveURL(url => url.pathname === "/customer/account/topup");
   await expect(page.getByText("选择充值金额", { exact: true })).toBeVisible();
   await page.locator("button.package-card").filter({ hasText: "体验包" }).click();
   await expect.poll(() => state.topupOrderCreated).toBe(true);
@@ -891,8 +889,7 @@ test("admin refund workflow records a completed refund and reversal", async ({ p
   test.skip(!useMockApi, "uses deterministic refund fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
-
-  await page.goto("/admin/settlement/recharges");
+  await expect(page).toHaveURL(url => url.pathname === "/admin/settlement/recharges");
   await expect(page.getByText("e2e-refund-order", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "查看详情" }).click();
   const drawer = page.getByRole("dialog", { name: "充值订单详情" });
@@ -928,7 +925,7 @@ test("tenant and customer AI, user, usage, account, recharge, and subscription p
     ["/tenant/ai/usage", "使用分析"]
   ];
   for (const [path, label] of tenantPaths) {
-    await page.goto(path);
+    if (new URL(page.url()).pathname !== path) await page.goto(path);
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }
 
@@ -959,7 +956,7 @@ test("tenant finance cockpit surfaces operating conclusions and action panels", 
   test.skip(!useMockApi, "uses deterministic tenant finance fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   await loginAs(page, roles[2], "/tenant/overview/finance");
-  await page.goto("/tenant/overview/finance");
+  await expect(page).toHaveURL(url => url.pathname === "/tenant/overview/finance");
 
   await expect(page.getByRole("heading", { name: "经营分析" })).toBeVisible();
   await expect(page.getByText("本期经营结论", { exact: true })).toBeVisible();
@@ -981,7 +978,7 @@ test("customer image composer preserves expanded edits and submits a task", asyn
   test.skip(!useMockApi, "uses deterministic image fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[3], "/customer/workbench/images");
-  await page.goto("/customer/workbench/images");
+  await expect(page).toHaveURL(url => url.pathname === "/customer/workbench/images");
   await expect(page.getByRole("heading", { name: "AI 生图" })).toBeVisible();
   await page.getByRole("button", { name: "展开编辑提示词" }).click();
   const editor = page.getByRole("dialog", { name: "编辑提示词" });
@@ -1007,7 +1004,7 @@ test("tenant finance shows full user counts and recovers unavailable sections", 
     lowBalanceUserCount: 251,
     failedPaths: ["/api/v1/tenants/analytics/overview"]
   });
-  await page.goto("/tenant/overview/finance");
+  await expect(page).toHaveURL(url => url.pathname === "/tenant/overview/finance");
   const unavailable = page.getByRole("alert", { name: "用户资金健康加载失败" });
   await expect(unavailable).toContainText("暂时无法展示准确数据");
   await expect(page.getByText("低余额 0", { exact: true })).toHaveCount(0);
@@ -1026,7 +1023,7 @@ test("customer image acceptance survives status failure without duplicate submis
   test.skip(!useMockApi, "uses controlled image status failures");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[3], "/customer/workbench/images");
-  await page.goto("/customer/workbench/images");
+  await expect(page).toHaveURL(url => url.pathname === "/customer/workbench/images");
   state.failedPaths = ["/runtime/v1/images/tasks/e2e-image-task"];
   await page.getByPlaceholder("描述你希望生成的画面").fill("一只 E2E 小猫");
   await page.getByRole("button", { name: "生成图片", exact: true }).click();
@@ -1051,7 +1048,7 @@ test("admin billing and usage paths expose recharge/refund workflow surfaces", a
   test.skip(!useMockApi, "uses deterministic billing fixtures; run with DAI_E2E_MOCK=1");
   const errors = watchBrowserErrors(page);
   const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
-  await page.goto("/admin/settlement/recharges");
+  await expect(page).toHaveURL(url => url.pathname === "/admin/settlement/recharges");
   await expect(page.getByText("充值订单", { exact: true }).first()).toBeVisible();
   await page.goto("/admin/ai/usage");
   await expect(page.getByText("使用记录", { exact: true }).first()).toBeVisible();

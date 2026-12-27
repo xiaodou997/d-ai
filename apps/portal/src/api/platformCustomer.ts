@@ -197,11 +197,12 @@ export const platformCustomerApi = {
   },
 
   // USD 在线充值配置
-  getTopupConfig() {
+  getTopupConfig(signal?: AbortSignal) {
     return typedRequest<"payment-topup-config">({
       method: "GET",
       path: "/api/v1/payments/topup-config",
       headers: apiHeaders,
+      signal,
       baseUrl
     }).then(toTopupConfig);
   },
@@ -229,12 +230,13 @@ export const platformCustomerApi = {
   },
 
   // 我的在线充值订单（分页）
-  listTopupOrders(params: { page?: number; size?: number } = {}) {
+  listTopupOrders(params: { page?: number; size?: number } = {}, signal?: AbortSignal) {
     return typedRequest<"payment-list-topup-orders">({
       method: "GET",
       path: "/api/v1/payments/topup-orders",
       headers: apiHeaders,
       query: params,
+      signal,
       baseUrl
     }).then(toTopupOrderPage);
   }

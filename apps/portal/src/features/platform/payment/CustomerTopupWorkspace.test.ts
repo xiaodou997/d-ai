@@ -53,9 +53,38 @@ describe("CustomerTopupWorkspace", () => {
     const wrapper = await mountWorkspace();
 
     expect(api.getTopupConfig).toHaveBeenCalledOnce();
-    expect(api.listTopupOrders).toHaveBeenCalledWith({ page: 1, size: 20 });
+    expect(api.listTopupOrders).toHaveBeenCalledWith({ page: 1, size: 20 }, expect.any(AbortSignal));
     expect(wrapper.text()).toContain("基础额度包");
     expect(wrapper.text()).toContain("选择充值金额");
+    wrapper.unmount();
+  });
+
+  it("shows independent load failures and retries reads without creating a payment", async () => {
+    api.getTopupConfig.mockRejectedValueOnce(new Error("offline"));
+    api.listTopupOrders.mockRejectedValueOnce(new Error("offline"));
+    const wrapper = await mountWorkspace();
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(2);
+    expect(wrapper.text()).not.toContain("在线充值暂未开放");
+    await wrapper.findAll("button").find(b=>b.text()==="重新加载配置")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1);
+    expect(wrapper.find("button.package-card").exists()).toBe(true);
+    await wrapper.findAll("button").find(b=>b.text()==="重新加载订单")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(0);
+    expect(api.createTopupOrder).not.toHaveBeenCalled();
+    wrapper.unmount();
+    expect(api.getTopupConfig.mock.lastCall![0].aborted).toBe(true);
+    expect(api.listTopupOrders.mock.lastCall![1].aborted).toBe(true);
+  });
+
+  it("keeps one creation in flight across fast package selections", async () => {
+    api.createTopupOrder.mockReturnValueOnce(new Promise(()=>{}));
+    const wrapper=await mountWorkspace();
+    const card=wrapper.get("button.package-card");
+    await Promise.all([card.trigger("click"),card.trigger("click")]);
+    expect(api.createTopupOrder).toHaveBeenCalledOnce();
+    expect(card.attributes("disabled")).toBeDefined();
     wrapper.unmount();
   });
 
@@ -78,6 +107,7 @@ async function mountWorkspace() {
       stubs: {
         PortalPagePanel: { template: "<main><slot /><slot name='pagination' /></main>" },
         PortalQrPayDialog: { name: "PortalQrPayDialog", template: "<div data-testid='qr-dialog' />" },
+        DsButton: { template: "<button><slot /></button>" },
         DsTable: { template: "<div><slot /></div>" },
         DsPagination: { template: "<div />" }
       }
