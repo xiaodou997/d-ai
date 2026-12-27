@@ -310,3 +310,55 @@ func TestRecordFindsScopedSettlementWithoutMatchingRegistration(t *testing.T) {
 		t.Fatalf("latest historical detail = %+v, error = %v", row, err)
 	}
 }
+
+func TestSettlementViewsMatchTotalsWhenExecutionDetailsHaveExpired(t *testing.T) {
+	ctx := t.Context()
+	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cleanup(context.Background()) })
+	store := NewRequestStore(pool, fixedUsageBiller{}, nil)
+	mustExecUsageRepo(t, ctx, pool, `INSERT INTO bill_settlements
+    (created_at,request_id,tenant_id,state,reason,delivery_interrupted,tenant_due,tenant_charged,user_due,user_charged,posted_at,refunded_at,dimensions)
+    VALUES
+    (now(),'review','t','review','reported_usage',false,50,0,0,0,NULL,NULL,'{}'),
+    (now(),'waived','t','waived','request_error_waived',true,0,0,0,0,NULL,NULL,'{"upstream_attempted":false}'),
+    (now(),'account','t','posted','reported_usage',true,42,42,0,0,now(),NULL,'{}'),
+    (now(),'customer','t','posted','reported_usage',true,0,0,15,15,now(),NULL,'{}'),
+    (now(),'free','t','posted','zero_charge',true,0,0,0,0,now(),NULL,'{}'),
+    (now(),'delivered','t','posted','reported_usage',false,50,50,1,1,now(),NULL,'{}'),
+    (now(),'refunded','t','refunded','reported_usage',true,50,50,1,1,now(),now(),'{}'),
+    (now(),'other','other','posted','reported_usage',true,50,50,1,1,now(),NULL,'{}')`)
+	for _, tc := range []struct {
+		filter, attempt string
+		count           int
+		want            string
+	}{
+		{"review", "", 1, "review"},
+		{"charged_interrupted", "", 2, "customer"},
+		{"refunded", "", 1, "refunded"},
+		{"", "not_attempted", 1, "waived"},
+		{"", "unknown", 6, "review"},
+	} {
+		q := domain.RecordQuery{RecordScope: domain.RecordScope{Admin: true, TenantID: "t"}, Kind: "settlements", SettlementFilter: tc.filter, UpstreamAttempt: tc.attempt, Limit: 1}
+		result, err := store.Records(ctx, q)
+		if err != nil || len(result.Records) != 1 || result.Records[0].RequestID != tc.want {
+			t.Fatalf("list %+v: %+v %v", tc, result, err)
+		}
+		totals, err := store.RecordSummary(ctx, q)
+		if err != nil || int(totals.Requests) != tc.count {
+			t.Fatalf("summary %+v: %+v %v", tc, totals, err)
+		}
+		if tc.filter == "charged_interrupted" {
+			if result.NextCursor == "" || result.Records[0].Delivery != "interrupted" || totals.Interruptions != 2 || totals.UserCharged != 15 {
+				t.Fatalf("interruption %+v %+v", result, totals)
+			}
+			q.Cursor = result.NextCursor
+			next, err := store.Records(ctx, q)
+			if err != nil || len(next.Records) != 1 || next.Records[0].RequestID != "account" || next.NextCursor != "" {
+				t.Fatalf("second page %+v %v", next, err)
+			}
+		}
+	}
+}

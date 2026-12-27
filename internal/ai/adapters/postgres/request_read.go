@@ -98,12 +98,18 @@ func recordDiagnosticsSQL(first int) string {
  AND ($%[4]d='' OR s.dimensions->>'upstream_account_id'=$%[4]d OR EXISTS (
       SELECT 1 FROM ai_request_attempts a WHERE a.created_at=s.created_at AND a.request_id=s.request_id AND a.ordinal>0
       AND a.upstream_kind='direct_upstream' AND a.upstream_resource_id=$%[4]d))
- `, first, first+1, first+2, first+3)
+ AND ($%[5]d='' OR CASE $%[5]d
+      WHEN 'review' THEN s.state='review'
+      WHEN 'refunded' THEN s.state='refunded'
+      WHEN 'charged_interrupted' THEN s.state='posted' AND s.delivery_interrupted
+           AND (s.user_charged>0 OR s.tenant_charged>0)
+      ELSE false END)
+ `, first, first+1, first+2, first+3, first+4)
 }
 
 const recordColumnsSQL = `SELECT s.request_id,s.created_at,s.tenant_id,s.user_id,s.dimensions,s.evidence,s.pricing,
  s.state,s.reason,s.billing_source,s.tenant_due,s.user_due,s.tenant_charged,s.user_charged,s.subscription_due,s.key_due,s.posted_at,s.refunded_at,
- COALESCE(r.end_reason,'details_expired'),COALESCE(r.delivery_state,'unknown'),COALESCE(r.is_error,s.reason IN ('request_error_waived','unconfirmed_execution')),
+ COALESCE(r.end_reason,'details_expired'),COALESCE(r.delivery_state,CASE WHEN s.delivery_interrupted THEN 'interrupted' ELSE 'unknown' END),COALESCE(r.is_error,s.reason IN ('request_error_waived','unconfirmed_execution')),
  r.request_id IS NOT NULL,e.request_id IS NOT NULL,execution.attempted,
  CASE WHEN e.request_id IS NULL THEN NULL ELSE jsonb_build_object('origin',e.origin,'stage',e.stage,'code',e.code,'reason',s.dimensions->>'failure_reason') END,COALESCE(e.internal_detail,''),s.last_error,
  COALESCE(t.tenant_name,''),COALESCE(u.username,''),s.api_key_id,COALESCE(k.name,''),COALESCE(k.last_four,''),COALESCE(g.name,''),COALESCE(a.name,''),s.refund_reason,s.refund_operator
@@ -170,7 +176,7 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
  AND ($5::timestamptz IS NULL OR s.created_at>=$5) AND ($6::timestamptz IS NULL OR s.created_at<$6)
  AND ($7::timestamptz IS NULL OR (s.created_at,s.request_id)<($7,$8))
  AND ($9='settlements' OR ($9='errors' AND e.request_id IS NOT NULL) OR ($9='requests' AND r.request_id IS NOT NULL AND NOT r.is_error))
- `+recordSearchSQL(11)+recordDiagnosticsSQL(16)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $10`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID)
+ `+recordSearchSQL(11)+recordDiagnosticsSQL(16)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $10`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID, q.SettlementFilter)
 	}
 	if err != nil {
 		return out, err
@@ -364,7 +370,7 @@ func (s *RequestStore) RecordSummary(ctx context.Context, q domain.RecordQuery) 
  FROM bill_settlements s LEFT JOIN ai_requests r ON r.request_id=s.request_id AND r.created_at=s.created_at
  LEFT JOIN ai_request_errors e ON e.created_at=s.created_at AND e.request_id=s.request_id`+recordAttemptProjectionSQL+`
  WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2) AND ($3::timestamptz IS NULL OR s.created_at >= $3) AND ($4::timestamptz IS NULL OR s.created_at<$4)
- AND ($5='' OR s.dimensions->>'model_code'=$5) AND ($6='' OR s.dimensions->>'request_source'=$6)`+recordSearchSQL(7)+recordDiagnosticsSQL(12), q.TenantID, q.UserID, q.From, q.To, q.Model, q.Source, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID).Scan(&r.Requests, &r.Errors, &r.Interruptions, &r.InputTokens, &r.OutputTokens, &tc, &r.UserCharged, &tr, &r.UserRefunded, &r.CacheReadTokens, &r.CacheWriteTokens, &r.TotalTokens, &r.TokenSamples, &r.AvgTotalMs, &r.AvgFirstTokenMs, &r.TimingSamples, &r.FirstTokenSamples)
+ AND ($5='' OR s.dimensions->>'model_code'=$5) AND ($6='' OR s.dimensions->>'request_source'=$6)`+recordSearchSQL(7)+recordDiagnosticsSQL(12), q.TenantID, q.UserID, q.From, q.To, q.Model, q.Source, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID, q.SettlementFilter).Scan(&r.Requests, &r.Errors, &r.Interruptions, &r.InputTokens, &r.OutputTokens, &tc, &r.UserCharged, &tr, &r.UserRefunded, &r.CacheReadTokens, &r.CacheWriteTokens, &r.TotalTokens, &r.TokenSamples, &r.AvgTotalMs, &r.AvgFirstTokenMs, &r.TimingSamples, &r.FirstTokenSamples)
 	if err != nil {
 		return r, fmt.Errorf("record summary: %w", err)
 	}

@@ -1754,7 +1754,36 @@ for (const role of [roles[0], roles[2], roles[3]]) {
       await expect(page.getByText("租户实际扣款", { exact: true })).toBeVisible();
       await expect(page.getByText("用户实际扣款", { exact: true })).toBeVisible();
     } else await expect(page.getByText("租户实际扣款", { exact: true })).toHaveCount(0);
+    const detailAction = page.getByRole("button",{name:"查看详情",exact:true});
+    const bounds = await detailAction.boundingBox();
+    expect(bounds).toBeTruthy();
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`records-${role.theme}.png`), fullPage: true, animations: "disabled" });
+    if (role.theme === "admin") {
+      const advanced = page.getByRole("button", {name:/高级筛选/});
+      await expect(advanced).toHaveAttribute("aria-expanded","false");
+      await expect(page.getByLabel("模型 ID", {exact:true})).toBeHidden();
+      await advanced.click();
+      await expect(page.getByLabel("模型 ID", {exact:true})).toBeVisible();
+      await advanced.click();
+      for (const [label,param,value] of [
+        ["结算待复核","settlement_filter","review"],
+        ["未发往上游","upstream_attempt","not_attempted"],
+        ["已退款","settlement_filter","refunded"],
+        ["已扣款且交付中断","settlement_filter","charged_interrupted"]
+      ]) {
+        const list = page.waitForRequest(req => new URL(req.url()).pathname === "/api/v2/billing/settlements" && new URL(req.url()).searchParams.get(param) === value);
+        const summary = page.waitForRequest(req => new URL(req.url()).pathname === "/api/v2/request-summary" && new URL(req.url()).searchParams.get(param) === value);
+        await page.getByRole("tab",{name:label,exact:true}).click();
+        await Promise.all([list,summary]);
+        await expect(page.getByRole("button",{name:"查看详情",exact:true})).toBeVisible();
+      }
+      await page.screenshot({path:testInfo.outputPath("records-interrupted.png"),animations:"disabled"});
+      await page.getByRole("tab",{name:"请求记录",exact:true}).click();
+    } else {
+      await expect(page.getByRole("tab",{name:"结算待复核",exact:true})).toHaveCount(0);
+    }
     await page.getByRole("button", { name: "查看详情", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}/request-ledger-demo`));
     await expect(page.getByText("客户端连接中断，仅结算取消前已报告用量", { exact: true })).toBeVisible();

@@ -35205,6 +35205,8 @@ export interface operations {
                 error_stage?: string;
                 upstream_attempt?: "attempted" | "not_attempted" | "unknown";
                 upstream_account_id?: string;
+                /** @description 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录 */
+                settlement_filter?: "review" | "charged_interrupted" | "refunded";
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -35351,6 +35353,8 @@ export interface operations {
                 error_stage?: string;
                 upstream_attempt?: "attempted" | "not_attempted" | "unknown";
                 upstream_account_id?: string;
+                /** @description 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录 */
+                settlement_filter?: "review" | "charged_interrupted" | "refunded";
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -35398,6 +35402,8 @@ export interface operations {
                 error_stage?: string;
                 upstream_attempt?: "attempted" | "not_attempted" | "unknown";
                 upstream_account_id?: string;
+                /** @description 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录 */
+                settlement_filter?: "review" | "charged_interrupted" | "refunded";
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;
@@ -35445,6 +35451,8 @@ export interface operations {
                 error_stage?: string;
                 upstream_attempt?: "attempted" | "not_attempted" | "unknown";
                 upstream_account_id?: string;
+                /** @description 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录 */
+                settlement_filter?: "review" | "charged_interrupted" | "refunded";
                 tenant_id?: string;
                 user_id?: string;
                 model?: string;

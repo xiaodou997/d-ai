@@ -5,7 +5,8 @@ export type RequestRecord = NonNullable<OperationResponse<"ai-v2-requests">["rec
 export type RecordPage = OperationResponse<"ai-v2-requests">;
 export type RecordSummary = OperationResponse<"ai-v2-record-summary">;
 export type RecordKind = "requests" | "errors" | "settlements";
-export interface RecordQuery { request_id?: string; tenant_name?: string; user_name?: string; group?: string; api_key_name?: string; tenant_id?: string; user_id?: string; model?: string; source?: string; from?: string; to?: string; cursor?: string; limit?: number; error_code?: string; error_stage?: string; upstream_attempt?: "attempted" | "not_attempted" | "unknown"; upstream_account_id?: string; }
+export type SettlementFilter = "review" | "refunded" | "charged_interrupted";
+export interface RecordQuery { settlement_filter?: SettlementFilter; request_id?: string; tenant_name?: string; user_name?: string; group?: string; api_key_name?: string; tenant_id?: string; user_id?: string; model?: string; source?: string; from?: string; to?: string; cursor?: string; limit?: number; error_code?: string; error_stage?: string; upstream_attempt?: "attempted" | "not_attempted" | "unknown"; upstream_account_id?: string; }
 const request = createTypedOperationRequest(authenticatedRequest());
 const common = { headers: apiHeaders, baseUrl: apiBaseUrl };
 export const recordsApi = {
@@ -31,7 +32,7 @@ export function chargeReason(reason: string): string {
   return ({ reported_usage: "按上游已报告用量结算", reported_usage_before_disconnect: "客户端连接中断，仅结算取消前已报告用量", request_error_waived: "请求明确报错，费用与计费额度均免收", missing_usage: "上游未报告用量，未计费", missing_media_evidence: "缺少实际产出依据，未计费", confirmed_media_output: "按已确认的媒体产出结算", zero_charge: "本次费用为零", unconfirmed_execution: "执行中断且结果未确认，未计费" } as Record<string, string>)[reason] || reason;
 }
 export function chargeLabel(row: RequestRecord): string {
-  return ({ pending: "结算处理中", posted: "已结算", waived: "未计费", review: "结算待处理", refunded: "已退款" } as Record<string, string>)[row.charge.state] || "待结算";
+  return ({ pending: "结算处理中", posted: "已结算", waived: "未计费", review: "结算待复核", refunded: "已退款" } as Record<string, string>)[row.charge.state] || "待结算";
 }
 export function microUSD(value?: number | null): string { return value == null ? "—" : `$${(value / 1_000_000).toFixed(6)}`; }
 export function tokenCount(value?: number | null): string { return value == null ? "未报告" : value.toLocaleString("zh-CN"); }

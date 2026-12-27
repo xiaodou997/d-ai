@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { DsTable, DsTag } from "@/shared/ui";
-import { microUSD, type RequestRecord } from "../recordsApi";
+import { chargeLabel, microUSD, type RequestRecord } from "../recordsApi";
 import { compactCount, compactMs, copyRecordText, multiplier, recordColumns, sourceLabel, type RecordRole } from "../recordPresentation";
 const props = defineProps<{ role: RecordRole; errors: boolean; rows: RequestRecord[]; busy: boolean; fixedUser?: boolean; fill?: boolean }>();
 defineEmits<{ detail: [row: RequestRecord] }>();
@@ -20,7 +20,20 @@ const positive = (value?: number | null) => value != null && value > 0;
     <template #cell-profile="{ row }"><strong class="record-inline" :title="row.profile?.group_name_snapshot || row.profile?.group_id"><span>{{ row.profile?.group_name_snapshot || row.profile?.group_id || '未记录分组' }}</span><span v-if="row.profile?.group_default_user_multiplier_snapshot != null" class="record-multiplier">{{ multiplier(row.profile.group_default_user_multiplier_snapshot) }}</span></strong><small class="record-key" :title="row.profile?.api_key_name || row.profile?.api_key_id">{{ row.profile?.api_key_name || row.profile?.api_key_id || '非 Key 调用' }}</small></template>
     <template #cell-upstream="{ row }"><strong class="record-inline" :title="row.admin_context?.upstream_account_name || row.admin_context?.upstream_account_id"><span>{{ row.admin_context?.upstream_account_name || row.admin_context?.upstream_account_id || '未记录账号' }}</span><span v-if="(row.admin_context?.upstream_account_name || row.admin_context?.upstream_account_id) && row.admin_context?.tenant_multiplier != null" class="record-multiplier" title="租户倍率">{{ multiplier(row.admin_context.tenant_multiplier) }}</span></strong><small class="record-provider">{{ row.admin_context?.provider_code || '—' }}</small></template>
     <template #cell-tokens="{ row }"><template v-if="row.media_units != null"><strong>{{ row.media_units }} {{ row.media_unit_type }}</strong><small>{{ row.profile?.resolution }}</small></template><template v-else><div class="record-token-line"><span><span class="record-label">输入</span> {{ compactCount(row.tokens.input) }}</span><span class="record-token-output"><span class="record-label">输出</span> {{ compactCount(row.tokens.output) }}</span></div><small v-if="positive(row.tokens.cache_read) || positive(row.tokens.cache_write)" class="record-cache"><span v-if="positive(row.tokens.cache_read)">缓存读 {{ compactCount(row.tokens.cache_read) }}</span><span v-if="positive(row.tokens.cache_write)">缓存写 {{ compactCount(row.tokens.cache_write) }}</span></small></template></template>
-    <template #cell-charge="{ row }"><strong v-if="role !== 'customer'" class="record-charge-tenant">租户 {{ microUSD(row.charge.tenant_charged_micro) }}</strong><strong class="record-charge-user">{{ role === 'customer' ? '实扣' : '用户' }} {{ microUSD(row.charge.user_charged_micro) }}</strong><small v-if="row.charge.source === 'subscription'">订阅额度 {{ microUSD(row.charge.subscription_used_micro) }}</small></template>
+    <template #cell-charge="{ row }">
+      <DsTag v-if="row.charge.state !== 'posted'" :tone="row.charge.state === 'review' ? 'warning' : 'info'">
+        {{ chargeLabel(row) }}
+      </DsTag>
+      <strong v-if="role !== 'customer'" class="record-charge-tenant">
+        {{ row.charge.state === 'refunded' ? '租户原扣' : '租户' }} {{ microUSD(row.charge.tenant_charged_micro) }}
+      </strong>
+      <strong class="record-charge-user">
+        {{ row.charge.state === 'refunded' ? (role === 'customer' ? '原扣' : '用户原扣') : (role === 'customer' ? '实扣' : '用户') }} {{ microUSD(row.charge.user_charged_micro) }}
+      </strong>
+      <small v-if="row.charge.source === 'subscription'">
+        {{ row.charge.state === 'refunded' ? '已退订阅额度' : '订阅额度' }} {{ microUSD(row.charge.subscription_used_micro) }}
+      </small>
+    </template>
     <template #cell-timing="{ row }"><strong>首：{{ compactMs(row.first_token_ms) }}</strong><small>总：{{ compactMs(row.total_ms) }}</small></template>
     <template #cell-error="{ row }"><span class="record-error" :title="row.error?.message">{{ row.error?.message || '错误诊断已过保留期' }}</span><small>{{ row.error?.code || '—' }} · {{ row.error?.stage || '—' }}<span v-if="row.http_status != null"> · HTTP {{ row.http_status }}</span></small></template>
     <template #cell-actions="{ row }"><el-button link type="primary" @click="$emit('detail', row)">查看详情</el-button></template>
@@ -30,6 +43,16 @@ const positive = (value?: number | null) => value != null && value > 0;
 .record-table { max-height: 540px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--ds-muted) var(--ds-panel-muted); scrollbar-gutter: stable; overscroll-behavior: contain; }
 .record-table--fill { max-height: none; }
 .record-table :deep(td) { vertical-align: top; }
+.record-table :deep(.ds-table__th:last-child),
+.record-table :deep(.ds-table__td:last-child) {
+  position: sticky;
+  right: 0;
+  background: var(--ds-panel);
+  border-left: 1px solid var(--ds-line);
+  box-shadow: var(--ds-shadow-sm);
+}
+.record-table :deep(.ds-table__th:last-child) { z-index: 2; }
+.record-table :deep(.ds-table__row:hover .ds-table__td:last-child) { background: var(--ds-panel-muted); }
 .record-table :deep(table) { table-layout: fixed; width: max(100%, var(--record-table-width)); }
 .record-table::-webkit-scrollbar { width: 10px; height: 10px; }
 .record-table::-webkit-scrollbar-track { background: var(--ds-panel-muted); }

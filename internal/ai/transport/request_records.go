@@ -21,6 +21,7 @@ type recordListInput struct {
 	ErrorStage        string `query:"error_stage" maxLength:"100"`
 	UpstreamAttempt   string `query:"upstream_attempt" enum:"attempted,not_attempted,unknown"`
 	UpstreamAccountID string `query:"upstream_account_id" maxLength:"36"`
+	SettlementFilter  string `query:"settlement_filter" enum:"review,charged_interrupted,refunded" doc:"管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录"`
 	TenantID          string `query:"tenant_id"`
 	UserID            string `query:"user_id"`
 	Model             string `query:"model"`
@@ -113,12 +114,13 @@ func recordQuery(ctx context.Context, in *recordListInput, kind string) (domain.
 		return domain.RecordQuery{}, err
 	}
 	q := domain.RecordQuery{RecordScope: scope, Kind: kind, RequestID: strings.TrimSpace(in.RequestID), TenantName: strings.TrimSpace(in.TenantName), UserName: strings.TrimSpace(in.UserName), Group: strings.TrimSpace(in.Group), APIKeyName: strings.TrimSpace(in.APIKeyName), Model: strings.TrimSpace(in.Model), Source: in.Source, From: from, To: to, Cursor: in.Cursor, Limit: in.Limit}
-	if in.ErrorCode != "" || in.ErrorStage != "" || in.UpstreamAttempt != "" || in.UpstreamAccountID != "" {
+	if in.ErrorCode != "" || in.ErrorStage != "" || in.UpstreamAttempt != "" || in.UpstreamAccountID != "" || in.SettlementFilter != "" {
 		if !scope.Admin {
 			return domain.RecordQuery{}, huma.Error403Forbidden("platform access required for diagnostic filters")
 		}
 		q.ErrorCode, q.ErrorStage = strings.TrimSpace(in.ErrorCode), strings.TrimSpace(in.ErrorStage)
 		q.UpstreamAttempt, q.UpstreamAccountID = in.UpstreamAttempt, strings.TrimSpace(in.UpstreamAccountID)
+		q.SettlementFilter = in.SettlementFilter
 	}
 	return q, nil
 }

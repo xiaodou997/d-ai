@@ -33684,6 +33684,17 @@ paths:
           schema:
             maxLength: 36
             type: string
+        - description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+          explode: false
+          in: query
+          name: settlement_filter
+          schema:
+            description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+            enum:
+              - review
+              - charged_interrupted
+              - refunded
+            type: string
         - explode: false
           in: query
           name: tenant_id
@@ -33881,6 +33892,17 @@ paths:
           schema:
             maxLength: 36
             type: string
+        - description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+          explode: false
+          in: query
+          name: settlement_filter
+          schema:
+            description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+            enum:
+              - review
+              - charged_interrupted
+              - refunded
+            type: string
         - explode: false
           in: query
           name: tenant_id
@@ -33997,6 +34019,17 @@ paths:
           schema:
             maxLength: 36
             type: string
+        - description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+          explode: false
+          in: query
+          name: settlement_filter
+          schema:
+            description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+            enum:
+              - review
+              - charged_interrupted
+              - refunded
+            type: string
         - explode: false
           in: query
           name: tenant_id
@@ -34112,6 +34145,17 @@ paths:
           name: upstream_account_id
           schema:
             maxLength: 36
+            type: string
+        - description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+          explode: false
+          in: query
+          name: settlement_filter
+          schema:
+            description: 管理端结算筛选。中断扣款仅包含当前已过账且实际扣款大于零的记录
+            enum:
+              - review
+              - charged_interrupted
+              - refunded
             type: string
         - explode: false
           in: query

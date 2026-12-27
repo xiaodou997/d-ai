@@ -24,6 +24,7 @@ type RecordQuery struct {
 	ErrorStage        string
 	UpstreamAttempt   string
 	UpstreamAccountID string
+	SettlementFilter  string
 	Kind              string
 	Model             string
 	Source            string

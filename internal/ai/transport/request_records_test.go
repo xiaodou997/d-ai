@@ -41,6 +41,20 @@ func TestRecordScopesCannotBeOverriddenByQuery(t *testing.T) {
 	}
 }
 
+func TestSettlementFilterRequiresPlatformRole(t *testing.T) {
+	for _, role := range []int{1, 2, 3, 4} {
+		ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{UserType: role, TenantID: "tenant", UserID: "user"})
+		q, err := recordQuery(ctx, &recordListInput{SettlementFilter: "charged_interrupted"}, "settlements")
+		if role <= 2 {
+			if err != nil || q.SettlementFilter != "charged_interrupted" || !q.Admin {
+				t.Fatalf("role %d: %+v %v", role, q, err)
+			}
+		} else if err == nil {
+			t.Fatalf("role %d read admin settlement filters", role)
+		}
+	}
+}
+
 func TestDiagnosticRecordFiltersRequirePlatformRole(t *testing.T) {
 	in := &recordListInput{ErrorCode: "insufficient_balance", ErrorStage: "balance_gate", UpstreamAttempt: "not_attempted"}
 	for _, role := range []int{1, 3, 4} {

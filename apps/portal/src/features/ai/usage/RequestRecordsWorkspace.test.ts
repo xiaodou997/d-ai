@@ -110,6 +110,43 @@ describe("record search", () => {
     expect(restored.findAll("button").find(button => button.text() === "近30天")!.attributes("aria-pressed")).toBe("true");
     restored.unmount();
   });
+  it.each([
+    ["review", {settlement_filter:"review"}],
+    ["charged_interrupted", {settlement_filter:"charged_interrupted"}],
+    ["refunded", {settlement_filter:"refunded"}],
+    ["not_attempted", {upstream_attempt:"not_attempted"}]
+  ] as const)("uses durable %s decisions for the table, summary, pagination and return navigation", async (key, query) => {
+    const wrapper = await render(); await flushPromises();
+    wrapper.getComponent({ name:"DsTabs" }).vm.$emit("update:modelValue",key);
+    await flushPromises();
+    expect(state.list.mock.lastCall![0]).toBe("settlements");
+    expect(state.list.mock.lastCall![1]).toMatchObject(query);
+    expect(state.summary.mock.lastCall![0]).toMatchObject(query);
+    await wrapper.findAll("button").find(button => button.text() === "下一页")!.trigger("click");
+    await flushPromises();
+    expect(state.list.mock.lastCall![1]).toMatchObject({...query,cursor:"next"});
+    wrapper.unmount();
+    const restored=await render(); await flushPromises();
+    expect(state.list.mock.lastCall![0]).toBe("settlements");
+    expect(state.list.mock.lastCall![1]).toMatchObject({...query,cursor:"next"});
+    restored.getComponent({ name:"DsTabs" }).vm.$emit("update:modelValue","requests");
+    await flushPromises();
+    expect(state.list.mock.lastCall![0]).toBe("requests");
+    expect(state.list.mock.lastCall![1].settlement_filter).toBeUndefined();
+    expect(state.list.mock.lastCall![1].upstream_attempt).toBeUndefined();
+    expect(state.list.mock.lastCall![1].cursor).toBeUndefined();
+    restored.unmount();
+  });
+  it.each([3,4])("does not expose admin views to role %d",async (role)=>{
+    state.role = role;
+    const wrapper=await render();await flushPromises();
+    wrapper.getComponent({name:"DsTabs"}).vm.$emit("update:modelValue","review");
+    await flushPromises();
+    expect(state.list.mock.lastCall![0]).toBe("requests");
+    expect(state.list.mock.lastCall![1].settlement_filter).toBeUndefined();
+    expect(wrapper.text()).not.toContain("高级筛选");
+    wrapper.unmount();
+  });
   it("applies all filters to list and summary and keeps pagination on the applied query", async () => {
     const wrapper = await render(); await flushPromises();
     await wrapper.get('[aria-label="模型 ID"]').setValue(" test-model ");

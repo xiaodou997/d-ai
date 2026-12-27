@@ -12,7 +12,7 @@ export const compactCount = (value?: number | null) => value == null ? "未报�
 export const compactMs = ms;
 export const multiplier = (value?: number | null) => value == null ? "—" : `× ${value}`;
 export const timestamp = (value?: string | null) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
-export const deliveryLabel = (value: string) => ({ complete: "响应已交付", disconnected: "客户端连接中断", write_failed: "响应写入失败", unknown: "未确认完整交付" } as Record<string, string>)[value] || value;
+export const deliveryLabel = (value: string) => ({ complete: "响应已交付", interrupted: "交付中断", disconnected: "客户端连接中断", write_failed: "响应写入失败", unknown: "未确认完整交付" } as Record<string, string>)[value] || value;
 export async function copyRecordText(value: string) {
   try { await navigator.clipboard.writeText(value); ElMessage.success("已复制"); }
   catch { ElMessage.error("复制失败，请手动选择复制"); }
@@ -30,11 +30,11 @@ export function recordColumns(role: RecordRole, errors: boolean, fixedUser = fal
     { key: "actions", title: "操作", width: 95 }
   ];
 }
-export function recordMetrics(s: RecordSummary | null, role: RecordRole, rangeLabel: string) {
+export function recordMetrics(s: RecordSummary | null, role: RecordRole, rangeLabel: string, viewLabel?: string) {
   const count = (n?: number | null) => n == null ? "—" : n.toLocaleString();
   const money = (label: string, charged?: number | null, refunded?: number | null) => ({ label, value: microUSD(charged), hint: `已退 ${microUSD(refunded)} · 净扣 ${charged == null || refunded == null ? "—" : microUSD(charged - refunded)}` });
   const common = [
-    { label: "请求次数", value: count(s?.requests), hint: role === "customer" ? `平均耗时 ${ms(s?.avg_total_ms)}` : `${rangeLabel} · 含正常与错误请求` },
+    { label: "请求次数", value: count(s?.requests), hint: role === "customer" ? `平均耗时 ${ms(s?.avg_total_ms)}` : `${rangeLabel} · ${viewLabel || "含正常与错误请求"}` },
     { label: "异常情况", value: count(s?.errors), hint: `明确错误 · 客户端中断 ${count(s?.interruptions)}` },
     { label: "Token 用量", value: s?.token_samples ? count(s.total_tokens) : "未报告", hint: s?.token_samples ? `输入 ${count(s.input_tokens)} / 输出 ${count(s.output_tokens)} · 缓存读 ${count(s.cache_read_tokens)} / 写 ${count(s.cache_write_tokens)}` : "当前范围无已报告 Token" }
   ];
