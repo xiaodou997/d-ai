@@ -31,6 +31,8 @@ describe("request and fee details", () => {
     await flushPromises();
     expect(api.detail).toHaveBeenCalledWith("r1", expect.any(AbortSignal));
     expect(wrapper.text()).toContain("结算处理中");
+    expect(wrapper.text()).toContain("尚未确认，请刷新记录核对");
+    expect(wrapper.text()).not.toContain("$0.000000");
     expect(wrapper.text()).toContain("仅结算取消前已报告用量");
     expect(wrapper.text()).toContain("客户端连接中断");
     expect(wrapper.text()).not.toContain("失败阶段");
@@ -68,6 +70,10 @@ describe("request and fee details", () => {
       "el-option": { props: ["value", "label"], template: '<option :value="value">{{ label }}</option>' }
     } } });
     await flushPromises();
+    expect(diagnostics.grants).not.toHaveBeenCalled();
+    await wrapper.findAll("button").find(b=>b.text()==="查看授权诊断")!.trigger("click");
+    await flushPromises();
+    expect(diagnostics.grants).toHaveBeenCalledOnce();
     const read = () => wrapper.findAll("button").find(b => b.text() === "读取调试内容")!;
     expect(read().attributes("disabled")).toBeDefined();
     await wrapper.get("select").setValue(id); await read().trigger("click"); await flushPromises();
@@ -75,6 +81,13 @@ describe("request and fee details", () => {
     expect(wrapper.text()).toContain("consented private body");
     await read().trigger("click"); await flushPromises();
     expect(wrapper.text()).not.toContain("consented private body"); expect(wrapper.text()).toContain("授权已撤回");
+    api.debug.mockResolvedValueOnce({ response:"second read" });
+    await read().trigger("click"); await flushPromises();
+    expect(wrapper.text()).toContain("second read");
+    await wrapper.findAll("button").find(b=>b.text()==="收起授权诊断")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("second read");
+    expect((diagnostics.grants.mock.calls[0][2] as AbortSignal).aborted).toBe(true);
     wrapper.unmount();
   });
 

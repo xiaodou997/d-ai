@@ -26,15 +26,18 @@ const positive = (value?: number | null) => value != null && value > 0;
       <DsTag v-if="row.charge.state !== 'posted'" :tone="row.charge.state === 'review' ? 'warning' : 'info'">
         {{ chargeLabel(row) }}
       </DsTag>
-      <strong v-if="role !== 'customer'" class="record-charge-tenant">
-        {{ row.charge.state === 'refunded' ? '租户原扣' : '租户' }} {{ microUSD(row.charge.tenant_charged_micro) }}
-      </strong>
-      <strong class="record-charge-user">
-        {{ row.charge.state === 'refunded' ? (role === 'customer' ? '原扣' : '用户原扣') : (role === 'customer' ? '实扣' : '用户') }} {{ microUSD(row.charge.user_charged_micro) }}
-      </strong>
-      <small v-if="row.charge.source === 'subscription'">
-        {{ row.charge.state === 'refunded' ? '已退订阅额度' : '订阅额度' }} {{ microUSD(row.charge.subscription_used_micro) }}
-      </small>
+      <small v-if="!['posted','refunded','waived'].includes(row.charge.state)">扣款待确认</small>
+      <template v-else>
+        <strong v-if="role !== 'customer'" class="record-charge-tenant">
+          {{ row.charge.state === 'refunded' ? '租户原扣' : '租户' }} {{ microUSD(row.charge.tenant_charged_micro) }}
+        </strong>
+        <strong class="record-charge-user">
+          {{ row.charge.state === 'refunded' ? (role === 'customer' ? '原扣' : '用户原扣') : (role === 'customer' ? '实扣' : '用户') }} {{ microUSD(row.charge.user_charged_micro) }}
+        </strong>
+        <small v-if="row.charge.source === 'subscription'">
+          {{ row.charge.state === 'refunded' ? '已退订阅额度' : '订阅额度' }} {{ microUSD(row.charge.subscription_used_micro) }}
+        </small>
+      </template>
     </template>
     <template #cell-timing="{ row }"><strong>首：{{ compactMs(row.first_token_ms) }}</strong><small>总：{{ compactMs(row.total_ms) }}</small></template>
     <template #cell-error="{ row }"><span class="record-error" :title="row.error?.message">{{ row.error?.message || '错误诊断已过保留期' }}</span><small>{{ row.error?.code || '—' }} · {{ row.error?.stage || '—' }}<span v-if="row.http_status != null"> · HTTP {{ row.http_status }}</span></small></template>

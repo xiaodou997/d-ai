@@ -11,7 +11,7 @@ const balanceNotice = computed(() => balanceFailureNotice(props.record.error?.re
 const fact = (label: string, value: unknown, copy = false) => ({ label, value: value == null || value === "" ? "—" : String(value), copy: copy && value ? String(value) : undefined });
 const overview = computed(() => {
   const r = props.record;
-  return [fact("请求时间", timestamp(r.created_at)), fact("请求 ID", r.request_id, true), fact("请求模型", r.profile?.requested_model || r.model), fact("来源", sourceLabel(r.source)), fact("流式", r.stream ? "是" : "否"), fact("执行情况", !r.execution_available ? "执行详情已过保留期" : r.is_error ? "明确错误" : ["disconnected", "write_failed", "interrupted"].includes(r.delivery) ? "客户端交付中断" : r.delivery === "complete" ? "请求完成" : "未确认完整交付"), fact("响应交付", deliveryLabel(r.delivery)), fact("结算情况", chargeLabel(r)), ...(props.role === "admin" ? [fact("Trace ID", r.admin_context?.trace_id, true)] : [])];
+  return [fact("请求时间", timestamp(r.created_at)), fact("请求 ID", r.request_id, true), fact("请求模型", r.profile?.requested_model || r.model), fact("来源", sourceLabel(r.source)), fact("流式", r.stream ? "是" : "否"), fact("执行情况", !r.execution_available ? "执行详情暂不可查" : r.is_error ? "明确错误" : ["disconnected", "write_failed", "interrupted"].includes(r.delivery) ? "客户端交付中断" : r.delivery === "complete" ? "请求完成" : "未确认完整交付"), fact("响应交付", deliveryLabel(r.delivery)), fact("结算情况", chargeLabel(r)), ...(props.role === "admin" ? [fact("Trace ID", r.admin_context?.trace_id, true)] : [])];
 });
 const identity = computed(() => {
   const r = props.record, p = r.profile;
@@ -23,6 +23,13 @@ const identity = computed(() => {
 });
 const amounts = computed(() => {
   const c = props.record.charge, refunded = c.state === "refunded";
+  if (!["posted", "refunded", "waived"].includes(c.state)) {
+    return [
+      fact("扣费进度", chargeLabel(props.record)),
+      fact("最终扣款", "尚未确认，请刷新记录核对"),
+      fact("计费原因", chargeReason(c.reason)),
+    ];
+  }
   return [
     ...(props.role !== "customer" ? [fact("租户应付", microUSD(c.tenant_due_micro)), fact("租户实际扣款", microUSD(c.tenant_charged_micro)), fact("租户已退 / 净扣", `${microUSD(refunded ? c.tenant_charged_micro : 0)} / ${microUSD(refunded ? 0 : c.tenant_charged_micro)}`)] : []),
     fact("用户应付", microUSD(c.user_due_micro)), fact(props.role === "customer" ? "我的实际扣款" : "用户实际扣款", microUSD(c.user_charged_micro)), fact("用户已退 / 净扣", `${microUSD(refunded ? c.user_charged_micro : 0)} / ${microUSD(refunded ? 0 : c.user_charged_micro)}`),
@@ -72,10 +79,11 @@ const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.
   <div class="record-detail-content">
     <RequestOutcome :key="record.request_id" class="record-detail-wide" :record="record" :role="role" />
     <div v-if="$slots.default && role === 'admin' && record.charge.state === 'posted'" class="record-detail-wide"><slot /></div>
+    <RecordFacts v-if="record.charge.refunded_at" class="record-detail-wide" title="退款记录" :facts="refundFacts" />
     <RecordFacts class="record-detail-wide" title="请求概览" featured :facts="overview" />
     <RecordFacts title="调用主体" :facts="identity" />
-    <RecordFacts title="用量与倍率" note="展示上游报告的用量；总 Token 遵循当前系统的协议语义，缓存和推理不能再次重复相加。未报告的字段不是零。" :facts="usage" />
-    <RecordFacts title="费用与额度" :note="`金额单位 USD。实扣、退款与额度分别展示；Key 和订阅额度不能与账户扣款相加。${role === 'admin' ? '参考成本不代表实际采购成本。' : ''}`" :facts="amounts" />
+    <RecordFacts title="用量与倍率" note="按模型返回的用量展示。总量已按当前计费方式汇总，请勿重复累加缓存和推理用量。未报告的数字无法确认。" :facts="usage" />
+    <RecordFacts title="费用与额度" :note="`金额以美元计。密钥和订阅额度单独记录，不能与账户扣款相加。${role === 'admin' ? '参考成本不代表实际采购成本。' : ''}`" :facts="amounts" />
     <RecordFacts title="性能" note="未记录的时间节点显示为 —。" :facts="timing" />
     <RecordFacts class="record-detail-wide" title="请求时计价依据" featured :note="hasMatchedPricing ? '仅展示本次请求实际命中的档位、用量和单价。' : '该请求未保存命中档位明细。'" :facts="prices" />
     <RecordFacts v-if="record.is_error || record.error || (role === 'admin' && record.charge.processing_detail)" class="record-detail-wide" title="错误与诊断" :facts="errorFacts">
@@ -85,7 +93,6 @@ const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.
     <RecordFacts v-if="role === 'admin'" class="record-detail-wide" title="路由与尝试" :facts="routeFacts">
       <details class="detail-expand"><summary>上游尝试（{{ attempts.length }}）</summary><DsTable v-if="attempts.length" :columns="attemptColumns" :rows="attempts" row-key="id" :frame="false"><template #cell-result="{ row }">{{ row.skipped ? '跳过 · ' : '' }}{{ row.result }}</template></DsTable><p v-else>未记录上游尝试，或尝试详情已过保留期。</p></details>
     </RecordFacts>
-    <RecordFacts v-if="record.charge.refunded_at" class="record-detail-wide" title="退款记录" :facts="refundFacts" />
     <details v-if="role === 'admin' && record.evidence" class="detail-expand record-detail-wide"><summary>原始计费证据与快照</summary><pre>{{ JSON.stringify({ evidence: record.evidence, pricing: record.pricing }, null, 2) }}</pre></details>
   </div>
 </template>

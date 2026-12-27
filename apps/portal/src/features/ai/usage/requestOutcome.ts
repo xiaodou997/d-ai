@@ -91,6 +91,8 @@ function balanceOutcome(charge: Charge, account: "user" | "tenant"): Outcome {
       ? { kind: "waived", label: "未扣费", note: "本次未扣除余额或计费额度。", tone: "neutral" }
       : unknown;
   }
+  const due = account === "user" ? charge.user_due_micro : charge.tenant_due_micro;
+  if (due != null && charged !== due) return unknown;
   const isUser = account === "user";
   const subscription = isUser && (charge.source === "subscription" || charge.subscription_used_micro > 0);
   const refunded = charge.state === "refunded";

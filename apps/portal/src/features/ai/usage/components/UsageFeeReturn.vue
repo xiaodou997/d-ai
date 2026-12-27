@@ -15,13 +15,26 @@ const issue = ref("");
 let check: AbortController | undefined;
 let disposed = false;
 const charge = computed(() => props.record.charge);
-const amountsOk = computed(() =>
-  [
-    charge.value.tenant_charged_micro,
-    charge.value.user_charged_micro,
-    charge.value.subscription_used_micro,
-    charge.value.api_key_used_micro,
-  ].every(hasMicroAmount) && !!props.record.tenant_id && (!!props.record.user_id || charge.value.user_charged_micro === 0),
+const amountsOk = computed(
+  () =>
+    [
+      charge.value.tenant_charged_micro,
+      charge.value.user_charged_micro,
+      charge.value.subscription_used_micro,
+      charge.value.api_key_used_micro,
+    ].every(hasMicroAmount) &&
+    charge.value.user_due_micro === charge.value.user_charged_micro &&
+    charge.value.tenant_due_micro === charge.value.tenant_charged_micro &&
+    !!props.record.tenant_id &&
+    (!!props.record.user_id || charge.value.user_charged_micro === 0),
+);
+const noDebit = computed(
+  () =>
+    amountsOk.value &&
+    charge.value.tenant_charged_micro === 0 &&
+    charge.value.user_charged_micro === 0 &&
+    charge.value.subscription_used_micro === 0 &&
+    charge.value.api_key_used_micro === 0,
 );
 const user = computed(() => props.record.profile?.user_name || props.record.user_id);
 const tenant = computed(() => props.record.profile?.tenant_name || props.record.tenant_id);
@@ -37,6 +50,8 @@ function sameCharge(a: RequestRecord, b: RequestRecord) {
     x.state === "posted" &&
     y.state === "posted" &&
     x.source === y.source &&
+    x.tenant_due_micro === y.tenant_due_micro &&
+    x.user_due_micro === y.user_due_micro &&
     x.tenant_charged_micro === y.tenant_charged_micro &&
     x.user_charged_micro === y.user_charged_micro &&
     x.api_key_used_micro === y.api_key_used_micro &&
@@ -45,7 +60,7 @@ function sameCharge(a: RequestRecord, b: RequestRecord) {
 }
 
 function show() {
-  if (working.value || props.record.charge.state !== "posted") return;
+  if (working.value || noDebit.value || !amountsOk.value || props.record.charge.state !== "posted") return;
   reason.value = "";
   open.value = true;
 }
@@ -89,7 +104,7 @@ async function confirm() {
   } catch {
     if (disposed || props.record !== original) return;
     issue.value = initiated
-      ? "暂时无法确认是否退回，请先刷新记录核对结果，避免重复操作。"
+      ? "暂时无法确认是否退回，请先刷新记录核对结果，避免重复操作。超过 365 天的请求请交给负责结算的同事核实。"
       : "暂时无法核对最新扣款。本次没有提交，请刷新记录后再试。";
   } finally {
     working.value = false;
@@ -102,14 +117,14 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section class="return-fee" aria-label="使用费退回">
+  <section v-if="!noDebit" class="return-fee" aria-label="使用费退回">
     <div>
       <h2>退回本次 AI 使用费</h2>
       <p>仅退回本次使用的账户余额与相应额度，不会发起微信或银行卡退款。</p>
     </div>
     <DsButton v-if="!issue && amountsOk" size="sm" @click="show">核对退回金额</DsButton>
     <DsButton v-else size="sm" @click="reload">核对最新状态</DsButton>
-    <p v-if="!amountsOk" role="alert">扣款信息不完整，请先刷新核对。</p>
+    <p v-if="!amountsOk" role="alert">扣款信息缺失或金额不一致，请先刷新核对。</p>
     <p v-if="issue && !open" role="alert">{{ issue }}</p>
     <DsModal :open="open" title="核对本次使用费" @close="close">
       <div class="review-details">
@@ -137,6 +152,7 @@ onBeforeUnmount(() => {
         </dl>
         <p>确认后整笔退回，分别记入对应账户。密钥和订阅额度不会额外折成余额，不会向支付渠道打款。</p>
         <p v-if="charge.subscription_used_micro > 0">已结束的订阅限额周期不会重开。</p>
+        <p>退回原因会显示在退款记录里，请使用客户能看懂的说法，避免填写内部备注或隐私信息。</p>
         <label
           >退回原因
           <textarea

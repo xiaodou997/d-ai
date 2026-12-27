@@ -2220,6 +2220,7 @@ for (const role of [roles[0],roles[1],roles[2]]) {
     expect(copied).not.toMatch(/private|0\.001543|星河空间|小蓝|case-891/);
     expect(seen).toEqual(["GET /api/v2/billing/settlements/case-891"]);
     expect(state.requests.some(r=>r.path.includes("should-never-leave-browser"))).toBe(false);
+    expect(state.requests.some(r=>r.path.includes("diagnostic-grants"))).toBe(false);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     await page.screenshot({path:info.outputPath("resolution-"+role.userType+".png"),animations:"disabled"});
     customerCase.charge.state="refunded";
@@ -2539,6 +2540,7 @@ test("operator returns usage credit only after reviewing a fresh charge and ente
   await expect(dialog).toContainText("租户 · 星河空间");
   await expect(dialog).toContainText("$0.0015");
   await expect(dialog).toContainText("不会向支付渠道打款");
+  await expect(dialog).toContainText("退回原因会显示在退款记录里");
   await dialog.getByRole("button",{name:"取消"}).click();
   await expect(dialog).toBeHidden();
   expect(actions).toHaveLength(0);
@@ -2554,6 +2556,43 @@ test("operator returns usage credit only after reviewing a fresh charge and ente
   expect(reads).toBe(3);
 });
 
+test("customer usage lists pending fees without claiming a zero charge", async ({page})=>{
+  test.skip(!useMockApi,"Simulated customer usage only");
+  await loginAs(page,roles[3],roles[3].defaultPath);
+  await page.route("**/api/v2/requests?*",route=>fulfillJson(route,{records:[{
+    request_id:"not-final",created_at:new Date().toISOString(),model:"试用模型",profile:{},tokens:{},
+    charge:{state:"pending",source:"payg",user_charged_micro:0,user_due_micro:5300}
+  }]}));
+  await page.goto("/customer/usage");
+  const table=page.getByRole("table",{name:"数据表格"});
+  await expect(table).toContainText("结算处理中");
+  await expect(table).toContainText("扣款待确认");
+  await expect(table).not.toContainText("实扣 $0");
+  await expect(table.getByRole("button",{name:"复制请求编号"})).toBeVisible();
+});
+
+test("usage fee with conflicting due and debit amounts is non-actionable until rechecked", async ({page}) => {
+  test.skip(!useMockApi,"Never issue a real refund");
+  await loginAs(page,roles[0],roles[0].defaultPath);
+  let reads=0;
+  await page.route("**/api/v2/billing/settlements/fee-review",route=>{
+    reads++;
+    const amount=reads===1?20:0;
+    return fulfillJson(route,{request_id:"fee-review",created_at:"2026-12-23T00:00:00Z",tenant_id:"t",user_id:"u",
+      model:"文案助手",profile:{},tokens:{},delivery:"complete",execution_available:true,is_error:false,
+      charge:{state:"posted",source:"payg",user_charged_micro:0,user_due_micro:amount,
+        tenant_due_micro:0,tenant_charged_micro:0,subscription_used_micro:0,api_key_used_micro:0}});
+  });
+  await page.goto("/admin/ai/usage/fee-review");
+  await expect(page.getByText(/金额不一致，请先刷新核对/)).toBeVisible();
+  await expect(page.getByRole("region",{name:"本次使用结论"})).toContainText("金额待核实");
+  await expect(page.getByRole("button",{name:"核对退回金额"})).toHaveCount(0);
+  await page.getByRole("button",{name:"核对最新状态"}).click();
+  await expect.poll(()=>reads).toBe(2);
+  await expect(page.getByRole("region",{name:"本次使用结论"})).toBeVisible();
+  await expect(page.getByRole("region",{name:"使用费退回"})).toHaveCount(0);
+});
+
 for (const mode of ["stale","uncertain"] as const) {
   test(`usage credit recovery never blindly retries an operation after ${mode} state`,async({page})=>{
     test.skip(!useMockApi,"Never issue a real refund");
@@ -2564,7 +2603,7 @@ for (const mode of ["stale","uncertain"] as const) {
       const state=(mode==="stale"?reads>1:posts>0)?"refunded":"posted";
       return fulfillJson(route,{request_id:"fee-check",created_at:"2026-12-23T00:00:00Z",tenant_id:"t",user_id:"u",
         model:"文案助手",profile:{},tokens:{},delivery:"complete",execution_available:true,is_error:false,
-        charge:{state,source:"subscription",user_charged_micro:0,tenant_charged_micro:30,subscription_used_micro:50,api_key_used_micro:50}});
+        charge:{state,source:"subscription",user_due_micro:0,user_charged_micro:0,tenant_due_micro:30,tenant_charged_micro:30,subscription_used_micro:50,api_key_used_micro:50}});
     });
     await page.route("**/api/v2/billing/settlements/fee-check/refund",route=>{
       posts++;

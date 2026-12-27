@@ -96,6 +96,7 @@ describe("ordinary-language usage explanation", () => {
     const record = withCharge({
       source: "subscription",
       user_charged_micro: 0,
+      user_due_micro: 0,
       subscription_used_micro: 42,
       api_key_used_micro: 99,
     });
@@ -121,6 +122,12 @@ describe("ordinary-language usage explanation", () => {
     const customer = requestOutcome(row, "customer");
     expect(customer.tenantFee).toBeUndefined();
     expect(customer.reply).toBe("");
+  });
+  it("flags a conflicting account without presenting it as a free service", () => {
+    const conflict = requestOutcome(withCharge({ user_charged_micro: 0 }), "tenant");
+    expect(conflict.fee.label).toBe("金额待核实");
+    expect(conflict.reply).not.toContain("未扣");
+    expect(conflict.tenantFee?.label).toBe("已扣 $0.035");
   });
   it("reports failed or unknown delivery conservatively even for paid records", () => {
     expect(deliveryOutcome({ ...row, execution_available: false }).kind).toBe("unknown");
