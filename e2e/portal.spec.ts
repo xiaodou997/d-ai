@@ -334,6 +334,63 @@ async function loginAs(page: Page, role: PortalRole, redirect = "/overview", opt
   return state;
 }
 
+for (const { role, path, prefix } of [
+  { role: roles[0], path: "/admin/ai/upstreams/pricing", prefix: "/api/v1/price-books" },
+  { role: roles[2], path: "/tenant/ai/models/prices", prefix: "/api/v1/tenants/me/price-books" }
+]) {
+  test(`price book switching keeps the latest entries and capability for ${role.theme}`, async ({ page }, info) => {
+    test.skip(!useMockApi, "Uses isolated price fixtures");
+    await loginAs(page, role, role.defaultPath);
+    await expect(page).toHaveURL(new RegExp(role.defaultPath + "$"));
+    const books = ["b", "a"].map(id => ({
+      id, name: "表 " + id, owner_type: role.theme === "admin" ? "platform" : "tenant",
+      description: "", status: "active", writable: true, revision: 1
+    }));
+    const row = (id: string) => ({
+      model_code: "model-" + id, capability_type: "image", image_default_price_usd: 0.002,
+      token_price_tiers: [], video_default_price_usd: 0, image_prices: [], video_prices: [],
+      audio_stt_per_minute_usd: 0, audio_tts_per_1m_chars_usd: 0
+    });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const writes: string[] = [];
+    await page.route(`**${prefix}`, route => fulfillJson(route, { items: books, total: 2 }));
+    await page.route(`**${prefix}/**`, async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (request.method() !== "GET") {
+        writes.push(request.method() + " " + url.pathname + url.search);
+        return fulfillJson(route, request.method() === "DELETE" ? { deleted: true } : row("b"));
+      }
+      const id = url.pathname.split("/").at(-2)!;
+      if (id === "a") await gate;
+      return fulfillJson(route, { items: [row(id)], total: 1 });
+    });
+    await page.goto(path);
+    await expect(page.getByText("model-b", { exact: true })).toBeVisible();
+    const slow = page.waitForRequest(`**${prefix}/a/entries`);
+    await page.getByText("表 a", { exact: true }).click();
+    await slow;
+    await page.getByText("表 b", { exact: true }).click();
+    await expect(page.getByText("model-b", { exact: true })).toBeVisible();
+    release();
+    await expect(page.getByText("$0.002/张")).toBeVisible();
+    await page.getByRole("button", { name: "编辑", exact: true }).first().click();
+    const editor = page.getByRole("dialog", { name: "编辑条目 · 表 b" });
+    await expect(editor).toBeVisible();
+    await expect(editor.locator("input").first()).toHaveValue("model-b");
+    await editor.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(editor).toBeHidden();
+    await page.getByRole("button", { name: "删除", exact: true }).first().click();
+    await expect(page.getByText("删除「表 b」里的 model-b（image）？", { exact: true })).toBeVisible();
+    await page.locator(".el-message-box__btns .el-button--primary").click();
+    await expect.poll(() => writes).toEqual([
+      `PUT ${prefix}/b/entries/model-b`,
+      `DELETE ${prefix}/b/entries/model-b?capability_type=image`
+    ]);
+    await page.screenshot({ path: info.outputPath("price-book.png"), animations: "disabled" });
+  });
+}
+
 test("upstream model batch delete confirmation fits and centers in the viewport", async ({ page }) => {
   test.skip(!useMockApi, "Uses isolated upstream fixtures");
   const account = {

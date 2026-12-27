@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
+import { formatUnitPriceUSD } from "@/shared/currency";
 import { Delete, Plus } from "@element-plus/icons-vue";
 
 import { capabilityOptions } from "@/api/aiTenant";
@@ -12,6 +13,8 @@ import TieredPricingEditor from "./TieredPricingEditor.vue";
 
 const props = defineProps<{
   editing: boolean;
+  bookName: string;
+  saving: boolean;
   liteLLMOptions: LiteLLMPriceModel[];
   liteLLMLoading: boolean;
 }>();
@@ -87,13 +90,14 @@ watch([visible, isImageCap], ([open, imageCap]) => {
 function firstTierLabel(model: LiteLLMPriceModel) {
   const tier = model.token_price_tiers[0];
   if (!tier) return model.model_code;
-  return `${model.model_code} · in $${tier.input_per_1m_usd.toFixed(2)}/1M · out $${tier.output_per_1m_usd.toFixed(2)}/1M`;
+  return `${model.model_code} · 输入 ${formatUnitPriceUSD(tier.input_per_1m_usd)}/1M · 输出 ${formatUnitPriceUSD(tier.output_per_1m_usd)}/1M`;
 }
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="props.editing ? '编辑条目' : '新建条目'" width="min(920px, 94vw)">
-    <el-form label-position="top">
+  <el-dialog v-model="visible" :title="(props.editing ? '编辑条目' : '新建条目') + ' · ' + props.bookName"
+    :show-close="!saving" :close-on-click-modal="!saving" :close-on-press-escape="!saving" width="min(920px, 94vw)">
+    <el-form label-position="top" :disabled="saving">
       <el-form-item v-if="!props.editing" label="从 LiteLLM 填充">
         <el-select
           filterable
@@ -115,7 +119,7 @@ function firstTierLabel(model: LiteLLMPriceModel) {
           <el-input v-model="form.model_code" :disabled="props.editing" />
         </el-form-item>
         <el-form-item label="能力类型">
-          <el-select v-model="form.capability_type" class="full-width">
+          <el-select v-model="form.capability_type" :disabled="props.editing" class="full-width">
             <el-option v-for="capability in capabilityOptions" :key="capability.value" :label="capability.label" :value="capability.value" />
           </el-select>
         </el-form-item>
@@ -180,8 +184,8 @@ function firstTierLabel(model: LiteLLMPriceModel) {
     </el-form>
 
     <template #footer>
-      <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" @click="emit('submit')">保存</el-button>
+      <el-button :disabled="saving" @click="visible = false">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="emit('submit')">保存</el-button>
     </template>
   </el-dialog>
 </template>

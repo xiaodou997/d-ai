@@ -31,3 +31,15 @@ export function formatDisplayMicroUSD(value: number | string | null | undefined)
     maximumFractionDigits: 2
   })}`;
 }
+
+const unitPriceFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6
+});
+
+// A tariff can be smaller than a cent. Only an actual zero should read as free.
+export function formatUnitPriceUSD(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value < 0) return "—";
+  if (value > 0 && value < 1 / MICRO_USD_PER_USD) return "<$0.000001";
+  return `$${unitPriceFormat.format(value)}`;
+}

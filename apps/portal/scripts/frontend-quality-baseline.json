@@ -7,10 +7,6 @@
     "max": 38,
     "reason": "Legacy credential-pool DTO/import boundary; replace with CredentialPoolDTO and PoolCredentialDTO types when the workspace is next migrated."
   },
-  "features/ai/price-books/AdminPriceBookWorkspace.vue": {
-    "max": 21,
-    "reason": "Legacy price-book import/export payload boundary; keep parsing isolated until the generated DTO adapter is expanded."
-  },
   "features/ai/upstream-accounts/UpstreamAccountsWorkspace.vue": {
     "max": 26,
     "reason": "Legacy upstream-account import/test payload boundary; dynamic provider fields are narrowed before requests are sent."

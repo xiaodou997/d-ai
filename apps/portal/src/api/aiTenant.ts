@@ -998,9 +998,9 @@ export const aiTenantApi = {
   },
 
   // ---- 租户价格表（平台表只读，租户表可写） ----
-  listPriceBooks() {
+  listPriceBooks(signal?: AbortSignal) {
     return typedRequest<"ai-list-tenant-price-books">({
-      method: "GET", path: "/api/v1/tenants/me/price-books", headers: headers(), baseUrl: baseUrl()
+      method: "GET", signal, path: "/api/v1/tenants/me/price-books", headers: headers(), baseUrl: baseUrl()
     }).then(toPriceBookPage);
   },
   createPriceBook(body: { name: string; description?: string }) {
@@ -1034,9 +1034,9 @@ export const aiTenantApi = {
       items: response.items?.map((model) => ({ ...model, token_price_tiers: model.token_price_tiers ?? [] })) ?? []
     }));
   },
-  listPriceBookEntries(bookId: string) {
+  listPriceBookEntries(bookId: string, signal?: AbortSignal) {
     return typedRequest<"ai-list-tenant-price-book-entries">({
-      method: "GET", path: `/api/v1/tenants/me/price-books/${encodeURIComponent(bookId)}/entries`,
+      method: "GET", signal, path: `/api/v1/tenants/me/price-books/${encodeURIComponent(bookId)}/entries`,
       pathParams: { bookID: bookId }, headers: headers(), baseUrl: baseUrl()
     }).then(toPriceBookEntriesPage);
   },

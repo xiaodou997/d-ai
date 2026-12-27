@@ -1141,9 +1141,10 @@ export const aiAdminApi = {
   },
 
   // ---- 价格表 ----
-  listPriceBooks() {
+  listPriceBooks(signal?: AbortSignal) {
     return typedRequest<"ai-list-price-books">({
       method: "GET",
+      signal,
       path: "/api/v1/price-books",
       headers: apiHeaders,
       baseUrl: apiBaseUrl
@@ -1186,9 +1187,10 @@ export const aiAdminApi = {
       baseUrl: apiBaseUrl
     }).then((value) => ({ deleted: value.deleted }));
   },
-  listPriceBookEntries(bookId: string) {
+  listPriceBookEntries(bookId: string, signal?: AbortSignal) {
     return typedRequest<"ai-list-price-book-entries">({
       method: "GET",
+      signal,
       path: `/api/v1/price-books/${encodeURIComponent(bookId)}/entries`,
       pathParams: { bookID: bookId },
       headers: apiHeaders,
@@ -1205,11 +1207,12 @@ export const aiAdminApi = {
       baseUrl: apiBaseUrl
     }).then(toPriceBookEntry);
   },
-  deletePriceBookEntry(bookId: string, modelCode: string) {
+  deletePriceBookEntry(bookId: string, modelCode: string, capabilityType: string) {
     return typedRequest<"ai-delete-price-book-entry">({
       method: "DELETE",
       path: `/api/v1/price-books/${encodeURIComponent(bookId)}/entries/${encodeURIComponent(modelCode)}`,
       pathParams: { bookID: bookId, modelCode },
+      query: { capability_type: capabilityType },
       headers: apiHeaders,
       baseUrl: apiBaseUrl
     }).then((value) => ({ deleted: value.deleted }));

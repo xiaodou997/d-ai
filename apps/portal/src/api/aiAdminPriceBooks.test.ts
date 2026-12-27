@@ -75,12 +75,16 @@ describe("AI admin price book generated operation facade", () => {
     await expect(aiAdminApi.upsertPriceBookEntry("book/1", "gpt/4o", { capability_type: "chat", token_price_tiers: [] })).resolves.toMatchObject({
       token_price_tiers: []
     });
-    await expect(aiAdminApi.deletePriceBookEntry("book/1", "gpt/4o")).resolves.toEqual({ deleted: true });
+    await expect(aiAdminApi.deletePriceBookEntry("book/1", "gpt/4o", "image")).resolves.toEqual({ deleted: true });
     await expect(aiAdminApi.syncCommonModels("book/1")).resolves.toEqual({ synced: 2, missing: [] });
 
     expect(mocks.request.mock.calls[1]?.[0]).toMatchObject({
       path: "/api/v1/price-books/book%2F1",
       pathParams: { bookID: "book/1" }
+    });
+    expect(mocks.request.mock.calls[5]?.[0]).toMatchObject({
+      method: "DELETE",
+      query: { capability_type: "image" }
     });
     expect(mocks.request.mock.calls[4]?.[0]).toMatchObject({
       path: "/api/v1/price-books/book%2F1/entries/gpt%2F4o",

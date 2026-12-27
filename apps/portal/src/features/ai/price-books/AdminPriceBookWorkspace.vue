@@ -1,13 +1,5 @@
-<!--
-  价格表 — 维护各能力模型的 USD 售价（token 分档 / 图片 / 视频 / 音频）。
-  重构：迁移至新设计系统一体面板（PortalPagePanel:图标徽章+面包屑标题+描述同行,
-       价格表列表/条目表收进同卡 body 的 24px 容器）;条目表 el-table → DsTable
-       （expandable 展开 token 分档）,el-tag → DsTag,空态 → DsEmpty;价格色值改用 --ds-* token,
-       无硬编码 hex;业务逻辑与请求参数保持不变。
-       ⚠ 条目接口无服务端分页,故不加 DsPagination。弹窗/表单仍为 element-plus。
--->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { Tags } from 'lucide-vue-next'
@@ -16,58 +8,29 @@ import { DsEmpty, DsTable, DsTag, type DsTableColumn } from '@/shared/ui'
 import { aiAdminApi } from '@/api/aiAdmin'
 import PriceBookEntryFormDialog from './components/PriceBookEntryFormDialog.vue'
 import { createPriceBookFile, parsePriceBookFile } from './pricingFile'
-import {
-  isTokenPricedCapability,
-  validateTokenPriceTiers,
-  type LiteLLMPriceModel,
-  type PriceBookEntryForm,
-  type PriceBookEntryRecord,
-  type PriceBookRecord,
-  type TokenPriceTier
-} from './pricingTypes'
+import { formatUnitPriceUSD as formatUsd } from "@/shared/currency";
+import { usePriceBookEntries } from "./usePriceBookEntries";
+import type { PriceBookRecord } from "./pricingTypes";
 
-const formatTimestamp = (value: any) => {
-  if (!value) return ''
-  return new Date(value).toLocaleString('zh-CN', { hour12: false })
-}
+const {
+  books, booksLoading, booksError, selectedBookId, selectedBook, loadBooks, selectBook,
+  entries, entriesLoading, entriesError, loadEntries, ready, syncing, syncCommon, entrySaving,
+  entryDialog, entryForm, entryEditing, editorBookName, openEditEntry, openCreateEntry, submitEntry, removeEntry,
+  llmOptions, llmSearching, searchLiteLLM, applyLiteLLM
+} = usePriceBookEntries<PriceBookRecord>(aiAdminApi, {
+  writable: () => true,
+  search: aiAdminApi.searchLiteLLMModels,
+  sync: aiAdminApi.syncCommonModels
+});
 
-const formatUsd2 = (value: any) => Number(value ?? 0).toFixed(2)
-const formatUsd = (value: any) => `$${formatUsd2(value)}`
 const formatTierLimit = (limit: number | null) => limit === null ? '无上限' : limit.toLocaleString('zh-CN')
 const imageTierLabel = (value: string) => ({ '1k': '1K', '2k': '2K', '4k': '4K' }[value] || value)
-
-// ── Price books ─────────────────────────────────────────────────────────────
-const books = shallowRef<PriceBookRecord[]>([])
-const booksLoading = shallowRef(false)
-const selectedBookId = shallowRef('')
-const selectedBook = computed(() => books.value.find((book) => book.id === selectedBookId.value) || null)
-
-async function loadBooks() {
-  booksLoading.value = true
-  try {
-    const res = await aiAdminApi.listPriceBooks()
-    books.value = res.items || []
-    if (!selectedBookId.value && books.value.length) {
-      selectBook(books.value[0].id)
-    } else if (selectedBookId.value) {
-      loadEntries()
-    }
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载价格表失败')
-  } finally {
-    booksLoading.value = false
-  }
-}
-
-function selectBook(id: string) {
-  selectedBookId.value = id
-  loadEntries()
-}
 
 // Book dialog
 const bookDialog = shallowRef(false)
 const bookEditing = shallowRef(false)
-const bookForm = reactive({ id: '', name: '', description: '', status: 'active' })
+const bookForm = reactive({ id: '', name: '', description: '', status: 'active' as PriceBookRecord['status'] })
+const bookSaving = shallowRef(false)
 
 function openCreateBook() {
   bookEditing.value = false
@@ -92,203 +55,52 @@ async function submitBook() {
     ElMessage.warning('请填写价格表名称')
     return
   }
+  if (bookSaving.value) return
+  bookSaving.value = true
+  let preferred = selectedBookId.value
   try {
     if (bookEditing.value) {
-      await aiAdminApi.updatePriceBook(bookForm.id, { name: bookForm.name, description: bookForm.description, status: bookForm.status as any })
+      await aiAdminApi.updatePriceBook(bookForm.id, { name: bookForm.name, description: bookForm.description, status: bookForm.status })
       ElMessage.success('已保存')
     } else {
-      const created: any = await aiAdminApi.createPriceBook({ name: bookForm.name, description: bookForm.description })
-      selectedBookId.value = created?.id || ''
+      const created = await aiAdminApi.createPriceBook({ name: bookForm.name, description: bookForm.description })
+      preferred = created.id
       ElMessage.success('已创建')
     }
     bookDialog.value = false
-    await loadBooks()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '保存失败')
+    await loadBooks(preferred)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存失败')
+  } finally {
+    bookSaving.value = false
   }
 }
 
 async function removeBook() {
-  if (!selectedBook.value) return
-  await ElMessageBox.confirm(`删除价格表「${selectedBook.value.name}」？其下所有条目将一并删除。`, '确认删除', { type: 'warning' })
+  const book = selectedBook.value
+  if (!book) return
   try {
-    await aiAdminApi.deletePriceBook(selectedBook.value.id)
+    await ElMessageBox.confirm(`删除价格表「${book.name}」？其下所有条目将一并删除。`, '确认删除', { type: 'warning' })
+    if (selectedBook.value !== book) return
+    await aiAdminApi.deletePriceBook(book.id)
     ElMessage.success('已删除')
-    selectedBookId.value = ''
     await loadBooks()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '删除失败')
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e instanceof Error ? e.message : '删除失败')
   }
 }
 
 // ── Entries ───────────────────────────────────────────────────────────────
-const entries = shallowRef<PriceBookEntryRecord[]>([])
-const entriesLoading = shallowRef(false)
-
 // DsTable 列:model_code 为标识符用 mono;标准价格/规格覆盖/操作走 #cell-* 插槽
 const entryColumns: DsTableColumn[] = [
   { key: 'model_code', title: '模型', width: 220, mono: true },
   { key: 'capability_type', title: '能力', width: 90 },
-  { key: 'standardPrice', title: '标准价格', width: 150 },
+  { key: 'standardPrice', title: '标准价格', width: 184 },
   { key: 'overrides', title: '规格覆盖' },
   { key: 'actions', title: '操作', width: 120 }
 ]
 
-async function loadEntries() {
-  if (!selectedBookId.value) { entries.value = []; return }
-  entriesLoading.value = true
-  try {
-    const res = await aiAdminApi.listPriceBookEntries(selectedBookId.value)
-    entries.value = res.items || []
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载条目失败')
-  } finally {
-    entriesLoading.value = false
-  }
-}
-
-// 一键同步常用模型（白名单）
-const syncing = shallowRef(false)
-async function syncCommon() {
-  if (!selectedBookId.value) return
-  await ElMessageBox.confirm('自动获取一批常用模型（Claude / GPT / Gemini 等）的价格并填入本价格表？已手动编辑的条目不会被覆盖。', '同步常用模型', { type: 'info' })
-  syncing.value = true
-  try {
-    const res: any = await aiAdminApi.syncCommonModels(selectedBookId.value)
-    const missing = res?.missing?.length ? `，未找到 ${res.missing.length} 个` : ''
-    ElMessage.success(`已同步 ${res?.synced ?? 0} 个常用模型${missing}`)
-    await loadEntries()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '同步失败')
-  } finally {
-    syncing.value = false
-  }
-}
-
-// LiteLLM 远程搜索填充（按需，不全量入库）
-const llmSearching = shallowRef(false)
-const llmOptions = shallowRef<LiteLLMPriceModel[]>([])
-
-async function searchLiteLLM(query: string) {
-  llmSearching.value = true
-  try {
-    const res = await aiAdminApi.searchLiteLLMModels(query || '', 50)
-    llmOptions.value = res.items || []
-  } catch (e) {
-    llmOptions.value = []
-  } finally {
-    llmSearching.value = false
-  }
-}
-
-function applyLiteLLM(modelCode: string) {
-  const m = llmOptions.value.find((option) => option.model_code === modelCode)
-  if (!m) return
-  entryForm.value.model_code = m.model_code
-  entryForm.value.capability_type = m.capability_type || 'chat'
-  entryForm.value.token_price_tiers = m.token_price_tiers.map((tier) => ({ ...tier }))
-}
-
-// Entry dialog
-const entryDialog = shallowRef(false)
-const entryEditing = shallowRef(false)
-const entryForm = ref<PriceBookEntryForm>(emptyEntryForm())
-
-function emptyEntryForm(): PriceBookEntryForm {
-  return {
-    model_code: '',
-    capability_type: 'chat',
-    token_price_tiers: [emptyTokenTier()],
-    audio_tts_per_1m_chars_usd: 0,
-    audio_stt_per_minute_usd: 0,
-    image_default_price_usd: 0,
-    video_default_price_usd: 0,
-    image_prices: [],
-    video_prices: []
-  }
-}
-
-function emptyTokenTier(): TokenPriceTier {
-  return { up_to_input_tokens: null, input_per_1m_usd: 0, output_per_1m_usd: 0, cache_write_per_1m_usd: 0, cache_read_per_1m_usd: 0 }
-}
-
-function openCreateEntry() {
-  entryEditing.value = false
-  entryForm.value = emptyEntryForm()
-  llmOptions.value = []
-  entryDialog.value = true
-}
-
-function openEditEntry(row: PriceBookEntryRecord) {
-  entryEditing.value = true
-  entryForm.value = {
-    model_code: row.model_code,
-    capability_type: row.capability_type || 'chat',
-    token_price_tiers: (row.token_price_tiers || [emptyTokenTier()]).map((tier) => ({ ...tier })),
-    audio_tts_per_1m_chars_usd: row.audio_tts_per_1m_chars_usd || 0,
-    audio_stt_per_minute_usd: row.audio_stt_per_minute_usd || 0,
-    image_default_price_usd: row.image_default_price_usd || 0,
-    video_default_price_usd: row.video_default_price_usd || 0,
-    image_prices: (row.image_prices || []).map((price) => ({ ...price })),
-    video_prices: (row.video_prices || []).map((price) => ({ ...price }))
-  }
-  entryDialog.value = true
-}
-
-async function submitEntry() {
-  const form = entryForm.value
-  if (!form.model_code.trim()) {
-    ElMessage.warning('请填写模型名（model_code）')
-    return
-  }
-  if (form.capability_type === 'image' && !(form.image_default_price_usd > 0)) {
-    ElMessage.warning('image 能力必须填写默认价（每张 $）')
-    return
-  }
-  if (form.capability_type === 'video' && !(form.video_default_price_usd > 0)) {
-    ElMessage.warning('video 能力必须填写默认价（每秒 $）')
-    return
-  }
-  const tierError = isTokenPricedCapability(form.capability_type)
-    ? validateTokenPriceTiers(form.token_price_tiers)
-    : ''
-  if (tierError) {
-    ElMessage.warning(tierError)
-    return
-  }
-  const modelCode = form.model_code.trim()
-  const payload = {
-    capability_type: form.capability_type,
-    token_price_tiers: form.token_price_tiers,
-    audio_tts_per_1m_chars_usd: form.audio_tts_per_1m_chars_usd,
-    audio_stt_per_minute_usd: form.audio_stt_per_minute_usd,
-    image_default_price_usd: form.image_default_price_usd,
-    video_default_price_usd: form.video_default_price_usd,
-    image_prices: form.image_prices.filter((price) => price.resolution),
-    video_prices: form.video_prices.filter((price) => price.resolution)
-  }
-  try {
-    await aiAdminApi.upsertPriceBookEntry(selectedBookId.value, modelCode, payload)
-    ElMessage.success('已保存')
-    entryDialog.value = false
-    await loadEntries()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '保存失败')
-  }
-}
-
-async function removeEntry(row: any) {
-  await ElMessageBox.confirm(`删除条目「${row.model_code}」？`, '确认删除', { type: 'warning' })
-  try {
-    await aiAdminApi.deletePriceBookEntry(selectedBookId.value, row.model_code)
-    ElMessage.success('已删除')
-    await loadEntries()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '删除失败')
-  }
-}
-
-async function exportBook(book: any) {
+async function exportBook(book: PriceBookRecord) {
   try {
     const [bookRes, entriesRes] = await Promise.all([
       aiAdminApi.getPriceBook(book.id),
@@ -305,8 +117,8 @@ async function exportBook(book: any) {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
     ElMessage.success(`已导出「${book.name}」(${data.entries.length} 条)`)
-  } catch (e: any) {
-    ElMessage.error(e?.message || '导出失败')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导出失败')
   }
 }
 
@@ -324,30 +136,30 @@ async function handleImportFile(ev: Event) {
   input.value = ''
   if (!file) return
 
-  let data: any
+  let raw: unknown
   try {
-    data = JSON.parse(await file.text())
+    raw = JSON.parse(await file.text())
   } catch {
     ElMessage.error('文件解析失败，请选择有效的导出 JSON 文件')
     return
   }
-  const parsed = parsePriceBookFile(data)
+  const parsed = parsePriceBookFile(raw)
   if (!parsed.data) {
     ElMessage.error(parsed.error || '文件格式不正确')
     return
   }
-	data = parsed.data
+  const data = parsed.data
 
   const baseName = String(data.price_book.name || '').trim() || file.name.replace(/\.json$/i, '')
   const description = String(data.price_book.description || '')
-  const entries: any[] = data.entries
+  const entries = data.entries
   if (!entries.length) {
     ElMessage.warning('文件中没有条目，无需导入')
     return
   }
 
   // 重名自动加后缀
-  const existingNames = new Set(books.value.map((b: any) => b.name))
+  const existingNames = new Set(books.value.map((b) => b.name))
   let finalName = baseName
   let suffix = 1
   while (existingNames.has(finalName)) {
@@ -367,7 +179,7 @@ async function handleImportFile(ev: Event) {
 
   importing.value = true
   try {
-    const created: any = await aiAdminApi.createPriceBook({ name: finalName, description })
+    const created = await aiAdminApi.createPriceBook({ name: finalName, description })
     const newBookId = created?.id
     if (!newBookId) throw new Error('创建价格表失败')
 
@@ -393,16 +205,15 @@ async function handleImportFile(ev: Event) {
       }
     }
 
-    await loadBooks()
-    selectBook(newBookId)
+    await loadBooks(newBookId)
 
     if (failed) {
       ElMessage.warning(`已导入「${finalName}」：成功 ${success} 条，失败 ${failed} 条`)
     } else {
       ElMessage.success(`已导入「${finalName}」：成功 ${success} 条`)
     }
-  } catch (e: any) {
-    ElMessage.error(e?.message || '导入失败')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导入失败')
   } finally {
     importing.value = false
   }
@@ -450,7 +261,10 @@ onMounted(() => {
                   <el-button link type="primary" :icon="Download" size="small" title="导出价格表" @click.stop="exportBook(b)" />
                 </div>
               </div>
-              <DsEmpty v-if="!books.length && !booksLoading" title="暂无价格表" description="新建一个价格表，或导入已导出的 JSON 文件">
+              <DsEmpty v-if="booksError" title="价格表加载失败" :description="booksError">
+                <template #action><el-button @click="loadBooks()">重试</el-button></template>
+              </DsEmpty>
+              <DsEmpty v-else-if="!books.length && !booksLoading" title="暂无价格表" description="新建一个价格表，或导入已导出的 JSON 文件">
                 <template #action>
                   <el-button size="small" type="primary" :icon="Plus" @click="openCreateBook">新建价格表</el-button>
                 </template>
@@ -467,17 +281,17 @@ onMounted(() => {
               </div>
             </template>
             <template v-if="selectedBook" #actions>
-              <el-button size="small" type="success" plain :icon="Refresh" :loading="syncing" @click="syncCommon">自动同步常用模型</el-button>
+              <el-button size="small" type="success" plain :icon="Refresh" :loading="syncing" :disabled="!ready" @click="syncCommon">自动同步常用模型</el-button>
               <el-button size="small" :icon="Edit" @click="openEditBook">编辑表</el-button>
               <el-button size="small" :icon="Delete" type="danger" plain @click="removeBook">删除表</el-button>
-              <el-button size="small" type="primary" :icon="Plus" @click="openCreateEntry">新建条目</el-button>
+              <el-button size="small" type="primary" :icon="Plus" :disabled="!ready" @click="openCreateEntry">新建条目</el-button>
             </template>
 
             <DsTable
               :frame="false"
               :columns="entryColumns"
               :rows="entries"
-              row-key="model_code"
+              row-key="entryKey"
               :loading="entriesLoading"
               expandable
             >
@@ -545,17 +359,20 @@ onMounted(() => {
               </template>
 
               <template #cell-actions="{ row }">
-                <el-button link type="primary" size="small" @click="openEditEntry(row)">编辑</el-button>
-                <el-button link type="danger" size="small" @click="removeEntry(row)">删除</el-button>
+                <el-button link type="primary" size="small" :disabled="!ready" @click="openEditEntry(row)">编辑</el-button>
+                <el-button link type="danger" size="small" :disabled="!ready" @click="removeEntry(row)">删除</el-button>
               </template>
 
               <template #empty>
-                <DsEmpty
+                <DsEmpty v-if="entriesError" title="条目加载失败" :description="entriesError">
+                  <template #action><el-button @click="loadEntries()">重试</el-button></template>
+                </DsEmpty>
+                <DsEmpty v-else
                   :title="selectedBook ? '暂无条目' : '请选择价格表'"
                   :description="selectedBook ? '可手动新建条目，或点击「自动同步常用模型」批量导入' : '先在左侧选择一个价格表查看条目'"
                 >
                   <template v-if="selectedBook" #action>
-                    <el-button size="small" type="primary" :icon="Plus" @click="openCreateEntry">新建条目</el-button>
+                    <el-button size="small" type="primary" :icon="Plus" :disabled="!ready" @click="openCreateEntry">新建条目</el-button>
                   </template>
                 </DsEmpty>
               </template>
@@ -583,7 +400,7 @@ onMounted(() => {
       </el-form>
       <template #footer>
         <el-button @click="bookDialog = false">取消</el-button>
-        <el-button type="primary" @click="submitBook">保存</el-button>
+        <el-button type="primary" :loading="bookSaving" @click="submitBook">保存</el-button>
       </template>
     </el-dialog>
 
@@ -591,6 +408,8 @@ onMounted(() => {
       v-model:visible="entryDialog"
       v-model:form="entryForm"
       :editing="entryEditing"
+      :book-name="editorBookName"
+      :saving="entrySaving"
       :lite-l-l-m-options="llmOptions"
       :lite-l-l-m-loading="llmSearching"
       @search-lite-l-l-m="searchLiteLLM"
