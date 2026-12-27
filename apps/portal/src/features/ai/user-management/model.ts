@@ -5,7 +5,7 @@ export interface UserGroupPolicyRow {
   user_default_visible: boolean;
   user_bound: boolean;
   user_multiplier_override: number | null;
-  availability_state: "default" | "custom" | "unavailable";
+  active: boolean;
 }
 
 export interface UserPolicyTarget {

@@ -112,6 +112,7 @@ describe("tenant user management", () => {
       items: [{
         id: "group-1",
         name: "标准分组",
+        status: "active",
         default_user_multiplier: 1,
         user_default_visible: true
       }]
@@ -124,9 +125,17 @@ describe("tenant user management", () => {
     await flushPromises();
 
     expect(document.body.textContent).toContain("分组策略 · alice");
-    expect(document.body.textContent).toContain("租户默认");
-    expect(document.body.textContent).toContain("单独配置");
-    expect(document.body.textContent).toContain("沿用租户默认");
+    expect(aiApi.listUserGroups).toHaveBeenCalledWith("user-1");
+    expect(document.body.textContent).toContain("分组默认");
+    expect(document.body.textContent).toContain("已开放 · ×1");
+    expect(document.body.textContent).toContain("跟随默认");
+    const start = document.body.querySelector<HTMLButtonElement>('[aria-label="调整标准分组"]');
+    expect(start).toBeTruthy();
+    start!.click();
+    await flushPromises();
+    expect(document.body.textContent).toContain("单独开放，指定扣费倍率");
+    expect(document.body.textContent).toContain("仍可使用该分组");
+    expect(document.body.textContent).toContain("取消修改");
     wrapper.unmount();
   });
 

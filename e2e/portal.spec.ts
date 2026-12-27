@@ -2384,6 +2384,130 @@ test("tenant account help makes unavailable checks explicit and never reports em
   await expect(page.getByText("充值记录待核实",{exact:true})).toHaveCount(0);
 });
 
+test("tenant group review explains default access and exact pricing before saving and rechecking", async ({page}, info) => {
+  test.skip(!useMockApi, "Uses simulated groups only");
+  const errors=watchBrowserErrors(page);
+  await loginAs(page,roles[2],"/tenant/users/directory");
+  const group={id:"group-1",name:"日常写作",status:"active",user_default_visible:true,default_user_multiplier:1.5};
+  let bound=true;
+  let rate:number | undefined=2;
+  const writes:string[]=[];
+  const path="**/api/v1/tenants/me/users/e2e-end-user/groups";
+  await page.route("**/api/v1/tenants/me/groups",r=>fulfillJson(r,{items:[group],total:1}));
+  await page.route(path,r=>fulfillJson(r,{items:bound ? [{group_id:group.id,multiplier_override:rate}] : [],total:bound ? 1:0}));
+  await page.route(path+"/group-1",r=>{
+    const method=r.request().method();
+    writes.push(method);
+    bound=method==="PUT";
+    rate=bound ? r.request().postDataJSON().multiplier_override : undefined;
+    return fulfillJson(r,{deleted:true});
+  });
+  await page.getByRole("button",{name:"详情",exact:true}).click();
+  await page.getByRole("region",{name:"用户核对"}).getByRole("button",{name:"分组策略"}).click();
+  const dialog=page.getByRole("dialog",{name:/分组策略 · e2e-end-user/});
+  const edit=dialog.getByRole("button",{name:"调整日常写作"});
+  await edit.click();
+  const save=dialog.getByRole("button",{name:"确认保存"});
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("radio",{name:/跟随分组默认设置/}).check();
+  await expect(dialog).toContainText("仍可使用该分组");
+  await expect(dialog).toContainText("原来的专属倍率 ×2 会一并清除");
+  await expect(dialog).toContainText("保存后 · 已开放 · ×1.5");
+  await dialog.getByRole("button",{name:"取消修改"}).click();
+  expect(writes).toEqual([]);
+  await edit.click();
+  const input=dialog.getByLabel("用户扣费倍率");
+  await input.fill("0.00001");
+  await expect(save).toBeDisabled();
+  await expect(dialog).toContainText("最多四位小数");
+  await input.fill("0");
+  await expect(dialog).toContainText("租户仍可能承担费用");
+  await input.fill("1.25");
+  await expect(dialog).toContainText("按此倍率计算为 $1.25");
+  expect(writes).toEqual([]);
+  await page.screenshot({path:info.outputPath("group-effect.png"),animations:"disabled"});
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(writes).toEqual(["PUT"]);
+  expect(rate).toBe(1.25);
+  await expect(dialog).toContainText("已开放 · ×1.25");
+  await edit.click();
+  await dialog.getByRole("radio",{name:/跟随分组默认设置/}).check();
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(writes).toEqual(["PUT","DELETE"]);
+  await expect(dialog).toContainText("跟随默认");
+  await dialog.getByRole("button",{name:"关闭",exact:true}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByText(/默认策略 · 用户扣费倍率 ×1.5/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("tenant group review blocks stale permissions and only re-reads after an uncertain save",async({page})=>{
+  test.skip(!useMockApi,"Uses simulated group permissions only");
+  await loginAs(page,roles[2],"/tenant/users/directory");
+  const group={id:"demo",name:"翻译",status:"active",user_default_visible:false,default_user_multiplier:1};
+  let bound=false;
+  let writes=0;
+  const path="**/api/v1/tenants/me/users/e2e-end-user/groups";
+  await page.route("**/api/v1/tenants/me/groups",r=>fulfillJson(r,{items:[group],total:1}));
+  await page.route(path,r=>fulfillJson(r,{items:bound ? [{group_id:"demo"}]:[],total:bound?1:0}));
+  await page.route(path+"/demo",r=>{
+    writes++;
+    bound=true;
+    return r.abort("failed");
+  });
+  await page.getByRole("button",{name:"分组策略",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:/分组策略 · e2e-end-user/});
+  const edit=dialog.getByRole("button",{name:"调整翻译"});
+  const save=dialog.getByRole("button",{name:"确认保存"});
+  const bind=dialog.getByRole("radio",{name:/单独开放，跟随默认倍率/});
+  await edit.click();
+  await expect(dialog).toContainText("用户将无法通过该分组使用模型");
+  await bind.check();
+  group.default_user_multiplier=1.2;
+  await save.click();
+  await expect(dialog).toContainText("本次没有提交");
+  expect(writes).toBe(0);
+  await dialog.getByRole("button",{name:"重新读取"}).click();
+  await edit.click();
+  await bind.check();
+  await expect(dialog).toContainText("保存后 · 已开放 · ×1.2");
+  await save.click();
+  await expect(dialog).toContainText("暂时无法确认保存结果");
+  await expect(save).toHaveCount(0);
+  await dialog.getByRole("button",{name:"重新读取"}).click();
+  await expect(dialog).toContainText("已开放 · ×1.2");
+  expect(writes).toBe(1);
+});
+
+test("tenant profile edit only patches the note after a failed limit read",async({page})=>{
+  test.skip(!useMockApi,"Simulated account only");
+  await loginAs(page,roles[2],"/tenant/users/directory");
+  const writes: unknown[]=[];
+  let broken=false;
+  await page.route("**/api/v1/tenants/me/users/e2e-end-user/limit-policies",r=>{
+    if (r.request().method()==="PUT") writes.push("unexpected policy change");
+    return broken ? fulfillJson(r,{detail:"database exception"},503) : fulfillJson(r,{items:[],total:0});
+  });
+  await page.route("**/api/v1/users/e2e-end-user",r=>{
+    writes.push(r.request().postDataJSON());
+    return fulfillJson(r,{message:"ok"});
+  });
+  await page.getByRole("button",{name:"详情",exact:true}).click();
+  await page.getByText("账号资料与管理",{exact:true}).click();
+  broken=true;
+  await page.getByRole("button",{name:"编辑用户"}).click();
+  const dialog=page.getByRole("dialog",{name:/编辑用户 · e2e-end-user/});
+  await expect(dialog).toContainText("原有上限会保留");
+  await expect(dialog).not.toContainText("database exception");
+  await dialog.getByLabel("内部备注").fill("只改备注");
+  broken=false;
+  await dialog.getByRole("button",{name:"仅保存资料"}).click();
+  await expect(dialog).not.toBeVisible();
+  expect(writes).toEqual([{internalNote:"只改备注"}]);
+});
+
 test("operator returns usage credit only after reviewing a fresh charge and entering a reason",async({page},info)=>{
   test.skip(!useMockApi,"Never issue a real refund");
   await loginAs(page,roles[0],roles[0].defaultPath);

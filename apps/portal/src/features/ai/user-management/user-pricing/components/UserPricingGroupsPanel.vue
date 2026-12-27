@@ -1,108 +1,99 @@
-<!-- 为指定用户沿用租户默认分组策略，或增加单独配置。 -->
 <script setup lang="ts">
-import { DsEmpty, DsSwitch, DsTable, type DsTableColumn } from "@/shared/ui";
-
-import type { UserPolicyTarget } from "@/features/ai/user-management/model";
+import { computed, ref } from "vue";
+import { DsButton, DsInput, DsTable, type DsTableColumn } from "@/shared/ui";
+import type { UserGroupPolicyRow } from "../../model";
 import { formatMultiplier } from "../presentation";
+import { policyEffect } from "../policy";
 
-interface UserPricingGroupRow {
-  id: string;
-  name: string;
-  default_user_multiplier: number;
-  user_default_visible: boolean;
-  user_bound: boolean;
-  user_multiplier_override: number | null;
-  availability_state: "default" | "custom" | "unavailable";
-}
-
+const props = defineProps<{ loading: boolean; rows: UserGroupPolicyRow[] }>();
+defineEmits<{ review: [row: UserGroupPolicyRow] }>();
+const keyword = ref("");
 const columns: DsTableColumn[] = [
-  { key: "name", title: "分组" },
-  { key: "tenantDefault", title: "租户默认", width: 180 },
-  { key: "user_bound", title: "单独配置", width: 110 },
-  { key: "multiplier", title: "该用户策略", width: 220 }
+  { key: "name", title: "模型分组", wrap: true },
+  { key: "default", title: "分组默认", width: 140 },
+  { key: "effective", title: "这名用户", width: 165 },
+  { key: "actions", title: "操作", width: 94 },
 ];
-
-withDefaults(defineProps<{
-  selectedUser: UserPolicyTarget | null;
-  loading: boolean;
-  rows: UserPricingGroupRow[];
-  showTitle?: boolean;
-}>(), {
-  showTitle: true
-})
-
-defineEmits<{
-  (e: "toggle-binding", row: UserPricingGroupRow, bind: boolean): void;
-  (e: "edit-multiplier", row: UserPricingGroupRow): void;
-}>()
-
-function defaultMultiplier(row: UserPricingGroupRow) {
-  return row.default_user_multiplier;
-}
-
+const items = computed(() =>
+  props.rows
+    .filter((row) => row.name.toLowerCase().includes(keyword.value.trim().toLowerCase()))
+    .map((row) => ({
+      id: row.id,
+      rule: row,
+      effect: policyEffect(row),
+      standard: row.user_default_visible
+        ? "已开放 · " + formatMultiplier(row.default_user_multiplier)
+        : "未开放",
+    })),
+);
 </script>
-
 <template>
-  <section class="groups-panel">
-    <header v-if="showTitle" class="panel-title">
-      分组策略{{ selectedUser ? ` · ${selectedUser.username}` : "" }}
-    </header>
-
-    <template v-if="selectedUser">
-      <DsTable
-        :frame="false"
-        :columns="columns"
-        :rows="rows"
-        row-key="id"
-        :loading="loading"
-        empty-title="暂无分组"
-        empty-description="当前租户尚未创建分组"
+  <section class="group-list">
+    <p>查看用户能使用的分组和扣费倍率。调整只对这名用户生效。</p>
+    <DsInput v-if="rows.length > 5" v-model="keyword" aria-label="搜索模型分组" placeholder="输入分组名查找" />
+    <DsTable
+      :frame="false"
+      :columns="columns"
+      :rows="items"
+      row-key="id"
+      :loading="loading"
+      aria-label="用户分组设置"
+      :empty-title="keyword ? '没有匹配的分组' : '暂无分组'"
+      :empty-description="keyword ? '请换个分组名试试。' : '请先到模型分组添加分组。'"
+    >
+      <template #compact-row="{ row }">
+        <div class="compact-group">
+          <strong>{{ row.rule.name }}</strong>
+          <DsButton size="sm" :aria-label="'调整' + row.rule.name" @click="$emit('review', row.rule)"
+            >调整</DsButton
+          >
+          <span>分组默认 · {{ row.standard }}</span>
+          <span>这名用户 · {{ row.effect.label }} · {{ row.rule.user_bound ? "单独设置" : "跟随默认" }}</span>
+        </div>
+      </template>
+      <template #cell-name="{ row }"
+        ><strong>{{ row.rule.name }}</strong></template
       >
-        <template #cell-tenantDefault="{ row }">
-          <span class="hint">
-            {{ row.user_default_visible ? `开放 · ${formatMultiplier(row.default_user_multiplier)}` : "不开放" }}
-          </span>
-        </template>
-        <template #cell-user_bound="{ row }">
-          <DsSwitch
-            :model-value="row.user_bound"
-            @update:model-value="(value: boolean) => $emit('toggle-binding', row, value)"
-          />
-        </template>
-        <template #cell-multiplier="{ row }">
-          <template v-if="row.user_bound">
-            <el-button link type="primary" @click="$emit('edit-multiplier', row)">
-              <span class="numeric-value">
-                {{ row.user_multiplier_override == null ? `已开放 · ${formatMultiplier(defaultMultiplier(row))}` : `已开放 · ${formatMultiplier(row.user_multiplier_override)}` }}
-              </span>
-            </el-button>
-          </template>
-          <span v-else class="hint">沿用租户默认</span>
-        </template>
-      </DsTable>
-    </template>
-
-    <DsEmpty v-else title="未选择用户" description="请先选择需要配置分组策略的用户" />
+      <template #cell-default="{ row }">{{ row.standard }}</template>
+      <template #cell-effective="{ row }">
+        <span>{{ row.effect.label }}</span
+        ><small>{{ row.rule.user_bound ? "单独设置" : "跟随默认" }}</small>
+      </template>
+      <template #cell-actions="{ row }">
+        <DsButton size="sm" :aria-label="'调整' + row.rule.name" @click="$emit('review', row.rule)"
+          >调整</DsButton
+        >
+      </template>
+    </DsTable>
   </section>
 </template>
-
 <style scoped>
-.groups-panel {
-  min-height: 240px;
+.group-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
-
-.panel-title {
-  margin-bottom: 12px;
-  font-weight: 700;
-  color: var(--ds-ink);
+p,
+small {
+  color: var(--ds-ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
 }
-
-.hint {
-  color: var(--ds-faint);
+small {
+  display: block;
   font-size: 12px;
 }
-
-.numeric-value {
-  font-variant-numeric: tabular-nums;
+strong {
+  color: var(--ds-ink);
+}
+.compact-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.compact-group span {
+  grid-column: 1/-1;
 }
 </style>
