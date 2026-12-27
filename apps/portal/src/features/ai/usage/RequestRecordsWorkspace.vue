@@ -21,7 +21,10 @@ const baseKey = `usage-records:v2:${auth.userInfo?.sub}:${auth.userInfo?.tenantI
 const upstreamAccountID =
   typeof route.query.upstream_account_id === "string" ? route.query.upstream_account_id : undefined;
 const initialWindow =
-  role.value === "customer" && typeof route.query.from === "string" && typeof route.query.to === "string"
+  !props.embedded &&
+  role.value !== "admin" &&
+  typeof route.query.from === "string" &&
+  typeof route.query.to === "string"
     ? {
         from: route.query.from,
         to: route.query.to,
@@ -206,9 +209,15 @@ function show(row: RequestRecord) {
   .records-workspace {
     padding: 14px;
   }
-  .records-workspace .record-metrics { gap: 8px; }
-  .record-metrics :deep(.ds-metric-card) { padding: 10px; }
-  .record-metrics :deep(.ds-metric-card__value) { font-size: 16px; }
+  .records-workspace .record-metrics {
+    gap: 8px;
+  }
+  .record-metrics :deep(.ds-metric-card) {
+    padding: 10px;
+  }
+  .record-metrics :deep(.ds-metric-card__value) {
+    font-size: 16px;
+  }
 }
 @media (max-width: 355px) {
   .records-workspace .record-metrics,

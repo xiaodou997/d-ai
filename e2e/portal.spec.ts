@@ -1943,3 +1943,36 @@ test('responsive date range popup fits phone and landscape windows', async ({pag
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1)).toBe(true);
   await page.keyboard.press('Escape');
 });
+test("tenant custom reporting reuses the selected interval in usage records", async ({ page }, info) => {
+  test.skip(!useMockApi, "Uses scoped local reporting fixtures");
+  const requests: URL[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v2/usage-overview") requests.push(url);
+  });
+  await loginAs(page, roles[2], "/tenant/overview/business");
+  const custom = page.getByRole("group",{name:"AI 工作台分析窗口"}).getByRole("button",{name:"自定义",exact:true});
+  await expect(custom).toBeEnabled();
+  await custom.click();
+  await page.getByRole("combobox",{name:"开始时间",exact:true}).click();
+  const popup=page.locator(".el-picker__popper:visible");
+  const dates=popup.locator(".el-date-range-picker__content.is-left td.available:not(.prev-month):not(.next-month)");
+  await dates.nth(0).click();
+  await dates.nth(1).click();
+  expect(requests).toHaveLength(1);
+  const confirm=popup.locator(".el-picker-panel__footer button").last();
+  await confirm.scrollIntoViewIfNeeded();
+  await confirm.click();
+  await expect.poll(()=>requests.length).toBe(2);
+  const chosen = requests[1].searchParams;
+  const records = page.getByRole("button",{name:"查看本期记录",exact:true});
+  await expect(records).toBeEnabled();
+  await page.screenshot({path:info.outputPath("tenant-custom.png"),animations:"disabled"});
+  const pending = page.waitForRequest("**/api/v2/request-summary?*");
+  await records.click();
+  const summary = new URL((await pending).url()).searchParams;
+  for(const key of ["from","to"]) expect(summary.get(key)).toBe(chosen.get(key));
+  await expect(page).toHaveURL(/\/tenant\/ai\/usage\?from=/);
+  await expect(page.getByRole("button",{name:"自定义",exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

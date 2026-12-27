@@ -305,7 +305,7 @@ export function useRecordList(
   }
   onMounted(async () => {
     restore();
-    if (initialWindow && role.value === "customer" && !applied.value.from) {
+    if (initialWindow && role.value !== "admin" && !applied.value.from) {
       const from = new Date(initialWindow.from),
         to = new Date(initialWindow.to);
       if (from < to && to.getTime() - from.getTime() <= 93 * 86_400_000) {
