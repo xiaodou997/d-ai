@@ -15,6 +15,7 @@ import (
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/serving"
 	workspaceports "xiaodou/dai/internal/ai/workspace/ports"
+	billingpg "xiaodou/dai/internal/billing/pg"
 )
 
 // RequestStore is the execution/financial boundary. It never changes balances
@@ -50,7 +51,7 @@ func (s *RequestStore) Name() string                               { return "req
 func (s *RequestStore) Rollback(context.Context, *serving.Request) {}
 func (s *RequestStore) Execute(ctx context.Context, req *serving.Request) error {
 	var healthy bool
-	err := s.pool.QueryRow(ctx, `SELECT accepting AND NOT EXISTS(SELECT 1 FROM bill_settlements WHERE state='pending' AND sealed_at<now()-interval '30 seconds') AND NOT EXISTS(SELECT 1 FROM bill_settlements WHERE state='review') FROM bill_record_control WHERE singleton`).Scan(&healthy)
+	err := s.pool.QueryRow(ctx, billingpg.SettlementAdmissionSQL).Scan(&healthy)
 	if err != nil || !healthy {
 		return &serving.APIError{Status: 503, Code: "settlement_unavailable", Message: "billing is temporarily unavailable"}
 	}

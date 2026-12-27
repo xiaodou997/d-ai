@@ -2,10 +2,12 @@ package pg
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"xiaodou/dai/internal/billing"
+	billingpg "xiaodou/dai/internal/billing/pg"
 	systemports "xiaodou/dai/internal/system/ports"
 )
 
@@ -43,49 +45,51 @@ func NewSystemRepository(pool *pgxpool.Pool) *SystemRepository {
 	return &SystemRepository{pool: pool}
 }
 
-// FailedTransactionAlertRow is the read projection used by the admin
-// dashboard's recent failed-settlement alert panel.
-type FailedTransactionAlertRow struct {
-	RequestID       string
-	SettlementError string
-	BillingStatus   string
-	CreatedAt       time.Time
-}
-
 type GlobalStatsRow = systemports.GlobalStats
 type ConsumptionTrendRow = systemports.ConsumptionTrendPoint
 type GetConsumptionTrendParams = systemports.ConsumptionTrendQuery
 type ResourceStatisticsRow = systemports.ResourceStatistic
 type GetResourceStatisticsParams = systemports.ResourceStatisticsQuery
 
-// ListFailedTransactionAlerts keeps the dashboard's fixed 24-hour/20-row
-// projection inside the system repository instead of leaking SQL into HTTP
-// transport.
-func (r *SystemRepository) ListFailedTransactionAlerts(ctx context.Context) ([]systemports.FailedTransactionAlert, error) {
-	rows, err := r.pool.Query(ctx, `
-		SELECT request_id, last_error, state, created_at
-		FROM bill_settlements
-		WHERE state = 'review' AND created_at > now() - interval '24 hours'
-		ORDER BY created_at DESC
-		LIMIT 20
-	`)
+// SettlementHealth reads admission, totals and examples from one PostgreSQL
+// snapshot. Only unresolved work needs to be visited. Never project last_error,
+// which can contain raw storage errors and is not a dashboard diagnostic.
+func (r *SystemRepository) SettlementHealth(ctx context.Context) (systemports.SettlementHealth, error) {
+	var health systemports.SettlementHealth
+	var rows []byte
+	err := r.pool.QueryRow(ctx, `
+ WITH work AS (
+    SELECT request_id, tenant_id, state, attempts, created_at, sealed_at, tenant_due, user_due,
+           (`+billingpg.OverdueSettlementSQL+`) AS overdue
+    FROM bill_settlements WHERE state IN ('pending','review')
+ ), examples AS (
+    (SELECT * FROM work WHERE state='review' ORDER BY sealed_at, request_id LIMIT 20)
+    UNION ALL
+    (SELECT * FROM work WHERE overdue ORDER BY sealed_at, request_id LIMIT 20)
+ )
+ SELECT (`+billingpg.SettlementAdmissionSQL+`),
+    (SELECT NOT accepting FROM bill_record_control WHERE singleton),
+    floor(extract(epoch FROM now()) * 1000)::bigint,
+    count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='review'),
+    count(*) FILTER (WHERE overdue),
+    count(DISTINCT tenant_id) FILTER (WHERE overdue OR state='review'),
+    greatest(0, floor(extract(epoch FROM now() - min(sealed_at) FILTER (WHERE state='pending'))))::bigint,
+    coalesce(sum(tenant_due),0)::bigint, coalesce(sum(user_due),0)::bigint,
+    (SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'requestId', request_id, 'tenantId', tenant_id, 'status', state, 'attempts', attempts,
+        'createdTime', floor(extract(epoch FROM created_at)*1000)::bigint,
+        'sealedTime', floor(extract(epoch FROM sealed_at)*1000)::bigint
+    ) ORDER BY state DESC, sealed_at, request_id), '[]'::jsonb) FROM examples)
+ FROM work`).Scan(&health.AdmissionOpen, &health.ControlPaused, &health.CheckedAt,
+		&health.PendingCount, &health.ReviewCount, &health.OverdueCount, &health.BlockerTenants,
+		&health.OldestPendingSeconds, &health.OpenTenantDueMicro, &health.OpenUserDueMicro, &rows)
 	if err != nil {
-		return nil, err
+		return health, err
 	}
-	defer rows.Close()
-
-	alerts := make([]systemports.FailedTransactionAlert, 0)
-	for rows.Next() {
-		var alert systemports.FailedTransactionAlert
-		if err := rows.Scan(&alert.RequestID, &alert.SettlementError, &alert.BillingStatus, &alert.CreatedAt); err != nil {
-			return nil, err
-		}
-		alerts = append(alerts, alert)
+	if err = json.Unmarshal(rows, &health.Blockers); err != nil {
+		return health, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return alerts, nil
+	return health, nil
 }
 
 func (r *SystemRepository) GetGlobalStats(ctx context.Context, timeFrom, timeTo *time.Time) (systemports.GlobalStats, error) {

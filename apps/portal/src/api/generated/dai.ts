@@ -1528,7 +1528,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Dashboard 告警（异常扣费） */
+        /** 结算准入与未处理告警 */
         get: operations["admin-dashboard-alerts"];
         put?: never;
         post?: never;
@@ -7780,6 +7780,7 @@ export interface components {
              */
             readonly $schema?: string;
             failedTransactions: components["schemas"]["FailedTxAlert"][] | null;
+            settlement: components["schemas"]["SettlementHealth"];
         };
         DashboardRecentErrorDTO: {
             /** @description 客户端 API 格式 */
@@ -11418,6 +11419,40 @@ export interface components {
              * @enum {string}
              */
             status?: "active" | "disabled";
+        };
+        SettlementBlocker: {
+            /** Format: int64 */
+            attempts: number;
+            /** Format: int64 */
+            createdTime: number;
+            requestId: string;
+            /** Format: int64 */
+            sealedTime: number;
+            /** @enum {string} */
+            status: "pending" | "review";
+            tenantId: string;
+        };
+        SettlementHealth: {
+            admissionOpen: boolean;
+            /** Format: int64 */
+            blockerTenants: number;
+            /** @description 待复核与超时待结算各取最早封存的 20 条，计数包含全部未处理记录 */
+            blockers: components["schemas"]["SettlementBlocker"][] | null;
+            /** Format: int64 */
+            checkedAt: number;
+            controlPaused: boolean;
+            /** Format: int64 */
+            oldestPendingSeconds: number;
+            /** Format: int64 */
+            openTenantDueMicro: number;
+            /** Format: int64 */
+            openUserDueMicro: number;
+            /** Format: int64 */
+            overdueCount: number;
+            /** Format: int64 */
+            pendingCount: number;
+            /** Format: int64 */
+            reviewCount: number;
         };
         ShareArtifact: {
             /**

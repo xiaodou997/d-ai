@@ -5,11 +5,27 @@ import (
 	"time"
 )
 
-type FailedTransactionAlert struct {
-	RequestID       string
-	SettlementError string
-	BillingStatus   string
-	CreatedAt       time.Time
+type SettlementBlocker struct {
+	RequestID   string `json:"requestId"`
+	TenantID    string `json:"tenantId"`
+	Status      string `json:"status" enum:"pending,review"`
+	Attempts    int    `json:"attempts"`
+	CreatedTime int64  `json:"createdTime"`
+	SealedTime  int64  `json:"sealedTime"`
+}
+
+type SettlementHealth struct {
+	AdmissionOpen        bool                `json:"admissionOpen"`
+	ControlPaused        bool                `json:"controlPaused"`
+	CheckedAt            int64               `json:"checkedAt"`
+	PendingCount         int64               `json:"pendingCount"`
+	ReviewCount          int64               `json:"reviewCount"`
+	OverdueCount         int64               `json:"overdueCount"`
+	BlockerTenants       int64               `json:"blockerTenants"`
+	OldestPendingSeconds int64               `json:"oldestPendingSeconds"`
+	OpenTenantDueMicro   int64               `json:"openTenantDueMicro"`
+	OpenUserDueMicro     int64               `json:"openUserDueMicro"`
+	Blockers             []SettlementBlocker `json:"blockers" doc:"待复核与超时待结算各取最早封存的 20 条，计数包含全部未处理记录"`
 }
 
 type GlobalStats struct {
@@ -49,7 +65,7 @@ type ResourceStatisticsQuery struct {
 }
 
 type AdminDashboardReader interface {
-	ListFailedTransactionAlerts(ctx context.Context) ([]FailedTransactionAlert, error)
+	SettlementHealth(ctx context.Context) (SettlementHealth, error)
 	GetGlobalStats(ctx context.Context, timeFrom, timeTo *time.Time) (GlobalStats, error)
 	GetConsumptionTrend(ctx context.Context, query ConsumptionTrendQuery) ([]ConsumptionTrendPoint, error)
 	GetResourceStatistics(ctx context.Context, query ResourceStatisticsQuery) ([]ResourceStatistic, error)

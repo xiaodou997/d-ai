@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import SettlementHealthPanel from "./SettlementHealthPanel.vue";
+import { computed, onMounted, ref } from "vue";
 import { LayoutDashboard, TrendingUp } from "lucide-vue-next";
 
 import { PortalContentCard, PortalMetricGrid, PortalPagePanel } from "@/platform";
@@ -32,14 +33,20 @@ const tenantColumns: DsTableColumn[] = [
 const tenantLabels = computed(() => snapshot.value.included?.tenants ?? {});
 function tenantLabel(id: string) { return tenantLabels.value[id]?.tenant_name || id; }
 
+const settlement = ref<InstanceType<typeof SettlementHealthPanel>>();
+function refreshAll() {
+  void settlement.value?.refresh?.();
+  void refresh();
+}
 onMounted(() => { void refresh(); });
 </script>
 
 <template>
   <div class="overview-page">
     <PortalPagePanel :icon="LayoutDashboard" :breadcrumbs="[{ label: '概览' }, { label: '仪表盘' }]" description="从经营规模、收入质量和账号产出判断平台当前状态。">
-      <template #actions><OverviewRangeControls :model-value="selectedRangeId" :loading="loading" :updated-at="lastUpdatedAt" @update:model-value="changeRange" @refresh="refresh" /></template>
+      <template #actions><OverviewRangeControls :model-value="selectedRangeId" :loading="loading" :updated-at="lastUpdatedAt" @update:model-value="changeRange" @refresh="refreshAll" /></template>
       <div class="overview-body">
+        <SettlementHealthPanel ref="settlement" compact />
         <OverviewDataWarning :sections="failedSections" />
         <PortalMetricGrid>
           <DsMetricCard label="活跃租户" :value="formatNumber(summary.active_tenants)" :hint="`${selectedRange.label}内有请求`" />

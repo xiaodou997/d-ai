@@ -1414,7 +1414,54 @@ function adminRechargeOrderFixture(state: MockState) {
   };
 }
 
+function settlementAlerts(blocked: boolean) {
+  const checkedAt = Date.now();
+  const old = checkedAt - 26 * 3600_000;
+  return {
+    failedTransactions: [],
+    settlement: {
+      admissionOpen: !blocked, controlPaused: false, checkedAt,
+      pendingCount: blocked ? 3 : 0, reviewCount: blocked ? 1 : 0,
+      overdueCount: blocked ? 1 : 0, blockerTenants: blocked ? 2 : 0,
+      oldestPendingSeconds: blocked ? 65 : 0, openTenantDueMicro: blocked ? 2000 : 0,
+      openUserDueMicro: blocked ? 8500 : 0,
+      blockers: blocked ? [
+        { requestId: "review-old", tenantId: "org-A", status: "review", attempts: 10, createdTime: old, sealedTime: old },
+        { requestId: "slow", tenantId: "org-B", status: "pending", attempts: 4, createdTime: checkedAt - 68000, sealedTime: checkedAt - 65000 }
+      ] : []
+    }
+  };
+}
+
+test("settlement health keeps old blockers visible and distinguishes a failed check from recovery", async ({ page }, info) => {
+  test.skip(!useMockApi, "Uses isolated settlement fixtures");
+  await loginAs(page, roles[0], "/admin/dashboard");
+  await expect(page).toHaveURL(/dashboard$/);
+  let status = "blocked";
+  await page.route("**/api/v1/dashboard/alerts", route => status === "error"
+    ? fulfillJson(route, { message: "unavailable" }, 503)
+    : fulfillJson(route, settlementAlerts(status === "blocked")));
+  await page.reload();
+  await expect(page.getByText("全局暂停新请求")).toBeVisible();
+  await page.getByRole("link", { name: "查看运维监控" }).click();
+  const panel = page.getByRole("region", { name: "结算健康" });
+  await expect(panel.getByText("1 分 5 秒")).toBeVisible();
+  await expect(panel.getByText("$0.0085")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "review-old" })).toHaveAttribute("href", /admin\/ai\/usage\/review-old.*returnTo=/);
+  await expect(panel.getByText("过账超时")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("settlement-health.png"), animations: "disabled" });
+  status = "error";
+  await panel.getByRole("button", { name: "检查结算" }).click();
+  await expect(panel.getByText("状态未知")).toBeVisible();
+  await expect(panel.getByText("允许新请求")).toHaveCount(0);
+  status = "open";
+  await panel.getByRole("button", { name: "重试" }).click();
+  await expect(panel.getByText("允许新请求")).toBeVisible();
+  await expect(panel.getByText("review-old")).toHaveCount(0);
+});
+
 function fixtureFor(path: string, method: string, state: MockState): unknown {
+  if (path === "/api/v1/dashboard/alerts") return settlementAlerts(false);
   if (path === "/api/v1/admin/overview/snapshot") {
     return {
       meta: { view: "dashboard", date_from: 0, date_to: 0, generated_at: 0 },

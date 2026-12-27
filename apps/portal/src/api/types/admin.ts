@@ -1,3 +1,4 @@
+import type { OperationResponse } from "..";
 import type { UltraFastRatesUSD } from "./ultraFastRates";
 export interface AuditLogItem {
   id: number;
@@ -472,8 +473,10 @@ export interface FailedTxAlert {
   status: string;
   createdTime: number;
 }
+export type SettlementHealth = OperationResponse<"admin-dashboard-alerts">["settlement"];
 export interface DashboardAlertsOutput {
   failedTransactions: FailedTxAlert[];
+  settlement: SettlementHealth;
 }
 
 // ---- JWT 密钥（GET /api/v1/jwt-keys，对应后端 auth.KeyInfo）----

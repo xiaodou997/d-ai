@@ -3093,8 +3093,11 @@ components:
           type:
             - array
             - "null"
+        settlement:
+          $ref: "#/components/schemas/SettlementHealth"
       required:
         - failedTransactions
+        - settlement
       type: object
     DashboardRecentErrorDTO:
       additionalProperties: false
@@ -10200,6 +10203,86 @@ components:
             - active
             - disabled
           type: string
+      type: object
+    SettlementBlocker:
+      additionalProperties: false
+      properties:
+        attempts:
+          format: int64
+          type: integer
+        createdTime:
+          format: int64
+          type: integer
+        requestId:
+          type: string
+        sealedTime:
+          format: int64
+          type: integer
+        status:
+          enum:
+            - pending
+            - review
+          type: string
+        tenantId:
+          type: string
+      required:
+        - requestId
+        - tenantId
+        - status
+        - attempts
+        - createdTime
+        - sealedTime
+      type: object
+    SettlementHealth:
+      additionalProperties: false
+      properties:
+        admissionOpen:
+          type: boolean
+        blockerTenants:
+          format: int64
+          type: integer
+        blockers:
+          description: 待复核与超时待结算各取最早封存的 20 条，计数包含全部未处理记录
+          items:
+            $ref: "#/components/schemas/SettlementBlocker"
+          type:
+            - array
+            - "null"
+        checkedAt:
+          format: int64
+          type: integer
+        controlPaused:
+          type: boolean
+        oldestPendingSeconds:
+          format: int64
+          type: integer
+        openTenantDueMicro:
+          format: int64
+          type: integer
+        openUserDueMicro:
+          format: int64
+          type: integer
+        overdueCount:
+          format: int64
+          type: integer
+        pendingCount:
+          format: int64
+          type: integer
+        reviewCount:
+          format: int64
+          type: integer
+      required:
+        - admissionOpen
+        - controlPaused
+        - checkedAt
+        - pendingCount
+        - reviewCount
+        - overdueCount
+        - blockerTenants
+        - oldestPendingSeconds
+        - openTenantDueMicro
+        - openUserDueMicro
+        - blockers
       type: object
     ShareArtifact:
       additionalProperties: false
@@ -19108,7 +19191,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AppError"
           description: Error
-      summary: Dashboard 告警（异常扣费）
+      summary: 结算准入与未处理告警
       tags:
         - admin-dashboard
   /api/v1/dashboard/recent-errors:

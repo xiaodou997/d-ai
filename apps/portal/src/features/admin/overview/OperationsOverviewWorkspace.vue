@@ -1,5 +1,6 @@
 <!-- Admin operations overview workspace. -->
 <script setup lang="ts">
+import SettlementHealthPanel from "./SettlementHealthPanel.vue";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Gauge } from "lucide-vue-next";
@@ -66,7 +67,9 @@ function selectTab(key: string) {
   void router.replace({ query });
 }
 
+const settlement = ref<InstanceType<typeof SettlementHealthPanel>>();
 function refreshActive() {
+  void settlement.value?.refresh?.();
   if (activeTab.value === "health") void loadHealth(true);
   else void loadOverview(true);
 }
@@ -110,6 +113,7 @@ function proxyTone(status?: string) {
     <PortalPagePanel :icon="Gauge" :breadcrumbs="[{ label: '概览' }, { label: '运维监控' }]" description="集中观察运行趋势、异常请求和基础设施健康状态。">
       <template #actions><OverviewRangeControls :model-value="selectedRangeId" :show-range="activeTab === 'overview'" :loading="activeLoading" :updated-at="activeUpdatedAt" @update:model-value="changeRange" @refresh="refreshActive" /></template>
       <div class="overview-body">
+        <SettlementHealthPanel ref="settlement" />
         <div class="operations-tabs"><DsTabs :tabs="tabs" :model-value="activeTab" @update:model-value="selectTab" /></div>
 
         <template v-if="activeTab === 'overview'">

@@ -342,6 +342,7 @@ function toResourceStatistics(value: ResourceStatisticsTransport): { resources: 
 
 function toDashboardAlerts(value: DashboardAlertsTransport): DashboardAlertsOutput {
   return {
+    settlement: value.settlement,
     failedTransactions: value.failedTransactions?.map((item) => ({
       requestId: item.requestId,
       settlementError: item.settlementError,
@@ -990,10 +991,11 @@ export const platformAdminApi = {
       baseUrl: apiBaseUrl
     }).then(toResourceStatistics);
   },
-  getDashboardAlerts() {
+  getDashboardAlerts(signal?: AbortSignal) {
     return typedRequest<"admin-dashboard-alerts">({
       method: "GET",
       path: "/api/v1/dashboard/alerts",
+      signal,
       headers: apiHeaders,
       baseUrl: apiBaseUrl
     }).then(toDashboardAlerts);

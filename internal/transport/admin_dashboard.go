@@ -25,7 +25,8 @@ type failedTxAlert struct {
 
 type dashboardAlertsOutput struct {
 	Body struct {
-		FailedTransactions []failedTxAlert `json:"failedTransactions"`
+		FailedTransactions []failedTxAlert              `json:"failedTransactions"`
+		Settlement         systemports.SettlementHealth `json:"settlement"`
 	}
 }
 
@@ -83,7 +84,7 @@ func registerAdminDashboard(api huma.API, d adminDashboardModule) {
 	sysUser := huma.Middlewares{ua, requireCapability(api, auth.CapabilityPlatformAdmin)}
 
 	huma.Register(api, huma.Operation{OperationID: "admin-dashboard-alerts", Method: http.MethodGet, Path: "/api/v1/dashboard/alerts",
-		Summary: "Dashboard 告警（异常扣费）", Tags: []string{"admin-dashboard"}, Middlewares: sysUser}, h.dashboardAlerts)
+		Summary: "结算准入与未处理告警", Tags: []string{"admin-dashboard"}, Middlewares: sysUser}, h.dashboardAlerts)
 	huma.Register(api, huma.Operation{OperationID: "admin-consumption-trend", Method: http.MethodGet, Path: "/api/v1/analytics/consumption-trend",
 		Summary: "消费趋势", Tags: []string{"admin-dashboard"}, Middlewares: sysUser}, h.consumptionTrend)
 	huma.Register(api, huma.Operation{OperationID: "admin-resource-statistics", Method: http.MethodGet, Path: "/api/v1/analytics/resource-statistics",
@@ -96,16 +97,21 @@ func (h *adminHandlers) dashboardAlerts(ctx context.Context, _ *struct{}) (*dash
 	out := &dashboardAlertsOutput{}
 	out.Body.FailedTransactions = []failedTxAlert{}
 
-	alerts, err := h.systemRepo.ListFailedTransactionAlerts(ctx)
+	health, err := h.systemRepo.SettlementHealth(ctx)
 	if err != nil {
 		return nil, httpx.ErrInternal.WithCause(err)
 	}
-	for _, alert := range alerts {
+	out.Body.Settlement = health
+	// Retain the existing response shape for clients of the original alerts API.
+	for _, alert := range health.Blockers {
+		if alert.Status != "review" {
+			continue
+		}
 		out.Body.FailedTransactions = append(out.Body.FailedTransactions, failedTxAlert{
 			RequestID:    alert.RequestID,
-			TerminalNote: alert.SettlementError,
-			Status:       alert.BillingStatus,
-			CreatedTime:  alert.CreatedAt.UTC().UnixMilli(),
+			TerminalNote: "结算待人工复核",
+			Status:       alert.Status,
+			CreatedTime:  alert.CreatedTime,
 		})
 	}
 	return out, nil

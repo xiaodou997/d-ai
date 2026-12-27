@@ -52,7 +52,7 @@ describe("platform admin observability generated operation facade", () => {
       })
       .mockResolvedValueOnce({ totalUsd: 1.5, dataPoints: null, $schema: "ignored" })
       .mockResolvedValueOnce({ resources: null, $schema: "ignored" })
-      .mockResolvedValueOnce({ failedTransactions: null, $schema: "ignored" });
+      .mockResolvedValueOnce({ failedTransactions: null, settlement: { admissionOpen: false, reviewCount: 2 }, $schema: "ignored" });
 
     await expect(platformAdminApi.getGlobalStats({ timeFrom: 100, timeTo: 200 })).resolves.toMatchObject({
       currency: "USD",
@@ -64,7 +64,7 @@ describe("platform admin observability generated operation facade", () => {
       dataPoints: []
     });
     await expect(platformAdminApi.getResourceStatistics({ timeFrom: 100, timeTo: 200, tenantId: "tenant-1" })).resolves.toEqual({ resources: [] });
-    await expect(platformAdminApi.getDashboardAlerts()).resolves.toEqual({ failedTransactions: [] });
+    await expect(platformAdminApi.getDashboardAlerts()).resolves.toEqual({ failedTransactions: [], settlement: { admissionOpen: false, reviewCount: 2 } });
 
     expect(mocks.request.mock.calls[0]?.[0]).toMatchObject({ query: { timeFrom: 100, timeTo: 200 } });
     expect(mocks.request.mock.calls[1]?.[0]).toMatchObject({ query: { timeFrom: 100, accountType: "tenant" } });
