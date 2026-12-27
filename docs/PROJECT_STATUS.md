@@ -1,91 +1,45 @@
-# D-AI 项目状态与实施清单
+# D-AI 项目状态与实施计划
 
-更新日期：2026-09-02
+2026-12-27 更新。这里记录当前源码和本地验收范围。生产版本、数据库版本和服务健康以目标环境的实际检查为准。[2026-09-02 的重构记录](implementation/project-status-2026-09-02.md)保留了早期设计与当时的验证结果。
 
-## 当前结论
+## 源码基线
 
-D-AI 已统一为“单后端 + 单 Portal”工程结构。P0 安全与生产正确性、P1 领域/数据库治理、P2 运行角色与 Portal 架构，以及 P3 可观测性、质量门禁、供应链和发布代码侧均已完成并通过自动化回归。真实支付 Provider、域名和证书属于上线后的环境验收，不作为本轮代码阻塞。
+- D-AI 使用一个 Go module、一个 PostgreSQL 数据库和一个 Vue Portal。前端资源可嵌入同一个服务端二进制。运行时可以按 [运行角色说明](RUNTIME_ROLES.md)拆分控制面、网关和后台工作进程。
+- [数据库基线](../internal/db/init.sql)要求 schema 56。本轮没有新增迁移。已有数据库按[升级清单](SCHEMA_CHAIN.md)和[数据库发布手册](SCHEMA_RELEASE_RUNBOOK.md)核对目标版本。应用启动时只检查版本。
+- 版本号仍为 v0.4.6。下表列出其后的源码变更，详见[未发布变更](../CHANGELOG.md)。本次本地验收没有执行生产迁移、真实支付、上游模型调用或发布。
 
-## 已完成
+## 各端验收路径
 
-- 身份、权限、计费和 AI 能力运行在同一个 Go 进程、PostgreSQL 数据库和二进制入口中。
-- 数据库使用 `internal/db/init.sql` schema v31 完整基线；应用只校验 `dai_schema_metadata.version`，不执行生产迁移。
-- `internal/db/changes/` 保存 v1→v31 的 forward-only 人工升级链，`cmd/checkschema` 校验连续版本、来源 guard、事务和基线版本，并在 CI 校验生成清单。
-- 平台管理端及 AI 管理端的状态变更、密钥/支付/Provider/路由/风控配置写操作统一要求 30 分钟内近期密码或 MFA 认证；只读查询保持可用。
-- `gateway` 角色只注册 runtime/file/console 路由，Portal 仅由 `all` 和 `control-api` 提供；账户统计和租户收入统计统一读取 schema v25 只读投影视图，分组路由策略由 schema v29 提供，数据清理进度由 schema v30 持久化，公告删除审计事件由 schema v31 提供。
-- `make dev` 负责本地配置、PostgreSQL、Redis、空库初始化和后端启动，不升级已有数据库。
-- Portal 已从多端/多包结构合并为 `apps/portal` 一个项目；仓库不再有 `packages/*` workspace 包。
-- API facade、领域类型、请求适配器、鉴权、shell、DsUI 和 billing 能力均在 `apps/portal/src` 内通过清晰目录边界组织。
-- 旧服务注册、服务准入、服务令牌、跨服务 HTTP API 与 SSO 会话流程均已删除。
-- `cmd/openapi` 从统一 Go route registration 导出 `contracts/openapi.yaml`。
-- `apps/portal/scripts/generate.mjs` 只消费统一契约，并生成 `apps/portal/src/api/generated/dai.ts`；`ensure:api` 在契约或生成物缺失/过期时失败。
-- 登录上下文已统一为单一 `portal`；后端根据账号凭证跨管理员、租户用户和终端用户表解析 `userType`，Portal 再按身份和权限生成菜单、路由与主题。
-- 浏览器 Mock 验收覆盖四种 `userType`、桌面/移动视口、Axe 无障碍和充值/退款冲正/订阅/AI 工作流；Portal 当前 136 个测试文件、409 个测试通过。
-- HTTP 请求已接入 Prometheus 指标和 chi 路由模板标签；请求日志提取 W3C Trace Context 并记录 `trace_id`/`span_id`，数据库池、Outbox、支付扫单、异步任务和审计 inbox 均有可观测信号。
-- 路由策略已从旧的全局评分权重重构为分组拥有的单一策略：分组只选择智能均衡、成本优先、速度优先或稳定优先；上游目标只维护启用状态，运行时自动依据健康/性能信号选择并故障转移，attempt/trace/metrics 保留策略和选择原因。
-- 生产镜像默认使用非 root、只读根文件系统、临时目录和最小 Linux capability；release 可生成 SPDX SBOM、provenance 和 SHA256 清单。
-
-## 目录约定
-
-| 边界 | 位置 | 责任 |
-| --- | --- | --- |
-| 后端 HTTP | `internal/transport`, `internal/ai/transport` | chi + Huma code-first 路由和 DTO |
-| 后端契约 | `cmd/openapi`, `contracts/openapi.yaml` | 统一 OpenAPI 导出与快照 |
-| Portal API | `apps/portal/src/api` | request adapter、业务 facade、领域类型、生成类型 |
-| Portal 平台层 | `apps/portal/src/platform` | 环境、鉴权、路由、shell 和公共工作区 |
-| Portal 设计系统 | `apps/portal/src/shared/ui` | token、DsUI 组件和布局 |
-| Portal 业务层 | `apps/portal/src/features`, `apps/portal/src/views` | 领域工作区和 userType 页面 |
-| 数据库 | `internal/db/init.sql`, `internal/db/changes`, `cmd/checkschema` | schema v31 新库基线、v1→v31 forward-only 人工变更和结构门禁 |
-
-## 本轮重构收口状态
-
-### P3-01：统一可观测性
-
-- [x] HTTP Prometheus middleware、路由模板标签、入站 Trace Context、trace ID 日志和 parent-based 可配置采样。
-- [x] 请求、上游、计费、Outbox、异步任务、审计和数据库池指标及告警 runbook。
-
-### P3-02：静态分析和格式门禁
-
-- [x] 固定兼容当前 Go 工具链的 golangci-lint 版本和配置。
-- [x] Portal 前端质量契约（显式 `any` 基线、DsUI 颜色、Portal 架构/依赖边界）。
-- [x] 格式化、lint、vet、typecheck 和测试均纳入 CI。
-
-### P3-03：供应链和发布验证
-
-- [x] 固定 Go、Bun、Node、golangci-lint 和 govulncheck 版本。
-- [x] Go/前端依赖审计、SPDX SBOM、provenance、制品 checksum、非 root 只读容器契约。
-- [x] 独立 Portal、embed 二进制和发布元数据 smoke；迁移链、备份和回滚规则沿用现有发布手册。
-
-### P3-04：文档同步
-
-- [x] 本状态、P3 执行记录、可观测性和 release 说明已同步；真实支付环境验收仍按上线窗口执行。
-
-## 上线后剩余任务
-
-- [ ] 在目标环境执行真实 `/health`、`/ready`、Portal、API、流式响应和支付 Provider 验收；这项依赖正式域名、证书、回调和生产凭证，按上线窗口执行，不属于本轮代码开发。
-
-## 验证结果
-
-| 命令/检查 | 结果 |
+| 入口 | 操作和预期结果 |
 | --- | --- |
-| `bun run typecheck` | 通过 |
-| `bun run build:frontend` | 通过，产物写入 `cmd/server/frontend_dist` |
-| `bun run test` | 136 个测试文件、409 个测试通过 |
-| `make openapi` / `go run ./cmd/openapi` | 通过，生成统一 `contracts/openapi.yaml` |
-| `bun run generate:api` | 通过，生成 `src/api/generated/dai.ts` |
-| `go run ./cmd/checkschema` | 通过，schema v1→v31、30 个 forward migration 连续且与基线一致 |
-| `bun run validate:frontend-quality` | 通过；显式 `any` 仅允许在已审查基线内 |
-| `golangci-lint` v2.12.2 + `staticcheck ./...` | 通过；未使用目录级或全局 ignore |
-| `govulncheck ./...`（Go 1.26.6） | 通过；0 个受影响漏洞 |
-| `make build-linux-amd64` + release metadata | 通过；生成 SBOM、provenance 和 SHA256 清单 |
-| `make dev`、后端 health/management-ready/info | 本地可验证；目标环境真实验收在上线后执行 |
-| `go test ./...` | 受当前沙箱禁止 `httptest`/Redis 本地监听影响未能完整执行；可编译测试、定向单元测试通过，完整集成测试在 CI 执行 |
+| 平台与租户的价格表 | 快速切换表 A、表 B 再回表 A，旧响应不会进入当前编辑器。修改价格后展开「改价试算」，输入一笔用量，检查当前价、草稿价、差额与绑定数量。改变任一输入会清空结果，取消不会保存。 |
+| 平台仪表盘和运维监控 | 任一待复核记录或封存超时都能持续显示。查看最老的一批请求及待扣金额。读取失败显示状态未知。恢复必须以服务端快照为准。 |
+| 平台使用记录 | 直接查请求 ID 或租户，更多条件在高级筛选中。「结算待复核」「未发往上游」「已扣款且交付中断」「已退款」使用结算记录，列表、汇总与翻页保持相同筛选。 |
+| 经营分析和用户用量 | 用原扣、退款、净扣三项核对同一请求期间。个人概览按浏览器所在时区显示七个自然日。租户可选最长 93 天的自定义时间，确认后再查询。从概览查看明细时保留报告起止时间。 |
+| 用户工作台 | 未配置助手也能开始自由对话。输入文字后选择助手、全部助手或生图，下一页可编辑。仅跳转不会调用模型。首屏分别请求 6 个助手、4 个项目和 4 条对话，某一区读取失败不阻塞其余操作。 |
+| 项目与助手 | 从项目发起任务或打开助手会话，确认本次归属与选中的资料。刷新时恢复已受理的任务。重复添加相同会话不增加项目版本。项目已归档或关系已移除时需要明确选择是否独立继续。 |
+| 成果与内容页 | 保存回复，待文件就绪后加入项目。打开本人文本成果，确认创建本机副本，编辑后保存命名版本。重开项目可继续编辑，首次导入版本仍可恢复。详见[本机内容页说明](implementation/lanmiao-content-pages.md)。 |
 
-## 后续顺序
+## 业务边界
 
-1. 在具备 PostgreSQL/Redis 监听权限的 CI 环境执行分组目标批量替换、迁移链和完整 Go 集成测试。
-2. 合并并运行 P3 CI 门禁，修复目标环境中出现的工具或依赖兼容问题。
-3. 上线后执行真实 `/health`、`/ready`、Portal、API、流式响应和支付 Provider 验收。
+**价格试算**使用提交的样本和当前已保存的同表、同模型、同能力条目。支持 Token 阶梯、缓存读写、已配置的 Ultra Fast、图片档位和视频规格。结果为一次请求的 1 倍目录价，按结算规则舍入到微美元。无旧价时不计算差额。绑定数量覆盖整张表，包含停用项，不能据此推算真实受影响客户数。实际结算还受路由、倍率、订阅与上游用量证据影响。
 
-其中，`make test-group-route-policy` 可单独运行分组目标原子替换与乐观并发冲突测试；它与 CI
-中的同名门禁都要求数据库测试实际执行，不接受 skip 作为绿色结果。
+**结算与退款**沿用全局暂停规则。经营趋势按原请求时间归属，退款会更新历史净额。资金流水按退款实际发生时间入账。上游参考成本继续保留。排查顺序和金额定义见[结算运行手册](BILLING_OUTBOX_RUNBOOK.md)。
+
+**草稿与资料**有两种保存方式。工作台输入只在内存中交接一次，不进入地址或持久存储。主动确认导入的文本成果会以独立副本保存在当前账号的当前浏览器。它与云端原件独立，删除原件不会抹去副本。命名版本和本机编辑不会自动上传、同步到其他设备或随成果分享。
+
+## 回归与性能
+
+1. 用 `make test` 准备隔离的 PostgreSQL 和 Redis 并运行 Go 全量测试。已有独立测试实例时也可配置 `DAI_TEST_DATABASE_URL`、`DAI_TEST_REDIS_ADDR` 和 `DAI_TEST_DATABASE_STRICT=1` 后执行 `go test -count=1 ./...`。同租户并发测试额外设置 `DAI_RUN_LEDGER_LOAD=1`。不要将测试库指向生产。
+2. 执行 `go vet ./...`、仓库锁定版本的 `golangci-lint run`、`go run ./cmd/checkdeps`、`go run ./cmd/checkschema` 和 `go run ./cmd/checkauthz`。核对[授权矩阵](AUTHORIZATION_MATRIX.md)与[OpenAPI 契约](../contracts/openapi.yaml)。
+3. 前端执行 `bun run ensure:api`、`bun run typecheck`、`make validate-frontend-quality`、`bun run test` 和 `bun run build:frontend`。桌面和移动端回归使用模拟账号与接口。内容页与演示文稿的独立验证入口仅在测试构建中开启。
+4. 发布前按[性能验收记录](PERFORMANCE_ACCEPTANCE.md)复测。核对静态资源清单、内嵌资源以及目标环境的健康探针。真实支付、生产网关流式响应和域名证书需要在对应环境单独验收。
+
+## 下一阶段的实施顺序
+
+| 方向 | 下一步 | 验收依据 |
+| --- | --- | --- |
+| 结算可观测性 | 在真实负载分布下记录封存至过账的 P95、P99，连接池等待、队列最老年龄和待扣额。分别跑热点租户及混合租户。 | 请求、余额、订阅及 Key 用量一致。根据数据决定是否增加并发。改变全局暂停范围或预留余额前先确定容许欠费和失败处理规则。 |
+| 项目续作 | 在项目中标明任务实际使用的资料、成果对应的生成请求及费用。研究不同浏览器间导入和版本冲突。 | 一次季度复盘能查来源、版本和费用。云端同步前先确定存储期限、删除联动、配额与授权范围。 |
+| 租户对账 | 增加按退款发生日核对流水的入口，再评估按脱敏历史样本批量试算。 | 发生日流水与原请求日经营报表能按请求 ID 双向核对。试算始终只读，明示样本范围和倍率。 |
+| 大目录查找 | 增加按授权直接读取助手定义的入口，减少目录很大时逐页查找。 | 老项目能打开仍获授权的助手。停用或撤销后不暴露配置，任务提交前继续检查实时权限。 |

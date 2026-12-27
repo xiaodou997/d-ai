@@ -337,3 +337,31 @@ body bytes across 20 GETs. Rechecking the same 20 versions used one 1,631-byte
 POST body and a 1,380-byte response, excluding headers in both cases. Legacy remote sources
 are rechecked individually so a single metadata request cannot trigger a
 batch of outbound downloads. A version change requires a new authorized GET.
+
+## Usage overview by tenant and customer
+
+The repository benchmark uses an isolated schema on PostgreSQL. Run with a disposable
+`DAI_TEST_DATABASE_URL` and `DAI_TEST_DATABASE_STRICT=1`.
+
+```bash
+GOMAXPROCS=4 go test ./internal/ai/adapters/postgres -run '^$' \
+  -bench '^BenchmarkUsageOverview$' -benchtime=5x -count=3 -benchmem
+```
+
+The fixture creates 50,000 settlements over 90 days across 23 models and four
+sources. One in ten requests belongs to a single customer. One in 100 has
+been refunded. The timed path includes the PostgreSQL query, grouping, ranking
+and row scans. It excludes schema setup, insertion, HTTP and rendering. Each
+iteration checks the count, total tokens and eight-model result limit.
+
+On 2026-12-27 with PostgreSQL 16.15 and Go 1.27.5 on a local Apple M1 Max, the
+three five-iteration means were as follows.
+
+| Scope | Matched rows | Mean milliseconds per call, by run |
+| --- | ---: | --- |
+| Tenant, 90 days | 50,000 | 159.25, 108.27, 99.31 |
+| Customer, seven days | 388 | 1.82, 1.73, 1.57 |
+
+These timings describe a single local reader. Measure concurrency, plan selection,
+retained partitions, connection pool waits and data skew on representative
+infrastructure before setting a service-level target.

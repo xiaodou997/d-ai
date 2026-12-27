@@ -36,7 +36,8 @@
 │   ├── auth/                   # JWT / 黑名单 / 会话
 │   ├── billing/                # 有符号 USD 余额账本
 │   │   ├── ledger/             #   余额唯一读写入口（负数即欠费）
-│   │   └── outbox/             #   AI 扣费的可靠结算队列
+│   │   ├── pg/                 #   结算准入与已结算用量查询
+│   │   └── service/            #   计费服务
 │   ├── user/                   # 用户管理
 │   ├── tenant/                 # 租户管理
 │   ├── invite/                 # 邀请码
@@ -87,8 +88,7 @@ make deps-down
 make db-recreate
 ```
 
-开发阶段使用低于当前 schema v31 的本地数据卷建议执行一次 `make db-recreate`；需要保留数据
-时必须按 `internal/db/changes/` 的连续版本顺序人工升级，不能直接修改版本号。
+当前源码要求 schema v56。需要保留数据的环境应先备份，再按[版本清单](docs/SCHEMA_CHAIN.md)逐级升级。只有确认本地数据可以清空时才使用 `make db-recreate`。
 
 后端默认以 `dai all` 启动。生产可按拓扑运行 `dai control-api`、`dai gateway` 和 `dai worker`，角色边界与探针见 [`docs/RUNTIME_ROLES.md`](docs/RUNTIME_ROLES.md)。业务监听可用 `curl http://localhost:19641/health` 检查存活；`/ready` 和 `/metrics` 位于仅绑定回环的管理监听 `http://localhost:19642`。Portal 开发服务器使用同一后端的 Vite 代理。
 本地开发管理员和数据库维护规则见 [`docs/DATABASE.md`](docs/DATABASE.md)。
@@ -99,7 +99,7 @@ make db-recreate
 # 拉起 PostgreSQL/Redis 并跑全量（含计费集成测试）
 make test
 
-# 只跑不依赖外部服务的测试；计费路径会 skip
+# 直接运行 go test ./...，不会启动数据库。部分集成测试依然需要外部依赖
 make test-unit
 
 make test-frontend
@@ -116,9 +116,9 @@ make release-metadata
 make release-smoke DAI_RELEASE_SMOKE_PUBLIC_URL=https://portal.example.com DAI_RELEASE_SMOKE_MANAGEMENT_URL=https://management.example.internal
 ```
 
-`make test` 设置 `DAI_TEST_DATABASE_STRICT=1`：数据库配置了却连不上时直接失败，
-不会退化成 skip。计费正确性只在这些测试真的跑起来时才成立，一个全靠 skip 换来的
-绿色是没有意义的。
+`make test` 使用 `DAI_TEST_DATABASE_STRICT=1`，数据库不可用时会直接失败。
+若已启动独立测试服务，可设置 `DAI_TEST_DATABASE_URL`、`DAI_TEST_REDIS_ADDR` 和
+`DAI_TEST_DATABASE_STRICT=1` 后运行 `go test -count=1 ./...`。并发结算负载用例需另设 `DAI_RUN_LEDGER_LOAD=1`。
 
 ## 构建
 

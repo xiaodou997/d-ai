@@ -123,7 +123,7 @@ test: test-db-up ## 运行 Go 测试（含数据库集成测试）
 	DAI_TEST_DATABASE_STRICT=1 \
 	go test ./...
 
-test-unit: ## 只跑不需要外部依赖的测试（数据库测试会 skip）
+test-unit: ## 直接运行 Go 测试，不启动外部服务（部分集成测试仍需数据库）
 	go test ./...
 
 test-billing-invariants: test-db-up ## 运行统一资金不变量生命周期测试
