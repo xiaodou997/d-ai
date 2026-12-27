@@ -21,6 +21,7 @@ type ChatModelReader interface {
 type ChatSessionReader interface {
 	ListChatSessions(ctx context.Context, owner Owner, limit int) ([]ChatSession, error)
 	GetChatSession(ctx context.Context, owner Owner, sessionID string) (ChatSession, error)
+	AssistantResume(ctx context.Context, owner Owner, sessionID string) (AssistantResume, error)
 	ListChatMessages(ctx context.Context, owner Owner, sessionID string) ([]ChatMessage, error)
 }
 

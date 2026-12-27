@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Sparkles, Plus, ArrowUpRight, WandSparkles } from "lucide-vue-next";
 import { PortalPagePanel } from "@/platform";
 import { DsButton, DsEmpty, DsInput, DsModal, DsSelect, DsSkeleton, DsTabs, DsTag } from "@/shared/ui";
@@ -8,7 +8,11 @@ import { assistantsApi, type AssistantDefinition, type AssistantDraft, type Assi
 import { useWorkspaceContext, useWorkspaceMutation } from "../workbench/useWorkspaceContext";
 import { assistantPresets } from "./presets";
 import AssistantEditor from "./AssistantEditor.vue";
-const { role, identity, root }=useWorkspaceContext(); const router=useRouter();
+const { role, identity, root }=useWorkspaceContext(); const router=useRouter(), route=useRoute();
+function startAssistant(id:string) {
+ const project = role.value==="user" && typeof route.query.project==="string" ? route.query.project : undefined;
+ void router.push({ path: `${root.value}/assistants/${id}/run`, query: { project } });
+}
 const tab=ref("catalog"),search=ref(""),source=ref("all"),loading=ref(false),loadError=ref("");
 const owned=ref<AssistantSummary[]>([]),catalog=ref<CatalogAssistant[]>([]),official=ref<OfficialAssistant[]>([]),submissions=ref<AssistantSubmission[]>([]),cursor=ref("");
 const copyPermission=ref(false);
@@ -70,7 +74,7 @@ onBeforeUnmount(()=>{generation++;controller?.abort();});
       <h2>{{item.name}}</h2><p>{{item.description||'一个为日常任务准备的助手'}}</p>
       <p class="assistant-version" v-if="'version_number' in item">版本 {{item.version_number}}</p><p class="assistant-version" v-else>{{item.state==='archived'?'已归档':item.state==='disabled'?'已停用':!item.version_id?'草稿':item.has_unpublished_changes?'有未发布修改':'已发布'}}</p>
       <div class="assistant-card__actions">
-       <DsButton v-if="tab==='catalog'" variant="primary" @click="router.push(`${root}/assistants/${item.id}/run`)">使用助手<ArrowUpRight :size="14" /></DsButton>
+       <DsButton v-if="tab==='catalog'" variant="primary" @click="startAssistant(item.id)">使用助手<ArrowUpRight :size="14" /></DsButton>
        <DsButton v-if="tab==='owned'" @click="edit(item as AssistantSummary)">编辑</DsButton>
        <DsButton v-if="item.can_copy&&item.version_id" :disabled="busy" @click="copy(item)">复制</DsButton>
        <DsButton v-if="tab==='owned'&&role==='user'" :disabled="busy" @click="submit(item as AssistantSummary)">提交给空间</DsButton>

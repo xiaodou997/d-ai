@@ -101,6 +101,47 @@ func (r *WorkspaceRepo) GetChatSession(ctx context.Context, owner workspace.Owne
 	return item, nil
 }
 
+// AssistantResume is only used for opening a full conversation. Polling a
+// known task still uses the cheap GetChatSession authorization check.
+func (r *WorkspaceRepo) AssistantResume(ctx context.Context, owner workspace.Owner, sessionID string) (workspace.AssistantResume, error) {
+	var out workspace.AssistantResume
+	var projects []byte
+	err := r.pool.QueryRow(ctx, `
+ SELECT coalesce(task.id::text,''), coalesce(task.project_id,''),
+        coalesce((
+          SELECT jsonb_agg(jsonb_build_object('id',p.id,'title',p.title) ORDER BY p.updated_at DESC,p.id)
+          FROM ai_workspace_project_items i
+          JOIN ai_workspace_projects p ON p.id=i.project_id AND p.tenant_id=i.tenant_id AND p.user_id=i.user_id
+          WHERE i.thread_id=t.id AND i.tenant_id=t.tenant_id AND i.user_id=t.user_id
+            AND t.owner_scope='user' AND p.state='active'
+        ),'[]'::jsonb)
+ FROM ai_workspace_threads t
+ LEFT JOIN LATERAL (
+    SELECT a.id,a.input_payload->>'project_id' AS project_id
+    FROM ai_async_tasks a
+    WHERE a.tenant_id=t.tenant_id AND coalesce(a.user_id,'')=t.user_id
+      AND a.task_type='console.assistant.chat' AND a.owner_only AND a.auth_method='jwt'
+      AND ((t.owner_scope='tenant' AND a.auth_user_type=3)
+        OR (t.owner_scope='user' AND a.auth_user_type=4 AND a.auth_user_id=t.user_id))
+      AND a.status IN ('pending','running') AND (a.expires_at IS NULL OR a.expires_at>now())
+      AND a.input_payload->>'session_id'=t.id::text
+    ORDER BY a.status='running' DESC,a.created_at DESC,a.id DESC LIMIT 1
+ ) task ON true
+ WHERE t.id=$1 AND t.tenant_id=$2 AND t.owner_scope=$3 AND t.user_id=$4
+   AND t.assistant_bound AND t.status='active'`,
+		sessionID, owner.TenantID, ownerTypeFromScope(owner.Scope), ownerUserID(owner)).Scan(&out.ActiveTaskID, &out.ActiveProjectID, &projects)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return workspace.AssistantResume{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return workspace.AssistantResume{}, err
+	}
+	if err = json.Unmarshal(projects, &out.Projects); err != nil {
+		return workspace.AssistantResume{}, err
+	}
+	return out, nil
+}
+
 func (r *WorkspaceRepo) ListChatMessages(ctx context.Context, owner workspace.Owner, sessionID string) ([]workspace.ChatMessage, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT m.id::text,

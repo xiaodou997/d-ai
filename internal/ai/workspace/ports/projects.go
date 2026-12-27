@@ -11,7 +11,8 @@ type ProjectReference struct {
 	ResourceID string `json:"resource_id" format:"uuid"`
 }
 type ProjectItem struct {
-	ID string `json:"id"`
+	AssistantBound bool   `json:"assistant_bound" doc:"对话是否绑定助手，其他资源为 false"`
+	ID             string `json:"id"`
 	ProjectReference
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"created_at"`

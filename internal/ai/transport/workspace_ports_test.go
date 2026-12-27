@@ -104,6 +104,10 @@ func (s *workspaceSessionReaderStub) GetChatSession(_ context.Context, owner wor
 	return s.session, nil
 }
 
+func (s *workspaceSessionReaderStub) AssistantResume(context.Context, workspace.Owner, string) (workspace.AssistantResume, error) {
+	return workspace.AssistantResume{ActiveTaskID: "current-task"}, nil
+}
+
 func (s *workspaceSessionReaderStub) ListChatMessages(_ context.Context, _ workspace.Owner, sessionID string) ([]workspace.ChatMessage, error) {
 	s.messageID = sessionID
 	return s.messages, nil
@@ -207,5 +211,19 @@ func TestWorkspaceModelPortDoesNotEnableSessionQueries(t *testing.T) {
 	}
 	if _, err := buildWorkspaceChatSessions(ctx, d, identity.ScopeUser, &workspaceItemsInput{Limit: 1}); err == nil {
 		t.Fatal("session query succeeded without WorkspaceSessions")
+	}
+}
+
+func TestAssistantSessionResumeOnlyIncludedOnBoundDetails(t *testing.T) {
+	ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{TenantID: "tenant-1", UserID: "user-1", UserType: 4})
+	for _, bound := range []bool{false, true} {
+		reader := &workspaceSessionReaderStub{session: workspace.ChatSession{ID: "s", AssistantBound: bound}}
+		result, err := buildWorkspaceChatSessionDetail(ctx, WorkspaceHTTPDeps{WorkspaceSessions: reader}, identity.ScopeUser, &workspaceSessionDetailInput{SessionID: "s"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bound != (result.Body.Resume != nil) || (bound && result.Body.Resume.ActiveTaskID != "current-task") {
+			t.Fatalf("invalid resume: %+v", result.Body)
+		}
 	}
 }

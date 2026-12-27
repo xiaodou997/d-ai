@@ -32,6 +32,19 @@ type ChatSession struct {
 	UpdatedAt               time.Time
 }
 
+// AssistantResume is only attached to an owned assistant session detail.
+// It carries no task payload, file contents or template instructions.
+type AssistantResume struct {
+	ActiveTaskID    string          `json:"active_task_id,omitempty"`
+	ActiveProjectID string          `json:"active_project_id,omitempty"`
+	Projects        []LinkedProject `json:"projects"`
+}
+
+type LinkedProject struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 type ChatMessage struct {
 	ID        string
 	Role      string

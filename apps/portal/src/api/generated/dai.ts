@@ -6795,6 +6795,11 @@ export interface components {
                 [key: string]: string;
             };
         };
+        AssistantResume: {
+            active_project_id?: string;
+            active_task_id?: string;
+            projects: components["schemas"]["LinkedProject"][] | null;
+        };
         AssistantStateInputBody: {
             /**
              * Format: uri
@@ -9203,6 +9208,10 @@ export interface components {
              */
             status?: "active" | "disabled";
         };
+        LinkedProject: {
+            id: string;
+            title: string;
+        };
         LiteLLMModelInfo: {
             capability_type: string;
             model_code: string;
@@ -10447,6 +10456,8 @@ export interface components {
             total: number;
         };
         ProjectItem: {
+            /** @description 对话是否绑定助手，其他资源为 false */
+            assistant_bound: boolean;
             /** Format: date-time */
             created_at: string;
             id: string;
@@ -14150,6 +14161,7 @@ export interface components {
              */
             readonly $schema?: string;
             messages: components["schemas"]["WorkspaceChatMessageDTO"][] | null;
+            resume?: components["schemas"]["AssistantResume"];
             session: components["schemas"]["WorkspaceChatSessionDTO"];
         };
         WorkspaceChatSessionsOutputBody: {

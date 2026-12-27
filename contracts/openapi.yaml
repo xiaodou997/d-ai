@@ -1220,6 +1220,22 @@ components:
       required:
         - values
       type: object
+    AssistantResume:
+      additionalProperties: false
+      properties:
+        active_project_id:
+          type: string
+        active_task_id:
+          type: string
+        projects:
+          items:
+            $ref: "#/components/schemas/LinkedProject"
+          type:
+            - array
+            - "null"
+      required:
+        - projects
+      type: object
     AssistantStateInputBody:
       additionalProperties: false
       properties:
@@ -5785,6 +5801,17 @@ components:
         - scope_type
         - scope_id
       type: object
+    LinkedProject:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+      required:
+        - id
+        - title
+      type: object
     LiteLLMModelInfo:
       additionalProperties: false
       properties:
@@ -8099,6 +8126,9 @@ components:
     ProjectItem:
       additionalProperties: false
       properties:
+        assistant_bound:
+          description: 对话是否绑定助手，其他资源为 false
+          type: boolean
         created_at:
           format: date-time
           type: string
@@ -8116,6 +8146,7 @@ components:
         title:
           type: string
       required:
+        - assistant_bound
         - id
         - title
         - created_at
@@ -15042,6 +15073,8 @@ components:
           type:
             - array
             - "null"
+        resume:
+          $ref: "#/components/schemas/AssistantResume"
         session:
           $ref: "#/components/schemas/WorkspaceChatSessionDTO"
       required:

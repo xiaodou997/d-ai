@@ -9,7 +9,7 @@ const session={id:sid,title:'写作润色',model_code:'daily-model',group_id:'gr
 const file={id:fid,name:'写作成果.txt',bytes:42,content_type:'text/plain',state:'ready',created_at:new Date().toISOString(),checksum:''};
 async function json(route:Route,data:unknown,status=200){await route.fulfill({status,contentType:status>=400?'application/problem+json':'application/json',body:JSON.stringify(data)});}
 async function setup(page:Page,userType=4,uncertain=false){
- const state={submitKeys:[] as string[],submitBodies:[] as Record<string,unknown>[],projectKinds:[] as string[],saveKeys:[] as string[],completed:false,polls:0,created:false,revoked:false,uploads:0};
+ const state={hasThread:false,detailReads:0,taskLists:0,submitKeys:[] as string[],submitBodies:[] as Record<string,unknown>[],projectKinds:[] as string[],saveKeys:[] as string[],completed:false,polls:0,created:false,revoked:false,uploads:0};
  await page.route('**/*',async route=>{const req=route.request(),path=new URL(req.url()).pathname,method=req.method();if(!path.startsWith('/api/')&&!path.startsWith('/runtime/'))return route.continue();
  if(path==='/api/auth/login'||path==='/api/auth/refresh')return json(route,{accessToken:'test-session',expiresIn:900,refreshExpiresIn:604800});
  if(path==='/api/auth/me')return json(route,{sub:rid,username:'小蓝',userType,tenantId:pid,tenantName:'蓝喵空间',mfaEnabled:false});
@@ -22,11 +22,25 @@ async function setup(page:Page,userType=4,uncertain=false){
  if(path.endsWith('/draft'))return json(route,{assistant_id:aid,revision:1,draft_revision:1,definition:{name:'写作润色',description:'',category:'日常',icon:'sparkles',instructions:'请润色 {{content}}',inputs:[input],output_mode:'chat',example_input:'',model_preference:''}});
  if(path.endsWith('/projects')&&method==='GET')return json(route,{items:[project],next_cursor:''});
  if(path.endsWith(`/projects/${pid}`))return json(route,project);
- if(path.endsWith(`/projects/${pid}/items`)){if(method==='POST')state.projectKinds.push(req.postDataJSON().kind);return json(route,method==='GET'?{items:[{id:rid,kind:'artifact',resource_id:rid,title:file.name}],next_cursor:''}:project);}
+ if(path.endsWith(`/projects/${pid}/items`)){
+  if(method==='POST'){
+    state.projectKinds.push(req.postDataJSON().kind);
+    if(req.postDataJSON().kind==='thread')state.hasThread=true;
+  }
+  const item=state.hasThread?{id:rid,kind:'thread',resource_id:sid,assistant_bound:true,title:'写作润色'}:{id:rid,kind:'artifact',resource_id:rid,assistant_bound:false,title:file.name};
+  return json(route,method==='GET'?{items:[item],next_cursor:''}:project);
+ }
  if(path.endsWith('/chat/models'))return json(route,{items:[{model_code:'daily-model',group_id:'group',status:'active'}],total:1});
  if(path.endsWith('/chat/sessions')&&method==='POST'){state.created=true;return json(route,session,201);}
  if(path.endsWith('/chat/sessions'))return json(route,{items:[session],total:1});
- if(path.endsWith(`/chat/sessions/${sid}`))return json(route,{session,messages:state.completed?[{id:fid,role:'user',content:'请润色这段介绍',created_at:Date.now()},{id:rid,role:'assistant',content:'这是整理后的清晰介绍，保留了你的原意。',created_at:Date.now()}]:[]});
+ if(path.endsWith(`/chat/sessions/${sid}`)){
+  state.detailReads++;
+  const active=state.submitKeys.length>0&&!state.completed;
+  return json(route,{session,resume:{active_task_id:active?tid:undefined,
+   active_project_id:active?state.submitBodies.at(-1)?.project_id:undefined,projects:state.hasThread?[{id:pid,title:project.title}]:[]},
+   messages:state.completed?[{id:fid,role:'user',content:'请润色这段介绍',created_at:Date.now()},{id:rid,role:'assistant',content:'这是整理后的清晰介绍，保留了你的原意。',created_at:Date.now()}]:[]});
+ }
+ if(path==='/runtime/v1/tasks'){state.taskLists++;return json(route,{data:{items:[],has_more:false}});}
  if(path===`/runtime/v1/chat/sessions/${sid}/tasks`){state.submitKeys.push(req.headers()['idempotency-key']);state.submitBodies.push(req.postDataJSON());if(uncertain&&state.submitKeys.length===1)return route.abort('failed');return json(route,{id:tid,duplicate:state.submitKeys.length>1},202);}
  if(path===`/runtime/v1/chat/sessions/${sid}/tasks/${tid}`){state.polls++;state.completed=state.polls>1;return json(route,{data:{task:{id:tid,status:state.completed?'completed':'running'},run:{assistant_message_id:rid,user_message_id:fid,status:state.completed?'completed':'running',content:'这是整理后的清晰介绍，保留了你的原意。',caller_charge_micro:120,assistant_version_id:assistants[0].version_id}}});}
  if(path.endsWith('/artifacts')&&method==='POST'){state.saveKeys.push(req.headers()['idempotency-key']);if(uncertain&&state.saveKeys.length===1)return json(route,{detail:'保存暂时失败'},503);return json(route,{id:rid,file,kind:'text',source_id:rid,source_kind:'message',output_index:0,created_at:new Date().toISOString()},201);}
@@ -90,6 +104,83 @@ test('workbench preview and primary flow survive uncertain submission and save',
  await page.getByRole('button',{name:'保存成果',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试保存');await page.getByRole('button',{name:'保存成果',exact:true}).click();await expect(page.getByRole('status')).toContainText('加入当前项目');expect(state.projectKinds).toContain('thread');expect(state.projectKinds).toContain('artifact');expect(state.saveKeys[0]).toBe(state.saveKeys[1]);expect(state.submitKeys).toHaveLength(2);await noOverflow(page);
  await page.screenshot({path:info.outputPath('lanmiao-assistant-result.png'),fullPage:true});expect(errors).toEqual([]);
 });
+test("project follow-up keeps attribution without fetching all tasks or relinking the thread", async ({ page }, info) => {
+ const state = await setup(page);
+ state.hasThread = true;
+ await page.goto(`/customer/workbench/projects/${pid}`);
+ await page.getByRole("button", { name:"打开", exact:true }).click();
+ await expect(page).toHaveURL(new RegExp(`/sessions/${sid}\\?project=${pid}`));
+ const select = page.getByRole("combobox", { name:"关联项目" });
+ await expect(select).toHaveValue(pid);
+ expect(state.detailReads).toBe(1);
+ expect(state.taskLists).toBe(0);
+ await page.locator(".run-composer textarea").fill("请继续润色");
+ await page.getByRole("button", { name:"发送",exact:true }).click();
+ await page.getByRole("button", { name:"保存成果",exact:true }).click();
+ await expect(page.getByRole("status")).toContainText("加入当前项目");
+ expect(state.submitBodies).toEqual([{ content:"请继续润色", project_id:pid }]);
+ expect(state.projectKinds).toEqual(["artifact"]);
+ await page.reload();
+ await expect(select).toHaveValue(pid);
+ expect(state.submitKeys).toHaveLength(1);
+ expect(state.taskLists).toBe(0);
+ await noOverflow(page);
+ await page.screenshot({path: info.outputPath("project-resume.png"), animations:"disabled"});
+});
+
+test("pending artifacts are linked only after processing without paying again", async ({ page }) => {
+ const state=await setup(page);
+ state.hasThread=true;
+ const artifact={id:rid,file:{...file,state:"pending"},kind:"text",source_id:rid,source_kind:"message",output_index:0};
+ let saved=0, checks=0;
+ await page.route("**/workspace/artifacts",route=>{
+   saved++;
+   return json(route,artifact,201);
+ });
+ await page.route("**/workspace/artifacts/"+rid,route=>{
+   checks++;
+   return json(route,{...artifact,file:{...file,state:checks===1?"processing":"ready"}});
+ });
+ await page.goto(`/customer/workbench/sessions/${sid}?project=${pid}`);
+ await page.locator(".run-composer textarea").fill("提炼要点");
+ await page.getByRole("button",{name:"发送",exact:true}).click();
+ await page.getByRole("button",{name:"保存成果",exact:true}).click();
+ await expect(page.getByRole("status")).toContainText("正在处理成果");
+ expect(state.projectKinds).toEqual([]);
+ await expect(page.getByRole("status")).toContainText("并加入当前项目");
+ expect(state.projectKinds).toEqual(["artifact"]);
+ expect(saved).toBe(1);
+ expect(checks).toBe(2);
+ expect(state.submitKeys).toHaveLength(1);
+});
+
+test("a removed project must not be silently relinked on resume", async ({page}) => {
+ const state=await setup(page);
+ await page.goto(`/customer/workbench/sessions/${sid}?project=${pid}`);
+ await expect(page.getByRole("alert")).toContainText("原项目已归档");
+ await page.locator(".run-composer textarea").fill("不关联项目");
+ const send=page.getByRole("button",{name:"发送",exact:true});
+ await expect(send).toBeDisabled();
+ await page.getByRole("button",{name:"不关联项目继续"}).click();
+ await send.click();
+ await expect(page.getByRole("button",{name:"保存成果",exact:true})).toBeVisible();
+ expect(state.submitBodies).toEqual([{content:"不关联项目"}]);
+ expect(state.projectKinds).toEqual([]);
+});
+
+test("a project can start an assistant with a single initial link", async ({page}) => {
+ const state=await setup(page);
+ await page.goto(`/customer/workbench/projects/${pid}`);
+ await page.getByRole("button",{name:"使用助手",exact:true}).click();
+ await page.getByRole("button",{name:"使用助手"}).first().click();
+ await expect(page.getByRole("combobox",{name:"关联项目"})).toHaveValue(pid);
+ await page.getByLabel("需要处理的内容").fill("帮我整理这个项目");
+ await page.getByRole("button",{name:"发送",exact:true}).click();
+ await expect(page.getByRole("button",{name:"保存成果",exact:true})).toBeVisible();
+ expect(state.submitBodies[0].project_id).toBe(pid);
+ expect(state.projectKinds).toEqual(["thread"]);
+});
+
 test('files, project navigation and revocation clear private preview',async({page})=>{
  const state=await setup(page);await page.goto(`/customer/workbench/projects/${pid}`);await page.getByRole('button',{name:'打开',exact:true}).click();await expect(page.getByText('只属于当前用户的资料正文',{exact:true})).toBeVisible();state.revoked=true;await expect(page.getByText('只属于当前用户的资料正文',{exact:true})).toBeHidden({timeout:10000});await expect(page.getByRole('alert')).toContainText('权限已撤回');
  state.revoked=false;await page.locator('input[type=file]').setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('my notes')});await expect(page.getByRole('status')).toContainText('上传已受理');expect(state.uploads).toBe(1);await noOverflow(page);
@@ -116,15 +207,14 @@ test('assistant editor preserves input on version conflict and reuses draft retr
 });
 test('refresh after an uncertain paid submission recovers its durable session without resubmitting',async({page})=>{
  const state=await setup(page,4,true);
- await page.route('**/runtime/v1/tasks?**',route=>json(route,{data:{items:state.submitKeys.length?[{id:tid,status:'pending',assistant:{session_id:sid}}]:[],has_more:false}}));
  await page.getByLabel('任务描述').fill('刷新后仍然只执行一次');await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByRole('alert')).toContainText('可重试本次提交');await expect(page).toHaveURL(new RegExp(`session=${sid}`));
- await page.reload();await expect(page.getByRole('button',{name:'保存成果',exact:true})).toBeVisible();expect(state.submitKeys).toHaveLength(1);
+ await page.reload();await expect(page.getByRole('button',{name:'保存成果',exact:true})).toBeVisible();expect(state.submitKeys).toHaveLength(1);expect(state.taskLists).toBe(0);
 });
 test('retrying a failed project association reuses the saved artifact without another model call',async({page})=>{
  const state=await setup(page);const linkKeys:string[]=[];
  await page.route(`**/projects/${pid}/items`,async route=>{if(route.request().method()!=='POST'||route.request().postDataJSON().kind!=='artifact')return route.fallback();linkKeys.push(route.request().headers()['idempotency-key']);return json(route,linkKeys.length===1?{detail:'项目暂时不可写'}:project,linkKeys.length===1?503:200);});
  await page.getByLabel('任务描述').fill('保存并归入项目');await page.getByRole('button',{name:'开始任务',exact:true}).click();await page.getByRole('combobox',{name:'关联项目'}).selectOption(pid);await page.getByRole('button',{name:'发送',exact:true}).click();await page.getByRole('button',{name:'保存成果',exact:true}).click();
- await expect(page.getByRole('status')).toContainText('成果已保存；');await page.getByRole('button',{name:'重试加入项目',exact:true}).click();await expect(page.getByRole('status')).toContainText('加入当前项目');expect(linkKeys[0]).toBe(linkKeys[1]);expect(state.saveKeys).toHaveLength(1);expect(state.submitKeys).toHaveLength(1);
+ await expect(page.getByRole('status')).toContainText('成果已保存，');await page.getByRole('button',{name:'重试加入项目',exact:true}).click();await expect(page.getByRole('status')).toContainText('加入当前项目');expect(linkKeys[0]).toBe(linkKeys[1]);expect(state.saveKeys).toHaveLength(1);expect(state.submitKeys).toHaveLength(1);
 });
 
 test('responsive content preview and assistant drawer keep actions reachable', async ({page,isMobile},info) => {

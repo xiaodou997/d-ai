@@ -170,8 +170,9 @@ type workspaceChatModelsOutput struct {
 
 type workspaceChatSessionDetailOutput struct {
 	Body struct {
-		Session  workspaceChatSessionDTO   `json:"session"`
-		Messages []workspaceChatMessageDTO `json:"messages"`
+		Session  workspaceChatSessionDTO    `json:"session"`
+		Messages []workspaceChatMessageDTO  `json:"messages"`
+		Resume   *workspace.AssistantResume `json:"resume,omitempty"`
 	}
 }
 
@@ -423,12 +424,19 @@ func buildWorkspaceChatSessionDetail(ctx context.Context, d WorkspaceHTTPDeps, s
 	if err != nil {
 		return nil, mapServiceError(err)
 	}
+	out := &workspaceChatSessionDetailOutput{}
+	out.Body.Session = workspaceChatSessionToDTO(session)
+	if session.AssistantBound {
+		resume, err := d.WorkspaceSessions.AssistantResume(ctx, owner, session.ID)
+		if err != nil {
+			return nil, mapServiceError(err)
+		}
+		out.Body.Resume = &resume
+	}
 	messages, err := d.WorkspaceSessions.ListChatMessages(ctx, owner, sessionID)
 	if err != nil {
 		return nil, mapServiceError(err)
 	}
-	out := &workspaceChatSessionDetailOutput{}
-	out.Body.Session = workspaceChatSessionToDTO(session)
 	out.Body.Messages = make([]workspaceChatMessageDTO, 0, len(messages))
 	for _, message := range messages {
 		out.Body.Messages = append(out.Body.Messages, workspaceChatMessageToDTO(message))

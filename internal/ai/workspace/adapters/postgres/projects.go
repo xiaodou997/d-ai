@@ -145,17 +145,25 @@ func (s *ProjectStore) Apply(ctx context.Context, a domain.Actor, c ports.Conten
 		if e = application.CheckRevision(c.ExpectedRevision, p.Revision); e != nil {
 			return out, e
 		}
+		changed := true
 		switch c.Operation {
 		case "rename":
 			p.Title = c.Title
 		case "state":
 			p.State = c.State
 		default:
-			if e = projectLink(ctx, tx, a, c); e != nil {
+			if c.Operation == "link" && p.State != "active" {
+				return out, aierrors.ErrConflict
+			}
+			if changed, e = projectLink(ctx, tx, a, c); e != nil {
 				return out, e
 			}
 		}
-		p, e = scanProject(tx.QueryRow(ctx, `UPDATE ai_workspace_projects SET title=$2,state=$3,revision=revision+1,updated_at=now(),deleted_at=CASE WHEN $3='deleted' THEN now() ELSE NULL END WHERE id=$1 RETURNING id::text,title,revision,created_at,state,deleted_at`, c.ID, p.Title, p.State))
+		// A replay with a new mutation key must not invalidate another editor
+		// when the item is already linked. Still persist the mutation receipt.
+		if changed {
+			p, e = scanProject(tx.QueryRow(ctx, `UPDATE ai_workspace_projects SET title=$2,state=$3,revision=revision+1,updated_at=now(),deleted_at=CASE WHEN $3='deleted' THEN now() ELSE NULL END WHERE id=$1 RETURNING id::text,title,revision,created_at,state,deleted_at`, c.ID, p.Title, p.State))
+		}
 		out.Project = &p
 	case "restore":
 		e = restoreContent(ctx, tx, a, c)
@@ -194,20 +202,20 @@ func (s *ProjectStore) Apply(ctx context.Context, a domain.Actor, c ports.Conten
 	e = tx.Commit(ctx)
 	return out, classify(e)
 }
-func projectLink(ctx context.Context, tx pgx.Tx, a domain.Actor, c ports.ContentCommand) error {
+func projectLink(ctx context.Context, tx pgx.Tx, a domain.Actor, c ports.ContentCommand) (bool, error) {
 	column := map[string]string{"thread": "thread_id", "artifact": "artifact_id", "file": "file_id"}[c.Reference.Kind]
 	if column == "" {
-		return aierrors.ErrInvalidFieldValue
+		return false, aierrors.ErrInvalidFieldValue
 	}
 	if c.Operation == "unlink" {
 		// Removing the sharing context is a revocation, even if later re-linked.
 		if c.Reference.Kind == "artifact" {
 			if _, e := tx.Exec(ctx, `UPDATE ai_workspace_artifact_grants SET revoked_at=now(),revision=revision+1 WHERE origin_project_id=$1 AND artifact_id=$2 AND revoked_at IS NULL`, c.ID, c.Reference.ResourceID); e != nil {
-				return e
+				return false, e
 			}
 		}
-		_, e := tx.Exec(ctx, `DELETE FROM ai_workspace_project_items WHERE project_id=$1 AND (($2='thread' AND thread_id=$3) OR ($2='artifact' AND artifact_id=$3) OR ($2='file' AND file_id=$3))`, c.ID, c.Reference.Kind, c.Reference.ResourceID)
-		return e
+		tag, e := tx.Exec(ctx, `DELETE FROM ai_workspace_project_items WHERE project_id=$1 AND (($2='thread' AND thread_id=$3) OR ($2='artifact' AND artifact_id=$3) OR ($2='file' AND file_id=$3))`, c.ID, c.Reference.Kind, c.Reference.ResourceID)
+		return tag.RowsAffected() != 0, e
 	}
 	var found string
 	var e error
@@ -220,10 +228,10 @@ func projectLink(ctx context.Context, tx pgx.Tx, a domain.Actor, c ports.Content
 		e = tx.QueryRow(ctx, `SELECT id::text FROM ai_workspace_files WHERE id=$1 AND owner_scope='user' AND tenant_id=$2 AND owner_key=$3 AND deleted_at IS NULL AND state='ready' AND (expires_at IS NULL OR expires_at>now()) FOR SHARE`, c.Reference.ResourceID, a.TenantID, a.UserID).Scan(&found)
 	}
 	if e != nil {
-		return classify(e)
+		return false, classify(e)
 	}
-	_, e = tx.Exec(ctx, `INSERT INTO ai_workspace_project_items(project_id,tenant_id,user_id,thread_id,artifact_id,file_id) VALUES($1,$2,$3,CASE WHEN $4='thread' THEN $5::uuid END,CASE WHEN $4='artifact' THEN $5::uuid END,CASE WHEN $4='file' THEN $5::uuid END) ON CONFLICT DO NOTHING`, c.ID, a.TenantID, a.UserID, c.Reference.Kind, c.Reference.ResourceID)
-	return classify(e)
+	tag, e := tx.Exec(ctx, `INSERT INTO ai_workspace_project_items(project_id,tenant_id,user_id,thread_id,artifact_id,file_id) VALUES($1,$2,$3,CASE WHEN $4='thread' THEN $5::uuid END,CASE WHEN $4='artifact' THEN $5::uuid END,CASE WHEN $4='file' THEN $5::uuid END) ON CONFLICT DO NOTHING`, c.ID, a.TenantID, a.UserID, c.Reference.Kind, c.Reference.ResourceID)
+	return tag.RowsAffected() != 0, classify(e)
 }
 func (s *ProjectStore) ProjectItems(ctx context.Context, a domain.Actor, projectID string, p ports.PageRequest) (ports.Page[ports.ProjectItem], error) {
 	out := ports.Page[ports.ProjectItem]{Items: []ports.ProjectItem{}}
@@ -234,7 +242,7 @@ func (s *ProjectStore) ProjectItems(ctx context.Context, a domain.Actor, project
 	if e != nil {
 		return out, e
 	}
-	rows, e := s.pool.Query(ctx, `SELECT i.id::text,CASE WHEN i.thread_id IS NOT NULL THEN 'thread' WHEN i.artifact_id IS NOT NULL THEN 'artifact' ELSE 'file' END,COALESCE(i.thread_id,i.artifact_id,i.file_id)::text,COALESCE(t.title,f.name,af.name),i.created_at
+	rows, e := s.pool.Query(ctx, `SELECT i.id::text,CASE WHEN i.thread_id IS NOT NULL THEN 'thread' WHEN i.artifact_id IS NOT NULL THEN 'artifact' ELSE 'file' END,COALESCE(i.thread_id,i.artifact_id,i.file_id)::text,COALESCE(t.title,f.name,af.name),i.created_at,COALESCE(t.assistant_bound,false)
  FROM ai_workspace_project_items i JOIN ai_workspace_projects p ON p.id=i.project_id
  LEFT JOIN ai_workspace_threads t ON t.id=i.thread_id AND t.status='active'
  LEFT JOIN ai_workspace_artifacts a ON a.id=i.artifact_id AND a.deleted_at IS NULL
@@ -249,7 +257,7 @@ func (s *ProjectStore) ProjectItems(ctx context.Context, a domain.Actor, project
 	positions := []application.PagePosition{}
 	for rows.Next() {
 		var v ports.ProjectItem
-		if e = rows.Scan(&v.ID, &v.Kind, &v.ResourceID, &v.Title, &v.CreatedAt); e != nil {
+		if e = rows.Scan(&v.ID, &v.Kind, &v.ResourceID, &v.Title, &v.CreatedAt, &v.AssistantBound); e != nil {
 			return out, e
 		}
 		out.Items = append(out.Items, v)

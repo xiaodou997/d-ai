@@ -75,6 +75,16 @@ func (s *Service) GetChatSession(ctx context.Context, owner Owner, sessionID str
 	return s.repo.GetChatSession(ctx, owner, sessionID)
 }
 
+func (s *Service) AssistantResume(ctx context.Context, owner Owner, sessionID string) (AssistantResume, error) {
+	if err := validateOwner(owner); err != nil {
+		return AssistantResume{}, err
+	}
+	if sessionID == "" {
+		return AssistantResume{}, domain.NewValidationError("session_id", "session id is required")
+	}
+	return s.repo.AssistantResume(ctx, owner, sessionID)
+}
+
 func (s *Service) ListChatMessages(ctx context.Context, owner Owner, sessionID string) ([]ChatMessage, error) {
 	if err := validateOwner(owner); err != nil {
 		return nil, err

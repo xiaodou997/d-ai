@@ -59,6 +59,10 @@ func (s *stubRepo) GetChatSession(_ context.Context, _ Owner, _ string) (ChatSes
 	return ChatSession{ID: "session-1", ModelCode: "gpt-4.1-mini", Title: "新对话"}, nil
 }
 
+func (s *stubRepo) AssistantResume(context.Context, Owner, string) (AssistantResume, error) {
+	return AssistantResume{}, nil
+}
+
 func (s *stubRepo) ListChatMessages(_ context.Context, _ Owner, _ string) ([]ChatMessage, error) {
 	return []ChatMessage{}, nil
 }
