@@ -891,6 +891,12 @@ test("admin refund workflow records a completed refund and reversal", async ({ p
   const state = await loginAs(page, roles[0], "/admin/settlement/recharges");
   await expect(page).toHaveURL(url => url.pathname === "/admin/settlement/recharges");
   await expect(page.getByText("e2e-refund-order", { exact: true })).toBeVisible();
+  if (info.project.name === "mobile-chrome") {
+    const orders = page.getByRole("list", { name: "充值订单" });
+    await expect(orders).toContainText("e2e-customer");
+    await expect(orders).toContainText("$5.00");
+    expect(await orders.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  }
   await page.getByRole("button", { name: "查看详情" }).click();
   const drawer = page.getByRole("dialog", { name: "充值订单详情" });
   await expect(drawer).toBeVisible();
@@ -2280,6 +2286,13 @@ for(const role of [roles[0],roles[2]]) {
     await expect(page.getByText("账户余额不足",{exact:true})).toBeVisible();
     expect(counts).toBe(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    if (info.project.name === "mobile-chrome") {
+      const results = page.getByRole("list", { name: "客户使用记录" });
+      await expect(results).toContainText("结果传输中断");
+      await expect(results).toContainText("已扣 $0.0042");
+      expect(await results.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await results.scrollIntoViewIfNeeded();
+    }
     await page.screenshot({path:info.outputPath("customer-finder-"+role.userType+".png"),animations:"disabled"});
   });
 }

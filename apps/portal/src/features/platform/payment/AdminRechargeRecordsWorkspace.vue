@@ -72,6 +72,7 @@
       <DsTable
         v-else
         class="order-table"
+        aria-label="充值订单"
         :frame="false"
         :columns="columns"
         :rows="rows"
@@ -80,6 +81,26 @@
         empty-title="暂无充值订单"
         empty-description="当前筛选条件下没有充值或支付记录"
       >
+        <template #compact-row="{ row }">
+          <div class="order-summary">
+            <div class="order-summary__line">
+              <strong>{{ partyText(row) }}</strong>
+              <DsTag v-if="row.refundStatus === 'refunded'" tone="danger">已退款</DsTag>
+              <DsTag v-else :tone="fulfillmentTone(row.fulfillmentStatus, row.paymentStatus)">
+                {{ fulfillmentStatusText(row.fulfillmentStatus, row.refundStatus, row.paymentStatus) }}
+              </DsTag>
+            </div>
+            <span class="secondary-text">{{ formatTime(row.createdAt) }} · {{ orderTypeText(row.orderType) }}</span>
+            <span class="mono">{{ row.orderId }}</span>
+            <div class="order-summary__line">
+              <span>
+                <template v-if="row.method === 'online'">{{ paymentStatusText(row.paymentStatus) }} {{ formatPaid(row.paidAmountMinor) }} · </template>
+                {{ row.fulfillmentStatus === "pending" ? "预计到账" : "原到账" }} {{ formatMicroUSD(row.creditedAmountMicroUsd) }}
+              </span>
+              <el-button link type="primary" :disabled="orderBusy" @click="openDetail(row)">查看详情</el-button>
+            </div>
+          </div>
+        </template>
         <template #cell-orderId="{ row }">
           <div class="primary-cell">
             <span class="mono truncate-id" :title="row.orderId">{{ row.orderId }}</span>
@@ -943,6 +964,18 @@ function consumedCredit(credit: RechargeCreditDetail) {
 </script>
 
 <style scoped>
+.order-summary {
+  display: grid;
+  gap: 6px;
+}
+.order-summary__line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.order-summary__line > :last-child { flex: none; }
+.order-summary .mono { font-size: 12px; color: var(--ds-ink-soft); }
 .order-guide {
   display: grid;
   gap: 8px;

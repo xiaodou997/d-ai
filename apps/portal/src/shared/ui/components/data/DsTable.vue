@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, watchEffect } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch, watchEffect } from "vue";
 
 import { ChevronRight, Inbox } from "lucide-vue-next";
 
@@ -41,6 +41,19 @@ const emit = defineEmits<{
 }>();
 
 const skeletonRows = Array.from({ length: 6 });
+
+// Pages opt into a narrow layout by providing the key fields/actions for a
+// single row. Keep selection and expansion controls in their native table.
+const slots = useSlots();
+const narrow = slots["compact-row"] && typeof window !== "undefined"
+  ? window.matchMedia?.("(max-width: 760px)")
+  : undefined;
+const compact = ref(narrow?.matches ?? false);
+function syncViewport() {
+  compact.value = narrow?.matches ?? false;
+}
+onMounted(() => narrow?.addEventListener("change", syncViewport));
+onBeforeUnmount(() => narrow?.removeEventListener("change", syncViewport));
 
 const totalColumns = computed(
   () => props.columns.length + (props.selectable ? 1 : 0) + (props.expandable ? 1 : 0)
@@ -142,7 +155,17 @@ function toggleExpand(row: unknown) {
 
 <template>
   <div class="ds-table" :class="{ 'ds-table--frameless': !frame }" tabindex="0">
-    <table class="ds-table__table" :aria-label="ariaLabel" :aria-busy="loading ? 'true' : undefined">
+    <template v-if="compact && $slots['compact-row'] && !selectable && !expandable">
+      <div v-if="loading" class="ds-table__loading" role="status" aria-label="加载中" aria-busy="true">
+        <span v-for="(_, index) in skeletonRows" :key="index" class="ds-table__skeleton" />
+      </div>
+      <ul v-else-if="rows.length" class="ds-table__compact" :aria-label="ariaLabel">
+        <li v-for="(row, index) in rows" :key="rowKeyValue(row)">
+          <slot name="compact-row" :row="row" :index="index" />
+        </li>
+      </ul>
+    </template>
+    <table v-else class="ds-table__table" :aria-label="ariaLabel" :aria-busy="loading ? 'true' : undefined">
       <thead>
         <tr>
           <th v-if="selectable" class="ds-table__th ds-table__th--selection">
@@ -258,6 +281,37 @@ function toggleExpand(row: unknown) {
   border: none;
   border-radius: var(--ds-radius-none);
   background: transparent;
+}
+
+.ds-table__compact {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ds-ink);
+  overflow-wrap: anywhere;
+}
+
+.ds-table__compact > li {
+  padding: 14px 12px;
+}
+
+.ds-table--frameless .ds-table__compact > li {
+  padding-inline: 0;
+}
+
+.ds-table__compact > li + li {
+  border-top: 1px solid var(--ds-line);
+}
+
+.ds-table__loading {
+  display: grid;
+  gap: 12px;
+  padding: 16px 0;
 }
 
 .ds-table__table {

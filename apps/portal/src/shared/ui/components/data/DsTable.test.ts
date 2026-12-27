@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import DsTable from "./DsTable.vue";
 
@@ -59,6 +59,37 @@ describe("DsTable", () => {
 
     expect(wrapper.findAll("tbody td")[0].classes()).not.toContain("ds-table__cell--wrap");
     expect(wrapper.findAll("tbody td")[1].classes()).toContain("ds-table__cell--wrap");
+  });
+
+  it("renders a single compact row layout on narrow screens and restores columns when widened", async () => {
+    const viewport = { matches:true, addEventListener:vi.fn(), removeEventListener:vi.fn() };
+    vi.stubGlobal("matchMedia", () => viewport);
+    try {
+      const wrapper = mountTable({ariaLabel:"订单列表"}, { slots: {
+        "compact-row": `<template #compact-row="{ row }"><strong>{{ row.name }}</strong></template>`
+      } });
+      expect(wrapper.find("table").exists()).toBe(false);
+      expect(wrapper.find("ul").attributes("aria-label")).toBe("订单列表");
+      expect(wrapper.findAll("li").map(li => li.text())).toEqual(["Alpha","Beta"]);
+      await wrapper.setProps({loading:true});
+      expect(wrapper.find('[role="status"]').exists()).toBe(true);
+      expect(wrapper.find("li").exists()).toBe(false);
+      await wrapper.setProps({loading:false,rows:[]});
+      expect(wrapper.find(".ds-table__empty").exists()).toBe(true);
+      await wrapper.setProps({rows,selectable:true});
+      expect(wrapper.findAll("tbody input")).toHaveLength(2);
+      await wrapper.setProps({selectable:false});
+      viewport.matches = false;
+      const update = viewport.addEventListener.mock.calls[0][1];
+      update();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find("ul").exists()).toBe(false);
+      expect(wrapper.findAll("tbody tr")).toHaveLength(2);
+      wrapper.unmount();
+      expect(viewport.removeEventListener).toHaveBeenCalledWith("change", update);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("emits update:selection when a row checkbox is toggled", async () => {

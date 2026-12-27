@@ -27,6 +27,7 @@ const items = computed(() =>
 <template>
   <DsTable
     class="support-results record-table record-table--fill"
+    aria-label="客户使用记录"
     :frame="false"
     :columns="columns"
     :rows="items"
@@ -35,6 +36,24 @@ const items = computed(() =>
     empty-title="没有找到匹配记录"
     empty-description="请检查用户名或扩大查询时间范围。"
   >
+    <template #compact-row="{ row }">
+      <div class="compact-case">
+        <div>
+          <strong>{{ row.record.profile?.user_name || row.record.user_id || "租户直接调用" }}</strong>
+          <small v-if="role === 'admin'">{{ row.record.profile?.tenant_name || row.record.tenant_id }}</small>
+        </div>
+        <div>
+          <strong>{{ row.outcome.fee.label }}</strong>
+          <small>{{ row.outcome.userCall ? "用户账户" : "租户账户" }}</small>
+        </div>
+        <div class="compact-case__request">
+          <span>{{ timestamp(row.record.created_at) }} · {{ row.record.profile?.requested_model || row.record.model || "模型未记录" }}</span>
+          <small>请求编号 {{ row.id }}</small>
+        </div>
+        <DsTag :tone="row.outcome.delivery.tone">{{ row.outcome.delivery.label }}</DsTag>
+        <DsButton size="sm" variant="link" @click="$emit('detail', row.record)">查看详情</DsButton>
+      </div>
+    </template>
     <template #cell-when="{ row }"
       >{{ timestamp(row.record.created_at) }}<small :title="row.id">{{ row.id }}</small></template
     >
@@ -78,6 +97,29 @@ const items = computed(() =>
 }
 .support-results :deep(.ds-table__th:last-child) {
   z-index: 2;
+}
+.compact-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+}
+.compact-case > :nth-child(2),
+.compact-case > :last-child {
+  text-align: right;
+  justify-self: end;
+}
+.compact-case > :nth-child(4) {
+  justify-self: start;
+}
+.compact-case strong, .compact-case small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.compact-case__request {
+  grid-column: 1 / -1;
+  color: var(--ds-ink-soft);
+  font-size: 12px;
 }
 strong,
 small {
