@@ -157,7 +157,12 @@ describe("TenantDashboardWorkspace", () => {
       .findAll("button")
       .find((b) => b.text() === "查看本期记录")!
       .trigger("click");
-    expect(router.push).toHaveBeenCalledWith({ path: "/tenant/ai/usage", query });
+    expect(router.push).toHaveBeenCalledWith({ path: "/tenant/ai/usage", query, state: { reportVisit: expect.any(String) } });
+    wrapper.getComponent(RangeStub).vm.$emit("update:modelValue", "7d");
+    await flushPromises();
+    wrapper.getComponent(RangeStub).vm.$emit("update:modelValue", "custom");
+    await flushPromises();
+    expect(usageApi.getUsageOverview).toHaveBeenLastCalledWith(query, expect.any(AbortSignal));
     wrapper.unmount();
   });
 

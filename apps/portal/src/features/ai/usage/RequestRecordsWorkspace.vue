@@ -20,12 +20,14 @@ const container = ref<HTMLElement | null>(null);
 const baseKey = `usage-records:v2:${auth.userInfo?.sub}:${auth.userInfo?.tenantId}:${role.value}:${route.path}:${props.userId || ""}`;
 const upstreamAccountID =
   typeof route.query.upstream_account_id === "string" ? route.query.upstream_account_id : undefined;
+const visit = router.options.history.state.reportVisit;
 const initialWindow =
   !props.embedded &&
   role.value !== "admin" &&
   typeof route.query.from === "string" &&
   typeof route.query.to === "string"
     ? {
+        visit: typeof visit === "string" ? visit : undefined,
         from: route.query.from,
         to: route.query.to,
         source: typeof route.query.source === "string" ? route.query.source : "",

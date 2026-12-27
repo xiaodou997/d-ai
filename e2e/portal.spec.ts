@@ -1536,6 +1536,22 @@ test.describe("customer calendar reporting", () => {
     expect(params.get("from")).toBe("2026-12-21T16:00:00.000Z");
     expect(params.get("to")).toBe("2026-12-22T16:00:00.000Z");
     expect(params.get("source")).toBe("web_chat");
+    const filtered = page.waitForRequest(req => new URL(req.url()).pathname === "/api/v2/request-summary" && new URL(req.url()).searchParams.get("model") === "another-model");
+    await page.getByLabel("模型 ID", {exact:true}).fill("another-model");
+    await page.getByRole("button",{name:"查询",exact:true}).click();
+    await filtered;
+    await page.goBack();
+    await expect(page).toHaveURL(/\/customer\/usage\/overview$/);
+    await page.getByRole("combobox", { name: "请求来源" }).selectOption("web_chat");
+    await page.getByRole("button", { name: "Token", exact: true }).click();
+    await page.getByRole("button", { name: /2026-12-22，2,200/ }).click();
+    const fresh = page.waitForRequest("**/api/v2/request-summary?*");
+    await page.getByRole("button", { name: "当日记录" }).click();
+    const again = new URL((await fresh).url()).searchParams;
+    expect(again.get("from")).toBe(params.get("from"));
+    expect(again.get("source")).toBe("web_chat");
+    expect(again.has("model")).toBe(false);
+    await expect(page.getByLabel("模型 ID",{exact:true})).toHaveValue("");
   });
 });
 

@@ -92,7 +92,11 @@ describe("CustomerWorkspace", () => {
     expect(time_zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(usageApi.listCustomerUsageRecords.mock.calls[0][0]).toMatchObject({ date_from: from, date_to: to });
     await wrapper.findAll("button").find((button) => button.text() === "使用记录")!.trigger("click");
-    expect(router.push).toHaveBeenCalledWith({ path: "/customer/usage", query: { from, to, source: undefined } });
+    expect(router.push).toHaveBeenCalledWith({
+      path: "/customer/usage",
+      query: { from, to, source: undefined },
+      state: { reportVisit: expect.any(String) }
+    });
 
     await wrapper.findAll("button").find((button) => button.text() === "进入对话")!.trigger("click");
     expect(router.push).toHaveBeenCalledWith("/customer/workbench/chat");

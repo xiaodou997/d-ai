@@ -112,7 +112,11 @@ function refresh() {
   void loadAccount();
 }
 function openRecords(from = period.value.from, to = period.value.to) {
-  void router.push({ path: "/customer/usage", query: { from, to, source: selectedSource.value } });
+  void router.push({
+    path: "/customer/usage",
+    query: { from, to, source: selectedSource.value },
+    state: { reportVisit: crypto.randomUUID() }
+  });
 }
 function openSession(session: ChatSession) {
   void router.push(session.assistant_bound

@@ -26,7 +26,7 @@ import { sourceLabel } from "../usage/recordPresentation";
 const router = useRouter();
 const selectedRangeId = ref<WorkbenchRangeId>(DEFAULT_WORKBENCH_RANGE_ID);
 const selectedRange = computed(() => getWorkbenchRangeOption(selectedRangeId.value));
-const selectedRangeLabel = computed(() => selectedRange.value.label);
+const selectedRangeLabel = computed(() => selectedRangeId.value === "custom" ? "所选时段" : selectedRange.value.label);
 const usage = shallowRef<UsageOverview>();
 const customOpen = ref(false);
 const customRange = ref<[Date, Date] | null>(null);
@@ -42,7 +42,7 @@ function requestedWindow(): QueryWindow {
 }
 function openRecords() {
   if (!displayed.value || analysisLoading.value) return;
-  void router.push({ path: "/tenant/ai/usage", query: { ...displayed.value.window } });
+  void router.push({ path: "/tenant/ai/usage", query: { ...displayed.value.window }, state: { reportVisit: crypto.randomUUID() } });
 }
 const access = shallowRef<{ groups?: number; models?: number; keys?: number }>({});
 const failed = ref(false);
@@ -205,7 +205,15 @@ const handleRangeChange = (rangeId: string) => {
   if (!isWorkbenchRangeId(rangeId)) return;
   customOpen.value = rangeId === "custom";
   customError.value = "";
-  if (customOpen.value || selectedRangeId.value === rangeId) return;
+  if (customOpen.value) {
+    const previous = customWindow.value;
+    if (!previous) {
+      customRange.value = null;
+      return;
+    }
+    customRange.value = [new Date(previous.from), new Date(previous.to)];
+  }
+  if (selectedRangeId.value === rangeId) return;
   selectedRangeId.value = rangeId;
   void refreshRangeData();
 };
@@ -270,8 +278,8 @@ onBeforeUnmount(() => {
             <span v-if="customError" role="alert">{{ customError }}</span>
             <span v-else-if="!customWindow">选择起止时间后更新报表，最长 93 天。</span>
           </div>
-          <span v-if="displayed">
-            {{ new Date(displayed.window.from).toLocaleString("zh-CN") }} 至
+          <span v-if="displayed && (!customOpen || !customWindow || customError)">
+            报表范围 {{ new Date(displayed.window.from).toLocaleString("zh-CN") }} 至
             {{ new Date(displayed.window.to).toLocaleString("zh-CN") }}
           </span>
           <DsButton size="sm" variant="link" :disabled="!displayed || analysisLoading" @click="openRecords"

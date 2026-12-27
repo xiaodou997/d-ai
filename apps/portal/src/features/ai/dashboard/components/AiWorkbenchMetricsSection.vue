@@ -30,7 +30,7 @@ const displayValue = (metric: MetricItem) => (metric.loading ? "—" : String(me
     title="服务资产"
     description="汇总当前可用模型、模型分组和 API 密钥。"
   >
-    <div class="ai-metric-grid">
+    <div class="ai-metric-grid ai-metric-grid--access">
       <DsMetricCard
         v-for="metric in accessMetrics"
         :key="metric.key"
@@ -77,6 +77,9 @@ const displayValue = (metric: MetricItem) => (metric.loading ? "—" : String(me
 @media (min-width: 1280px) {
   .ai-metric-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ai-metric-grid--access {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

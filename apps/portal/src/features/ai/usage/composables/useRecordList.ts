@@ -48,8 +48,9 @@ export function useRecordList(
   fixedUser: string | undefined,
   container: Ref<HTMLElement | null>,
   upstreamAccountID?: string,
-  initialWindow?: { from: string; to: string; source: string },
+  initialWindow?: { from: string; to: string; source: string; visit?: string },
 ) {
+  let reportVisit = initialWindow?.visit;
   const filters = ref(emptyFilters());
   const range = ref<WorkbenchRangeId>("today");
   const customRange = ref<[Date, Date] | null>(null);
@@ -122,7 +123,7 @@ export function useRecordList(
       sessionStorage.setItem(
         stateKey,
         JSON.stringify({
-          initialWindow,
+          initialWindow: initialWindow && { ...initialWindow, visit: reportVisit },
           filters: filters.value,
           range: range.value,
           customRange: customRange.value,
@@ -145,7 +146,15 @@ export function useRecordList(
       const raw = sessionStorage.getItem(stateKey);
       if (!raw) return;
       const state = JSON.parse(raw);
-      if (initialWindow && JSON.stringify(state.initialWindow) !== JSON.stringify(initialWindow)) return;
+      if (initialWindow) {
+        // An explicit drilldown always starts from the report, even if a
+        // previous visit to that window added filters or reached another page.
+        // A detail return has no new visit and resumes the saved query instead.
+        const prior = state.initialWindow;
+        if (!prior || prior.from !== initialWindow.from || prior.to !== initialWindow.to ||
+            prior.source !== initialWindow.source || (reportVisit && prior.visit !== reportVisit)) return;
+        reportVisit ??= prior.visit;
+      }
       filters.value = { ...emptyFilters(), ...state.filters };
       range.value = getWorkbenchRangeOption(state.range).id;
       appliedRange.value = getWorkbenchRangeOption(state.appliedRange).id;

@@ -8,9 +8,13 @@ const state = vi.hoisted(() => ({ role: 1, token: "token1", list: vi.fn(), summa
 vi.mock("./recordsApi", async original => ({ ...await original<typeof import("./recordsApi")>(), recordsApi: state }));
 vi.mock("@/stores/auth", () => ({ useAuthStore: () => ({ get accessToken() { return state.token; }, userInfo: { userType: state.role } }) }));
 const control = { props: ["modelValue"], emits: ["update:modelValue"], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' };
-async function render() {
+async function render(visit?: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/", component: RequestRecordsWorkspace }] });
-  await router.push("/");
+  await router.push(visit !== undefined ? {
+    path: "/",
+    query:{ from:"2026-09-01T00:00:00.000Z", to:"2026-09-02T00:00:00.000Z", source:"web_chat" }
+  } : "/");
+  if (visit) Object.assign(router.options.history.state,{reportVisit:visit});
   return mount(RequestRecordsWorkspace, { global: { plugins: [router], stubs: {
     PortalPagePanel: { template: "<main><slot /></main>" }, PortalMetricGrid: true, DsTabs: true, DsTable: true, DsDrawer: true,
     DsFilterBar: { template: '<div><slot /><slot name="actions" /></div>' },
@@ -147,6 +151,25 @@ describe("record search", () => {
     expect(wrapper.text()).not.toContain("高级筛选");
     wrapper.unmount();
   });
+  it.each([3,4])("distinguishes a new report visit from a detail return for role %d", async role=>{
+    state.role = role;
+    const first = await render("first");
+    await flushPromises();
+    await first.get('[aria-label="模型 ID"]').setValue("drilldown-model");
+    await first.findAll("button").find(button => button.text() === "查询")!.trigger("click");
+    await flushPromises();
+    first.unmount();
+    const back = await render("");
+    await flushPromises();
+    expect(state.list.mock.lastCall![1].model).toBe("drilldown-model");
+    back.unmount();
+    const next=await render("second");
+    await flushPromises();
+    expect(state.list.mock.lastCall![1].model).toBeUndefined();
+    expect(state.list.mock.lastCall![1]).toMatchObject({source:"web_chat",from:"2026-09-01T00:00:00.000Z"});
+    next.unmount();
+  });
+
   it("applies all filters to list and summary and keeps pagination on the applied query", async () => {
     const wrapper = await render(); await flushPromises();
     await wrapper.get('[aria-label="模型 ID"]').setValue(" test-model ");
