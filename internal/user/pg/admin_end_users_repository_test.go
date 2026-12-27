@@ -54,6 +54,19 @@ func TestAdminEndUserRepositoryAppliesScopeFiltersAndBalanceProjection(t *testin
 		t.Fatalf("last login = %v, want %v", row.LastLoginAt, lastLogin)
 	}
 
+	exact, err := repo.ListEndUsers(ctx, userports.AdminEndUserListFilter{
+		TenantID: "tenant-end-a", UserID: "end-list-a1", Username: "alpha", Page: 1, Size: 1,
+	})
+	if err != nil || exact.Total != 1 || len(exact.Records) != 1 || exact.Records[0].UserID != "end-list-a1" {
+		t.Fatalf("exact lookup = %#v, err = %v", exact, err)
+	}
+	for _, id := range []string{"end-list-a%", "end-list-b1", "missing"} {
+		missing, err := repo.ListEndUsers(ctx, userports.AdminEndUserListFilter{TenantID: "tenant-end-a", UserID: id})
+		if err != nil || missing.Total != 0 || len(missing.Records) != 0 {
+			t.Fatalf("nonmatching lookup %q = %#v, err = %v", id, missing, err)
+		}
+	}
+
 	filtered, err := repo.ListEndUsers(ctx, userports.AdminEndUserListFilter{TenantName: "Beta", Status: "active", Page: 1, Size: 20})
 	if err != nil {
 		t.Fatalf("ListEndUsers tenant/status filter: %v", err)

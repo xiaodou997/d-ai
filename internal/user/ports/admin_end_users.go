@@ -8,6 +8,7 @@ import (
 // AdminEndUserListFilter is the application-facing scope and filter contract
 // for admin end-user lists. Status uses the persisted string representation.
 type AdminEndUserListFilter struct {
+	UserID     string
 	TenantID   string
 	TenantName string
 	Username   string

@@ -29151,6 +29151,8 @@ export interface operations {
     "admin-list-end-users": {
         parameters: {
             query?: {
+                /** @description 精确匹配终端用户编号 */
+                userId?: string;
                 keyword?: string;
                 tenantId?: string;
                 tenantName?: string;

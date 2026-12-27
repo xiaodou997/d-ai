@@ -1,9 +1,11 @@
 package transport
 
 import (
+	"context"
 	"testing"
 
 	"xiaodou/dai/internal/auth"
+	userports "xiaodou/dai/internal/user/ports"
 )
 
 func TestNormalizedOptionalText(t *testing.T) {
@@ -37,5 +39,30 @@ func TestAdminEndUserMutationScopeUsesActorClaims(t *testing.T) {
 	}
 	if got := adminEndUserTenantScope(auth.NewActor("tenant-user", "tenant-a", int(auth.UserTypeTenant))); got != "tenant-a" {
 		t.Fatalf("tenant scope = %q, want tenant-a", got)
+	}
+}
+
+type exactEndUserReader struct {
+	filter userports.AdminEndUserListFilter
+}
+
+func (r *exactEndUserReader) ListEndUsers(_ context.Context, filter userports.AdminEndUserListFilter) (userports.AdminEndUserPage, error) {
+	r.filter = filter
+	return userports.AdminEndUserPage{Page: filter.Page, Size: filter.Size}, nil
+}
+
+func TestEndUserLookupIncludesActorScopeAndExactID(t *testing.T) {
+	reader := &exactEndUserReader{}
+	handler := &adminHandlers{endUserRepo: reader}
+	for _, tc := range []struct {
+		role  int
+		scope string
+	}{{3, "tenant-1"}, {2, "selected-tenant"}, {1, "selected-tenant"}} {
+		_, err := handler.listEndUsers(accountClaims(tc.role), &listEndUsersInput{
+			UserID: "exact-account", TenantID: "selected-tenant", Page: 1, Size: 1,
+		})
+		if err != nil || reader.filter.TenantID != tc.scope || reader.filter.UserID != "exact-account" || reader.filter.Size != 1 {
+			t.Fatalf("role %d filter = %#v, err = %v", tc.role, reader.filter, err)
+		}
 	}
 }

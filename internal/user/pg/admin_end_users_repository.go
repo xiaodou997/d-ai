@@ -198,6 +198,11 @@ func (r *AdminEndUserRepository) ListEndUsers(ctx context.Context, filter userpo
 		args = append(args, filter.TenantID)
 		idx++
 	}
+	if filter.UserID != "" {
+		where += fmt.Sprintf(" AND eu.user_id = $%d", idx)
+		args = append(args, filter.UserID)
+		idx++
+	}
 	if filter.Keyword != "" {
 		where += fmt.Sprintf(" AND (eu.username LIKE $%d OR eu.email LIKE $%d OR eu.phone LIKE $%d OR eu.internal_note LIKE $%d)", idx, idx, idx, idx)
 		args = append(args, "%"+filter.Keyword+"%")

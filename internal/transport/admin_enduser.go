@@ -37,6 +37,7 @@ type endUserItem struct {
 }
 
 type listEndUsersInput struct {
+	UserID     string `query:"userId" required:"false" doc:"精确匹配终端用户编号"`
 	Keyword    string `query:"keyword" required:"false"`
 	TenantID   string `query:"tenantId" required:"false"`
 	TenantName string `query:"tenantName" required:"false"`
@@ -111,6 +112,7 @@ func (h *adminHandlers) listEndUsers(ctx context.Context, in *listEndUsersInput)
 		tenantID = string(actorFromClaims(claims).TenantID)
 	}
 	result, err := h.endUserRepo.ListEndUsers(ctx, userports.AdminEndUserListFilter{
+		UserID:     in.UserID,
 		TenantID:   tenantID,
 		TenantName: in.TenantName,
 		Username:   in.Username,

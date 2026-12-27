@@ -28644,6 +28644,13 @@ paths:
     get:
       operationId: admin-list-end-users
       parameters:
+        - description: 精确匹配终端用户编号
+          explode: false
+          in: query
+          name: userId
+          schema:
+            description: 精确匹配终端用户编号
+            type: string
         - explode: false
           in: query
           name: keyword
