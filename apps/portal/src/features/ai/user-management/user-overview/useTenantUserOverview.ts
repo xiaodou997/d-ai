@@ -299,7 +299,12 @@ export function useTenantUserOverview(
         userGroups.value = bindings.value.items;
         ready.groups = true;
       } else issues.push("用户可用分组暂时查不到。");
-      if (policies.status === "fulfilled" && Array.isArray(policies.value?.items)) {
+      if (
+        policies.status === "fulfilled" &&
+        Array.isArray(policies.value?.items) &&
+        policies.value.items.length <= 1 &&
+        policies.value.items.every((policy) => policy.scope_id === userId && policy.scope_type === "user")
+      ) {
         aiPolicy.value = policies.value.items[0] ?? null;
         ready.policy = true;
       } else issues.push("同时使用数量限制暂时查不到。");

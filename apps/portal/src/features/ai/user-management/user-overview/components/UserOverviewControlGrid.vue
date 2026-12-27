@@ -102,7 +102,11 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
           <div class="policy-grid">
             <div class="policy-item">
               <span class="policy-label">可同时进行的请求数</span>
-              <strong class="policy-value">{{ aiPolicy?.concurrency_limit ?? "—" }}</strong>
+              <strong class="policy-value">{{
+                aiPolicy?.status === "active" && aiPolicy.concurrency_limit
+                  ? aiPolicy.concurrency_limit
+                  : "未单独限制"
+              }}</strong>
             </div>
           </div>
         </div>
@@ -345,7 +349,7 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
 
   .group-chip-head,
   .policy-header,
-    .risk-item-head {
+  .risk-item-head {
     align-items: flex-start;
     flex-direction: column;
   }
