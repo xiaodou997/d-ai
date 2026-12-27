@@ -2113,3 +2113,80 @@ for(const role of [roles[0],roles[2]]) {
     await page.screenshot({path:info.outputPath("customer-finder-"+role.userType+".png"),animations:"disabled"});
   });
 }
+
+test("operator returns usage credit only after reviewing a fresh charge and entering a reason",async({page},info)=>{
+  test.skip(!useMockApi,"Never issue a real refund");
+  await loginAs(page,roles[0],roles[0].defaultPath);
+  let reads=0;
+  const actions:unknown[]=[];
+  const receipt={
+    request_id:"fee-1",model:"表格分析",source:"web_chat",created_at:new Date(Date.now()-60000).toISOString(),
+    user_id:"user",tenant_id:"tenant",profile:{user_name:"小蓝",tenant_name:"星河空间"},
+    delivery:"disconnected",tokens:{},execution_available:true,is_error:false,
+    charge:{state:"posted",source:"payg",reason:"reported_usage_before_disconnect",
+      user_charged_micro:5500,user_due_micro:5500,tenant_charged_micro:1500,tenant_due_micro:1500,subscription_used_micro:0,api_key_used_micro:5500}
+  };
+  await page.route("**/api/v2/billing/settlements/fee-1",route=>{
+    reads++;
+    return fulfillJson(route,actions.length?{...receipt,charge:{...receipt.charge,state:"refunded",refunded_at:new Date().toISOString(),refund_reason:"已与用户核实中断",refund_operator:"operator"}}:receipt);
+  });
+  await page.route("**/api/v2/billing/settlements/fee-1/refund",route=>{
+    actions.push(route.request().postDataJSON());
+    return fulfillJson(route,{refunded:true});
+  });
+  await page.goto("/admin/ai/usage/fee-1");
+  const start=page.getByRole("button",{name:"核对退回金额"});
+  await start.click();
+  const dialog=page.getByRole("dialog",{name:"核对本次使用费"});
+  const confirm=dialog.getByRole("button",{name:"确认整笔退回"});
+  await expect(confirm).toBeDisabled();
+  await expect(dialog).toContainText("用户 · 小蓝");
+  await expect(dialog).toContainText("$0.0055");
+  await expect(dialog).toContainText("租户 · 星河空间");
+  await expect(dialog).toContainText("$0.0015");
+  await expect(dialog).toContainText("不会向支付渠道打款");
+  await dialog.getByRole("button",{name:"取消"}).click();
+  await expect(dialog).toBeHidden();
+  expect(actions).toHaveLength(0);
+  await start.click();
+  await dialog.getByLabel("退回原因").fill(" 已与用户核实中断 ");
+  await expect(confirm).toBeEnabled();
+  await page.screenshot({path:info.outputPath("usage-credit-check.png"),animations:"disabled"});
+  await confirm.click();
+  await expect(page.getByRole("region",{name:"本次使用结论"})).toContainText("已退回账户余额");
+  await expect(start).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"退款记录",exact:true})).toBeVisible();
+  expect(actions).toEqual([{reason:"已与用户核实中断"}]);
+  expect(reads).toBe(3);
+});
+
+for (const mode of ["stale","uncertain"] as const) {
+  test(`usage credit recovery never blindly retries an operation after ${mode} state`,async({page})=>{
+    test.skip(!useMockApi,"Never issue a real refund");
+    await loginAs(page,roles[0],roles[0].defaultPath);
+    let reads=0,posts=0;
+    await page.route("**/api/v2/billing/settlements/fee-check",route=>{
+      reads++;
+      const state=(mode==="stale"?reads>1:posts>0)?"refunded":"posted";
+      return fulfillJson(route,{request_id:"fee-check",created_at:"2026-12-23T00:00:00Z",tenant_id:"t",user_id:"u",
+        model:"文案助手",profile:{},tokens:{},delivery:"complete",execution_available:true,is_error:false,
+        charge:{state,source:"subscription",user_charged_micro:0,tenant_charged_micro:30,subscription_used_micro:50,api_key_used_micro:50}});
+    });
+    await page.route("**/api/v2/billing/settlements/fee-check/refund",route=>{
+      posts++;
+      return route.abort("failed");
+    });
+    await page.goto("/admin/ai/usage/fee-check");
+    await page.getByRole("button",{name:"核对退回金额"}).click();
+    const dialog=page.getByRole("dialog",{name:"核对本次使用费"});
+    await expect(dialog).toContainText("已结束的订阅限额周期不会重开");
+    await dialog.getByLabel("退回原因").fill("核对使用费");
+    await dialog.getByRole("button",{name:"确认整笔退回"}).click();
+    await expect(dialog.getByRole("alert")).toContainText(mode==="stale"?"无需重复操作":"暂时无法确认");
+    await expect(dialog.getByRole("button",{name:"确认整笔退回"})).toHaveCount(0);
+    await dialog.getByRole("button",{name:"核对最新状态"}).click();
+    await expect(page.getByRole("region",{name:"本次使用结论"})).toContainText("订阅用量已退回");
+    expect(posts).toBe(mode==="stale"?0:1);
+    expect(reads).toBe(3);
+  });
+}

@@ -71,6 +71,7 @@ const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.
 <template>
   <div class="record-detail-content">
     <RequestOutcome :key="record.request_id" class="record-detail-wide" :record="record" :role="role" />
+    <div v-if="$slots.default && role === 'admin' && record.charge.state === 'posted'" class="record-detail-wide"><slot /></div>
     <RecordFacts class="record-detail-wide" title="请求概览" featured :facts="overview" />
     <RecordFacts title="调用主体" :facts="identity" />
     <RecordFacts title="用量与倍率" note="展示上游报告的用量；总 Token 遵循当前系统的协议语义，缓存和推理不能再次重复相加。未报告的字段不是零。" :facts="usage" />
