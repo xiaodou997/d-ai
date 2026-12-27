@@ -26,7 +26,9 @@ func TestTenantAnalyticsReadModelsPreserveProjectionSemantics(t *testing.T) {
 		UPDATE bill_accounts SET balance_micro = 25 WHERE account_id = 'user-analytics';
 		INSERT INTO bill_settlements(created_at,request_id,tenant_id,user_id,dimensions,user_due,user_charged,state,reason,posted_at)
  VALUES(now(),'analytics-request','tenant-analytics','user-analytics','{"model_code":"analytics-model","request_source":"portal"}',7,7,'posted','reported_usage',now());
-		INSERT INTO pay_cash_ledger
+		INSERT INTO bill_settlements(created_at,request_id,tenant_id,user_id,dimensions,user_due,user_charged,state,reason,posted_at,refunded_at)
+ VALUES(now(),'returned','tenant-analytics','user-analytics','{"request_source":"refunded-only"}',55,55,'refunded','reported_usage',now(),now());
+        INSERT INTO pay_cash_ledger
 			(txn_id, tenant_id, txn_type, amount_micro_usd, balance_after_micro_usd, idempotency_key)
 		VALUES ('analytics-cash', 'tenant-analytics', 'topup_income', 13, 13, 'analytics-cash');
 	`); err != nil {
@@ -39,7 +41,7 @@ func TestTenantAnalyticsReadModelsPreserveProjectionSemantics(t *testing.T) {
 		t.Fatalf("GetTenantOverviewStats: %v", err)
 	}
 	if stats.EndUserCount != 1 || stats.InviteCodeCount != 1 || stats.UserTotalBalanceUSD != 0.000025 ||
-		stats.UserConsumptionCount != 1 || stats.ActiveUserCount != 1 || stats.SettlementIncomeMicroUSD != 13 {
+		stats.UserDeductionUSD != 0.000007 || stats.UserConsumptionCount != 1 || stats.ActiveUserCount != 1 || stats.SettlementIncomeMicroUSD != 13 {
 		t.Fatalf("tenant analytics stats = %#v", stats)
 	}
 

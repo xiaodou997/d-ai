@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -197,6 +196,8 @@ func (r *UsageRepo) Summary(ctx context.Context, f domain.UsageSummaryFilter) ([
 			TotalUserPayableMicro:   row.TotalUserPayable,
 			TotalUserChargedMicro:   row.TotalUserCharged,
 			TotalQuotaCostMicro:     row.TotalQuotaCost,
+			TenantRefundedMicro:     row.TenantRefunded,
+			UserRefundedMicro:       row.UserRefunded,
 		})
 	}
 	return out, nil
@@ -260,6 +261,7 @@ const upstreamUsageSummarySQL = `
 		COALESCE(SUM(l.billable_units) FILTER (WHERE l.billable_unit_type = 'image'), 0)::bigint AS image_units,
 		COALESCE(SUM(l.catalog_base), 0)::bigint AS catalog_base,
 		COALESCE(SUM(l.tenant_payable), 0)::bigint AS tenant_payable,
+		COALESCE(SUM(l.tenant_payable) FILTER (WHERE l.refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
 		MAX(l.created_at) AS last_requested_at
 	FROM ai_consumption_projection l
 	LEFT JOIN ai_upstream_accounts a ON a.id = l.upstream_account_id
@@ -296,7 +298,7 @@ func (r *UsageRepo) UpstreamSummary(ctx context.Context, f domain.UsageSummaryFi
 			&row.TotalPromptTokens, &row.TotalCompletionTokens,
 			&row.CacheReadTokens, &row.CacheWriteTokens, &row.TotalTokens,
 			&row.TokenUnits, &row.ImageUnits,
-			&row.CatalogBaseMicro, &row.TenantPayableMicro, &row.LastRequestedAt,
+			&row.CatalogBaseMicro, &row.TenantPayableMicro, &row.TenantRefundedMicro, &row.LastRequestedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -314,6 +316,7 @@ const userRankingSQL = `
 		COUNT(*) FILTER (WHERE request_status != 'success')::bigint AS failed_count,
 		COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
 		COALESCE(SUM(user_charged), 0)::bigint AS total_user_charged,
+		COALESCE(SUM(user_charged) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS user_refunded,
 		MAX(created_at) AS last_requested_at
 	FROM ai_consumption_projection
 	WHERE COALESCE(user_id, '') <> ''
@@ -325,7 +328,7 @@ const userRankingSQL = `
 	  AND ($6::timestamptz IS NULL OR created_at >= $6::timestamptz)
 	  AND ($7::timestamptz IS NULL OR created_at < $7::timestamptz)
 	GROUP BY tenant_id, user_id
-	ORDER BY total_user_charged DESC, total_tokens DESC, request_count DESC, last_requested_at DESC
+	ORDER BY COALESCE(SUM(user_charged) FILTER (WHERE refund_status <> 'refunded'), 0) DESC, total_tokens DESC, request_count DESC, last_requested_at DESC
 	LIMIT $8
 `
 
@@ -355,7 +358,7 @@ func (r *UsageRepo) UserRanking(ctx context.Context, f domain.UsageSummaryFilter
 			&row.SuccessCount,
 			&row.FailedCount,
 			&row.TotalTokens,
-			&row.TotalUserChargedMicro,
+			&row.TotalUserChargedMicro, &row.UserRefundedMicro,
 			&row.LastRequestedAt,
 		); err != nil {
 			return nil, err
@@ -405,18 +408,23 @@ const dailyTrendSQL = `
 	    COALESCE(SUM(retail_base), 0)::bigint AS retail_base,
 	    COALESCE(SUM(user_payable), 0)::bigint AS user_payable,
 	    COALESCE(SUM(user_charged), 0)::bigint AS user_charged,
+	    COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
+	    COALESCE(SUM(user_charged) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS user_refunded,
 	    COALESCE(AVG(latency_ms) FILTER (WHERE request_status = 'success'), 0)::bigint AS avg_latency_ms,
 	    COALESCE(AVG(request_total_ms) FILTER (WHERE request_status = 'success'), 0)::bigint AS avg_request_total_ms,
 	    COALESCE(AVG(first_response_byte_ms) FILTER (WHERE request_status = 'success'), 0)::bigint AS avg_first_response_byte_ms
 	FROM ai_consumption_projection
 	WHERE ($1::timestamptz IS NULL OR created_at >= $1::timestamptz)
 	  AND ($2::timestamptz IS NULL OR created_at < $2::timestamptz)
+	  AND ($3::text IS NULL OR tenant_id = $3)
+	  AND ($4::text IS NULL OR model_code = $4)
+	  AND ($5::text IS NULL OR user_id = $5)
 	GROUP BY 1
 	ORDER BY 1 ASC
 `
 
-func (r *UsageRepo) DailyTrend(ctx context.Context, dateFrom, dateTo *time.Time) ([]domain.DailyTrendRow, error) {
-	rows, err := r.pool.Query(ctx, dailyTrendSQL, akTimestamptz(dateFrom), akTimestamptz(dateTo))
+func (r *UsageRepo) DailyTrend(ctx context.Context, f domain.DashboardFilter) ([]domain.DailyTrendRow, error) {
+	rows, err := r.pool.Query(ctx, dailyTrendSQL, akTimestamptz(f.DateFrom), akTimestamptz(f.DateTo), akText(f.TenantID), akText(f.ModelCode), akText(f.UserID))
 	if err != nil {
 		return nil, err
 	}
@@ -430,6 +438,7 @@ func (r *UsageRepo) DailyTrend(ctx context.Context, dateFrom, dateTo *time.Time)
 			&row.TotalTokens, &row.PromptTokens, &row.CompletionTokens,
 			&row.CacheReadTokens, &row.CacheWriteTokens,
 			&row.CatalogBaseMicro, &row.TenantPayableMicro, &row.RetailBaseMicro, &row.UserPayableMicro, &row.UserChargedMicro,
+			&row.TenantRefundedMicro, &row.UserRefundedMicro,
 			&row.AvgLatencyMs, &row.AvgRequestTotalMs, &row.AvgFirstResponseByteMs,
 		); err != nil {
 			return nil, err

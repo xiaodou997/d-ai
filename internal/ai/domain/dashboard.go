@@ -22,9 +22,11 @@ type DashboardSummary struct {
 	P95FirstResponseByteMs  float64
 	TotalCatalogBaseMicro   int64
 	TotalTenantPayableMicro int64
+	TenantRefundedMicro     int64
 	TotalRetailBaseMicro    int64
 	TotalUserPayableMicro   int64
 	TotalUserChargedMicro   int64
+	UserRefundedMicro       int64
 	AvgLatencyMs            float64
 	AvgRequestTotalMs       float64
 	AvgFirstResponseByteMs  float64
@@ -36,6 +38,7 @@ type DashboardTopModel struct {
 	RequestCount            int64
 	TotalTokens             int64
 	TotalTenantPayableMicro int64
+	TenantRefundedMicro     int64
 }
 
 // DashboardTopTenant is one row of the "top tenants by usage" widget.
@@ -44,6 +47,7 @@ type DashboardTopTenant struct {
 	RequestCount            int64
 	TotalTokens             int64
 	TotalTenantPayableMicro int64
+	TenantRefundedMicro     int64
 }
 
 // DashboardRecentError is one row of the "recent errors" widget.
@@ -74,3 +78,10 @@ type DashboardFilter struct {
 	DateFrom  *time.Time
 	DateTo    *time.Time
 }
+
+// Net amounts are attributed to the original request window. A refund reverses
+// the actual debits and leaves the provider's reference cost and usage intact.
+func (s DashboardSummary) NetTenantMicro() int64 {
+	return s.TotalTenantPayableMicro - s.TenantRefundedMicro
+}
+func (s DashboardSummary) NetUserMicro() int64 { return s.TotalUserChargedMicro - s.UserRefundedMicro }

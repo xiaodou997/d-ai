@@ -132,6 +132,8 @@ describe("AI tenant self-read generated operation facade", () => {
         total_retail_base_usd: 3,
         total_user_payable_usd: 4,
         total_user_charged_usd: 5,
+        total_tenant_refunded_usd: 2, total_user_refunded_usd: 5,
+        net_tenant_payable_usd: 0, net_user_charged_usd: 0,
         avg_latency_ms: 12,
         avg_request_total_ms: 14,
         avg_first_response_byte_ms: 3
@@ -145,6 +147,8 @@ describe("AI tenant self-read generated operation facade", () => {
 
     await expect(aiTenantApi.getDashboardSummary({ date_from: "2026-08-01", date_to: "2026-08-02" })).resolves.toMatchObject({
       total_requests: 10,
+      net_tenant_payable_usd: 0, net_user_charged_usd: 0,
+      total_tenant_refunded_usd: 2, total_user_refunded_usd: 5,
       avg_latency_ms: 12
     });
     expect(mocks.request.mock.calls[0]?.[0]).toMatchObject({

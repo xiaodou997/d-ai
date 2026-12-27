@@ -7744,6 +7744,16 @@ export interface components {
              */
             failed_count: number;
             /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的用户净扣款（USD）
+             */
+            net_user_charged_usd: number;
+            /**
              * Format: int64
              * @description 输入 token 数
              */
@@ -7882,6 +7892,16 @@ export interface components {
              */
             failed_requests: number;
             /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的用户净扣款（USD）
+             */
+            net_user_charged_usd: number;
+            /**
              * Format: int64
              * @description 时间窗口内新增租户数
              */
@@ -7937,6 +7957,11 @@ export interface components {
              */
             total_tenant_payable_usd: number;
             /**
+             * Format: double
+             * @description 按原请求时间归属的租户退款额（USD）
+             */
+            total_tenant_refunded_usd: number;
+            /**
              * Format: int64
              * @description 总 token 数
              */
@@ -7951,10 +7976,20 @@ export interface components {
              * @description 用户零售应收USD 金额
              */
             total_user_payable_usd: number;
+            /**
+             * Format: double
+             * @description 按原请求时间归属的用户退款额（USD）
+             */
+            total_user_refunded_usd: number;
         };
         DashboardTopModelDTO: {
             /** @description 模型编码 */
             model_code: string;
+            /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
             /**
              * Format: int64
              * @description 请求数
@@ -7983,6 +8018,11 @@ export interface components {
             total: number;
         };
         DashboardTopTenantDTO: {
+            /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
             /**
              * Format: int64
              * @description 请求数
@@ -9405,6 +9445,11 @@ export interface components {
             health_status: string;
             /** Format: int64 */
             last_requested_at?: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
             /** Format: int64 */
             prompt_tokens: number;
             provider_code: string;
@@ -9472,6 +9517,16 @@ export interface components {
             gross_margin_rate?: number;
             /** Format: double */
             gross_margin_usd: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的用户净扣款（USD）
+             */
+            net_user_charged_usd: number;
             /** Format: int64 */
             new_tenants: number;
             /** Format: int64 */
@@ -9494,10 +9549,20 @@ export interface components {
             total_requests: number;
             /** Format: double */
             total_tenant_payable_usd: number;
+            /**
+             * Format: double
+             * @description 按原请求时间归属的租户退款额（USD）
+             */
+            total_tenant_refunded_usd: number;
             /** Format: int64 */
             total_tokens: number;
             /** Format: double */
             total_user_charged_usd: number;
+            /**
+             * Format: double
+             * @description 按原请求时间归属的用户退款额（USD）
+             */
+            total_user_refunded_usd: number;
         };
         OverviewTrendDTO: {
             /** Format: int64 */
@@ -9517,6 +9582,16 @@ export interface components {
             date: string;
             /** Format: int64 */
             failed_count: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的用户净扣款（USD）
+             */
+            net_user_charged_usd: number;
             /** Format: int64 */
             prompt_tokens: number;
             /** Format: int64 */
@@ -13284,6 +13359,16 @@ export interface components {
             /** @description 模型编码 */
             model_code: string;
             /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的用户净扣款（USD）
+             */
+            net_user_charged_usd: number;
+            /**
              * Format: int64
              * @description 请求数
              */
@@ -13411,6 +13496,11 @@ export interface components {
              * @description 最近请求时间，Unix 毫秒
              */
             last_requested_at?: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的租户净扣款（USD）
+             */
+            net_tenant_payable_usd: number;
             /** @description 请求时上游资源编码快照 */
             provider_code: string;
             /**
@@ -13478,6 +13568,11 @@ export interface components {
              * @description 最近请求时间，Unix 毫秒
              */
             last_requested_at?: number;
+            /**
+             * Format: double
+             * @description 扣除退款后的用户净扣款（USD）
+             */
+            net_user_charged_usd: number;
             /**
              * Format: int64
              * @description 请求数

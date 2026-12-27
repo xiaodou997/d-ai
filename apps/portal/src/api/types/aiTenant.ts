@@ -303,6 +303,10 @@ export interface TenantAiDashboardSummary {
   total_user_payable_usd: number;
   total_user_charged_usd: number;
   avg_latency_ms: number;
+  total_tenant_refunded_usd: number;
+  total_user_refunded_usd: number;
+  net_tenant_payable_usd: number;
+  net_user_charged_usd: number;
 }
 
 export interface TenantAiDashboardTopModel {
@@ -310,6 +314,7 @@ export interface TenantAiDashboardTopModel {
   request_count: number;
   total_tokens: number;
   total_tenant_payable_usd: number;
+  net_tenant_payable_usd: number;
 }
 
 export interface TenantAiDashboardTopModelsOutputBody {

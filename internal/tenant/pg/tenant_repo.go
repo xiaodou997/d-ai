@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"xiaodou/dai/internal/billing"
+	billingpg "xiaodou/dai/internal/billing/pg"
 	tenantports "xiaodou/dai/internal/tenant/ports"
 )
 
@@ -311,9 +312,8 @@ func (r *TenantRepo) GetTenantOverviewStats(ctx context.Context, tenantID string
 	}
 
 	behaviorBase := `
-		FROM tenant_usage_projection
+		FROM (` + billingpg.NetSettledUsageSQL + `) net
 		WHERE tenant_id = $1
-		  AND billing_status = 'settled'
 	`
 	behaviorArgs := []any{tenantID}
 	argIdx := 2
@@ -373,18 +373,18 @@ func (r *TenantRepo) GetUserConsumptionRanking(ctx context.Context, tenantID str
 	query := `
 		SELECT
 			e.user_id,
-			e.username,
+			COALESCE(NULLIF(u.username,''),'已删除用户'),
 			SUM(COALESCE(e.user_charged, 0)) AS credits,
 			COUNT(*) AS transaction_count,
 			SUM(SUM(COALESCE(e.user_charged, 0))) OVER () AS total_credits
-		FROM tenant_usage_projection e
+		FROM (` + billingpg.NetSettledUsageSQL + `) e
+		LEFT JOIN user_admin_end_user_projection u ON u.user_id=e.user_id AND u.tenant_id=e.tenant_id
 		WHERE e.tenant_id = $1
-		  AND e.billing_status = 'settled'
 		  AND e.user_id IS NOT NULL
 		  AND COALESCE(e.user_charged, 0) > 0
 		  AND ($2::timestamptz IS NULL OR e.created_at >= $2::timestamptz)
 		  AND ($3::timestamptz IS NULL OR e.created_at < $3::timestamptz)
-		GROUP BY e.user_id, e.username
+		GROUP BY e.user_id, u.username
 		ORDER BY credits DESC, transaction_count DESC, e.user_id
 		LIMIT $4
 	`
@@ -419,8 +419,8 @@ func (r *TenantRepo) GetClientConsumption(ctx context.Context, tenantID string, 
 				COALESCE(dt.request_source, '') AS client_id,
 				COALESCE(NULLIF(dt.request_source, ''), 'D-AI') AS client_name,
 				SUM(COALESCE(dt.user_charged, 0)) AS credits
-			FROM tenant_usage_projection dt
-			WHERE dt.tenant_id = $1 AND dt.billing_status = 'settled'
+			FROM (` + billingpg.NetSettledUsageSQL + `) dt
+			WHERE dt.tenant_id = $1
 			  AND ($2::timestamptz IS NULL OR dt.created_at >= $2::timestamptz)
 			  AND ($3::timestamptz IS NULL OR dt.created_at < $3::timestamptz)
 			GROUP BY dt.request_source

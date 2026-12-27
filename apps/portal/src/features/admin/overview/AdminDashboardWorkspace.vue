@@ -11,7 +11,7 @@ import OverviewQualityStrip from "./OverviewQualityStrip.vue";
 import OverviewRangeControls from "./OverviewRangeControls.vue";
 import OverviewTrendChart from "./OverviewTrendChart.vue";
 import { useAdminOverviewSnapshot } from "./useAdminOverviewSnapshot";
-import { formatNumber, formatUSDStat, rateText, trendLabels } from "./overviewUtils";
+import { chargesHint, formatNumber, formatUSDStat, rateText, trendLabels } from "./overviewUtils";
 
 const data = useAdminOverviewSnapshot("dashboard", "24h");
 const { selectedRangeId, selectedRange, snapshot, loading, lastUpdatedAt, error, refresh, changeRange } = data;
@@ -23,11 +23,11 @@ const failedSections = computed(() => error.value ? ["summary" as const] : []);
 
 const modelColumns: DsTableColumn[] = [
   { key: "model_code", title: "模型" }, { key: "request_count", title: "请求", width: 100, align: "right" },
-  { key: "total_tokens", title: "Token", width: 100, align: "right" }, { key: "total_tenant_payable_usd", title: "应收", width: 100, align: "right" }
+  { key: "total_tokens", title: "Token", width: 100, align: "right" }, { key: "total_tenant_payable_usd", title: "净额", width: 100, align: "right" }
 ];
 const tenantColumns: DsTableColumn[] = [
   { key: "tenant_id", title: "租户" }, { key: "request_count", title: "请求", width: 100, align: "right" },
-  { key: "total_tokens", title: "Token", width: 100, align: "right" }, { key: "total_tenant_payable_usd", title: "应收", width: 100, align: "right" }
+  { key: "total_tokens", title: "Token", width: 100, align: "right" }, { key: "total_tenant_payable_usd", title: "净额", width: 100, align: "right" }
 ];
 
 const tenantLabels = computed(() => snapshot.value.included?.tenants ?? {});
@@ -53,8 +53,8 @@ onMounted(() => { void refresh(); });
           <DsMetricCard label="活跃用户" :value="formatNumber(summary.active_users)" :hint="`${selectedRange.label}内有请求`" />
           <DsMetricCard label="请求总量" :value="formatNumber(summary.total_requests)" :hint="`成功 ${formatNumber(summary.successful_requests)}`" />
           <DsMetricCard label="Token 使用量" :value="formatNumber(summary.total_tokens)" hint="输入、输出与缓存合计" />
-          <DsMetricCard label="租户应收" :value="formatUSDStat(summary.total_tenant_payable_usd)" hint="平台结算收入" />
-          <DsMetricCard label="毛利" :value="formatUSDStat(summary.gross_margin_usd)" :hint="`毛利率 ${rateText(summary.gross_margin_usd, summary.total_tenant_payable_usd)}`" />
+          <DsMetricCard label="租户净扣款" :value="formatUSDStat(summary.net_tenant_payable_usd)" :hint="chargesHint(summary.total_tenant_payable_usd, summary.total_tenant_refunded_usd)" />
+          <DsMetricCard label="参考毛利" :value="formatUSDStat(summary.gross_margin_usd)" :hint="`参考毛利率 ${rateText(summary.gross_margin_usd, summary.net_tenant_payable_usd)}`" />
         </PortalMetricGrid>
 
         <OverviewQualityStrip :summary="summary" />
@@ -67,7 +67,7 @@ onMounted(() => { void refresh(); });
               { label: 'Token', values: snapshot.trends.map((item) => item.total_tokens), color: 'var(--ds-info)' }
             ]" :value-formatter="formatNumber" />
             <div class="trend-divider">应收趋势</div>
-            <OverviewTrendChart :labels="trendLabels(snapshot.trends)" :series="[{ label: '租户应收', values: snapshot.trends.map((item) => item.tenant_payable_usd), color: 'var(--ds-info)' }]" :value-formatter="formatUSDStat" />
+            <OverviewTrendChart :labels="trendLabels(snapshot.trends)" :series="[{ label: '租户净扣款', values: snapshot.trends.map((item) => item.net_tenant_payable_usd), color: 'var(--ds-info)' }]" :value-formatter="formatUSDStat" />
           </PortalContentCard>
           <PortalContentCard title="运营信号" description="优先展示值得运营跟进的规模和质量变化。">
             <div class="signal-list">
@@ -85,7 +85,7 @@ onMounted(() => { void refresh(); });
             <DsTable v-if="models.length" :columns="modelColumns" :rows="models.slice(0, 8)" row-key="model_code" :frame="false">
               <template #cell-request_count="{ row }">{{ formatNumber(row.request_count) }}</template>
               <template #cell-total_tokens="{ row }">{{ formatNumber(row.total_tokens) }}</template>
-              <template #cell-total_tenant_payable_usd="{ row }">{{ formatUSDStat(row.total_tenant_payable_usd) }}</template>
+              <template #cell-total_tenant_payable_usd="{ row }">{{ formatUSDStat(row.net_tenant_payable_usd) }}</template>
             </DsTable>
             <DsEmpty v-else title="暂无模型数据" description="当前时间范围内没有可分析的调用记录。" />
           </PortalContentCard>
@@ -94,7 +94,7 @@ onMounted(() => { void refresh(); });
               <template #cell-tenant_id="{ row }">{{ tenantLabel(row.tenant_id) }}</template>
               <template #cell-request_count="{ row }">{{ formatNumber(row.request_count) }}</template>
               <template #cell-total_tokens="{ row }">{{ formatNumber(row.total_tokens) }}</template>
-              <template #cell-total_tenant_payable_usd="{ row }">{{ formatUSDStat(row.total_tenant_payable_usd) }}</template>
+              <template #cell-total_tenant_payable_usd="{ row }">{{ formatUSDStat(row.net_tenant_payable_usd) }}</template>
             </DsTable>
             <DsEmpty v-else title="暂无租户数据" description="当前时间范围内没有可分析的租户调用记录。" />
           </PortalContentCard>

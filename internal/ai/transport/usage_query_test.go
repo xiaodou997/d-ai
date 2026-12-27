@@ -39,8 +39,8 @@ type usageQueryReaderStub struct {
 	userSummary     domain.UserUsageSummary
 }
 
-func (s *usageQueryReaderStub) DailyTrend(_ context.Context, dateFrom, dateTo *time.Time) ([]domain.DailyTrendRow, error) {
-	s.dailyFrom, s.dailyTo = dateFrom, dateTo
+func (s *usageQueryReaderStub) DailyTrend(_ context.Context, f domain.DashboardFilter) ([]domain.DailyTrendRow, error) {
+	s.dailyFrom, s.dailyTo = f.DateFrom, f.DateTo
 	return s.dailyRows, nil
 }
 

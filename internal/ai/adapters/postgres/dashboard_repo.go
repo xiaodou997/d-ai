@@ -48,6 +48,8 @@ func (r *DashboardRepo) Summary(ctx context.Context, f domain.DashboardFilter) (
 		NewUsers:                row.NewUsers,
 		TotalCatalogBaseMicro:   row.TotalCatalogBase,
 		TotalTenantPayableMicro: row.TotalTenantPayable,
+		TenantRefundedMicro:     row.TenantRefunded,
+		UserRefundedMicro:       row.UserRefunded,
 		TotalRetailBaseMicro:    row.TotalRetailBase,
 		TotalUserPayableMicro:   row.TotalUserPayable,
 		TotalUserChargedMicro:   row.TotalUserCharged,
@@ -78,6 +80,7 @@ func (r *DashboardRepo) TopModels(ctx context.Context, f domain.DashboardFilter,
 			RequestCount:            row.RequestCount,
 			TotalTokens:             row.TotalTokens,
 			TotalTenantPayableMicro: row.TotalCost,
+			TenantRefundedMicro:     row.TenantRefunded,
 		})
 	}
 	return out, nil
@@ -102,6 +105,7 @@ func (r *DashboardRepo) TopTenants(ctx context.Context, f domain.DashboardFilter
 			RequestCount:            row.RequestCount,
 			TotalTokens:             row.TotalTokens,
 			TotalTenantPayableMicro: row.TotalCost,
+			TenantRefundedMicro:     row.TenantRefunded,
 		})
 	}
 	return out, nil

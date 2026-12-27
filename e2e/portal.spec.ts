@@ -929,6 +929,10 @@ test("tenant finance cockpit surfaces operating conclusions and action panels", 
 
   await expect(page.getByRole("heading", { name: "经营分析" })).toBeVisible();
   await expect(page.getByText("本期经营结论", { exact: true })).toBeVisible();
+  await expect(page.getByText("原扣 $86.40 · 已退 $0.40", { exact: true })).toBeVisible();
+  await expect(page.getByText("原扣 $71.20 · 已退 $0.20", { exact: true })).toBeVisible();
+  await expect(page.locator(".finance-hero__numbers")).toContainText("$86.00");
+  await expect(page.locator(".finance-hero__numbers")).toContainText("$71.00");
   await expect(page.getByText("服务额度安全垫", { exact: true })).toBeVisible();
   await expect(page.getByText("用户资金健康", { exact: true })).toBeVisible();
   await expect(page.getByText("需要关注", { exact: true })).toBeVisible();
@@ -1470,6 +1474,7 @@ function fixtureFor(path: string, method: string, state: MockState): unknown {
         total_prompt_tokens: 80, total_completion_tokens: 20, cache_read_tokens: 0, cache_write_tokens: 0,
         active_tenants: 1, active_users: 1, active_accounts: 1, new_tenants: 0, new_users: 0,
         total_catalog_base_usd: 1, total_tenant_payable_usd: 2, total_user_charged_usd: 3,
+        net_tenant_payable_usd: 2, net_user_charged_usd: 3, total_tenant_refunded_usd: 0, total_user_refunded_usd: 0,
         gross_margin_usd: 1, avg_request_total_ms: 100, p95_request_total_ms: 120,
         avg_first_response_byte_ms: 50, p95_first_response_byte_ms: 60
       },
@@ -1551,15 +1556,17 @@ function fixtureFor(path: string, method: string, state: MockState): unknown {
       total_retail_base_usd: 96.8,
       total_user_payable_usd: 92.1,
       total_user_charged_usd: 86.4,
+      total_user_refunded_usd: 0.4, total_tenant_refunded_usd: 0.2,
+      net_user_charged_usd: 86, net_tenant_payable_usd: 71,
       avg_latency_ms: 640
     };
   }
   if (path === "/api/v1/tenants/me/dashboard/top-models") {
     return {
       items: [
-        { model_code: "gpt-5-mini", request_count: 92, total_tokens: 1_320_000, total_tenant_payable_usd: 38.4 },
-        { model_code: "claude-sonnet", request_count: 54, total_tokens: 940_000, total_tenant_payable_usd: 21.6 },
-        { model_code: "gemini-2.5-pro", request_count: 40, total_tokens: 580_000, total_tenant_payable_usd: 11.2 }
+        { model_code: "gpt-5-mini", request_count: 92, total_tokens: 1_320_000, total_tenant_payable_usd: 38.4, net_tenant_payable_usd: 38.2 },
+        { model_code: "claude-sonnet", request_count: 54, total_tokens: 940_000, total_tenant_payable_usd: 21.6, net_tenant_payable_usd: 21.6 },
+        { model_code: "gemini-2.5-pro", request_count: 40, total_tokens: 580_000, total_tenant_payable_usd: 11.2, net_tenant_payable_usd: 11.2 }
       ],
       total: 3
     };

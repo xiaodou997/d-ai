@@ -67,6 +67,10 @@ type dashboardSummaryDTO struct {
 	AvgFirstResponseByteMs float64  `json:"avg_first_response_byte_ms" doc:"平均首个响应字节耗时，毫秒"`
 	P95RequestTotalMs      *float64 `json:"p95_request_total_ms,omitempty" doc:"P95 总耗时，毫秒"`
 	P95FirstResponseByteMs *float64 `json:"p95_first_response_byte_ms,omitempty" doc:"P95 首个响应字节耗时，毫秒"`
+	TotalTenantRefundedUSD float64  `json:"total_tenant_refunded_usd" doc:"按原请求时间归属的租户退款额（USD）"`
+	NetTenantPayableUSD    float64  `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
+	TotalUserRefundedUSD   float64  `json:"total_user_refunded_usd" doc:"按原请求时间归属的用户退款额（USD）"`
+	NetUserChargedUSD      float64  `json:"net_user_charged_usd" doc:"扣除退款后的用户净扣款（USD）"`
 }
 
 type dashboardSummaryOutput struct {
@@ -78,6 +82,7 @@ type dashboardTopModelDTO struct {
 	RequestCount          int64   `json:"request_count" doc:"请求数"`
 	TotalTokens           int64   `json:"total_tokens" doc:"总 token 数"`
 	TotalTenantPayableUSD float64 `json:"total_tenant_payable_usd" doc:"租户扣费USD 金额"`
+	NetTenantPayableUSD   float64 `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
 }
 
 type dashboardTopModelsOutput struct {
@@ -92,6 +97,7 @@ type dashboardTopTenantDTO struct {
 	RequestCount          int64   `json:"request_count" doc:"请求数"`
 	TotalTokens           int64   `json:"total_tokens" doc:"总 token 数"`
 	TotalTenantPayableUSD float64 `json:"total_tenant_payable_usd" doc:"租户扣费USD 金额"`
+	NetTenantPayableUSD   float64 `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
 }
 
 type dashboardTopTenantsOutput struct {
@@ -276,6 +282,10 @@ func dashboardLimitFromInput(limit int32) (int32, error) {
 
 func dashboardSummaryToDTO(s domain.DashboardSummary) dashboardSummaryDTO {
 	return dashboardSummaryDTO{
+		TotalTenantRefundedUSD: moneyfmt.MicroToUSD(s.TenantRefundedMicro),
+		NetTenantPayableUSD:    moneyfmt.MicroToUSD(s.NetTenantMicro()),
+		TotalUserRefundedUSD:   moneyfmt.MicroToUSD(s.UserRefundedMicro),
+		NetUserChargedUSD:      moneyfmt.MicroToUSD(s.NetUserMicro()),
 		TotalRequests:          s.TotalRequests,
 		SuccessfulRequests:     s.SuccessfulRequests,
 		FailedRequests:         s.FailedRequests,
@@ -308,6 +318,7 @@ func float64Ptr(value float64) *float64 { return &value }
 
 func dashboardTopModelToDTO(model domain.DashboardTopModel) dashboardTopModelDTO {
 	return dashboardTopModelDTO{
+		NetTenantPayableUSD:   moneyfmt.MicroToUSD(model.TotalTenantPayableMicro - model.TenantRefundedMicro),
 		ModelCode:             model.ModelCode,
 		RequestCount:          model.RequestCount,
 		TotalTokens:           model.TotalTokens,
@@ -317,6 +328,7 @@ func dashboardTopModelToDTO(model domain.DashboardTopModel) dashboardTopModelDTO
 
 func dashboardTopTenantToDTO(tenant domain.DashboardTopTenant) dashboardTopTenantDTO {
 	return dashboardTopTenantDTO{
+		NetTenantPayableUSD:   moneyfmt.MicroToUSD(tenant.TotalTenantPayableMicro - tenant.TenantRefundedMicro),
 		TenantID:              tenant.TenantID,
 		RequestCount:          tenant.RequestCount,
 		TotalTokens:           tenant.TotalTokens,

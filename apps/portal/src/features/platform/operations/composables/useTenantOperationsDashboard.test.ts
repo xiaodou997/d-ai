@@ -54,6 +54,8 @@ const financialSummary = {
   total_retail_base_usd: 8,
   total_user_payable_usd: 9,
   total_user_charged_usd: 8.5,
+  net_user_charged_usd: 8.5, net_tenant_payable_usd: 6.5,
+  total_user_refunded_usd: 0, total_tenant_refunded_usd: 0,
   avg_latency_ms: 420
 };
 
@@ -127,6 +129,21 @@ describe("useTenantOperationsDashboard", () => {
     wrapper.unmount();
   });
 
+  it("shows original charges, returns and zero net when a request was fully refunded", async () => {
+    apiMocks.getDashboardSummary.mockResolvedValue({
+      ...financialSummary, total_user_refunded_usd: 8.5, total_tenant_refunded_usd: 6.5,
+      net_user_charged_usd: 0, net_tenant_payable_usd: 0
+    });
+    const { finance, wrapper } = mountDashboard();
+    await flushPromises();
+    expect(finance.userRevenue.value).toBe(0);
+    expect(finance.platformCost.value).toBe(0);
+    expect(finance.headline.value).toContain("已全部退回");
+    expect(finance.financeMetrics.value[0]).toMatchObject({ value: "$0.00", hint: "原扣 $8.50 · 已退 $8.50" });
+    expect(finance.financeMetrics.value[1]).toMatchObject({ value: "$0.00", hint: "原扣 $6.50 · 已退 $6.50" });
+    wrapper.unmount();
+  });
+
   it("keeps unavailable settlement data distinct from a real zero cost", async () => {
     const error = new Error("dashboard unavailable");
     apiMocks.getDashboardSummary.mockRejectedValue(error);
@@ -148,6 +165,7 @@ describe("useTenantOperationsDashboard", () => {
     apiMocks.getDashboardSummary.mockResolvedValue({
       ...financialSummary,
       total_user_charged_usd: 0,
+      net_user_charged_usd: 0, net_tenant_payable_usd: 0,
       total_tenant_payable_usd: 0
     });
 

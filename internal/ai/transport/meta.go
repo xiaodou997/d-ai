@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -322,7 +321,7 @@ type DashboardQueryReader interface {
 // The dedicated UserUsageLogReader remains separate for the restricted user
 // log projection.
 type UsageQueryReader interface {
-	DailyTrend(ctx context.Context, dateFrom, dateTo *time.Time) ([]domain.DailyTrendRow, error)
+	DailyTrend(ctx context.Context, f domain.DashboardFilter) ([]domain.DailyTrendRow, error)
 	ListLogs(ctx context.Context, filter domain.UsageFilter, limit, offset int32) (domain.UsageLogPage, error)
 	GetLogDetail(ctx context.Context, requestID string) (domain.UsageLogDetail, error)
 	Summary(ctx context.Context, filter domain.UsageSummaryFilter) ([]domain.UsageSummaryRow, error)

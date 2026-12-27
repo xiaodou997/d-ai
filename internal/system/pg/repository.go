@@ -123,9 +123,8 @@ func (r *SystemRepository) GetConsumptionTrend(ctx context.Context, params syste
 	rows, err := r.pool.Query(ctx, `
 		SELECT date_trunc('day', created_at) AS day_bucket,
 		       SUM(COALESCE(tenant_payable, 0) + COALESCE(user_charged, 0)) AS total
-		FROM system_usage_projection
-		WHERE billing_status = 'settled'
-		  AND ($1::timestamptz IS NULL OR created_at >= $1::timestamptz)
+		FROM (`+billingpg.NetSettledUsageSQL+`) net
+		WHERE ($1::timestamptz IS NULL OR created_at >= $1::timestamptz)
 		  AND ($2::timestamptz IS NULL OR created_at < $2::timestamptz)
 		  AND ($3::text IS NULL OR tenant_id = $3::text)
 		  AND ($4::bigint IS NULL OR
@@ -155,9 +154,8 @@ func (r *SystemRepository) GetResourceStatistics(ctx context.Context, params sys
 		SELECT COALESCE(dt.request_source, '') AS client_id,
 		       COALESCE(NULLIF(dt.request_source, ''), 'D-AI') AS client_name,
 		       SUM(COALESCE(dt.tenant_payable, 0) + COALESCE(dt.user_charged, 0)) AS total
-		FROM system_usage_projection dt
-		WHERE dt.billing_status = 'settled'
-		  AND ($1::timestamptz IS NULL OR dt.created_at >= $1::timestamptz)
+		FROM (`+billingpg.NetSettledUsageSQL+`) dt
+		WHERE ($1::timestamptz IS NULL OR dt.created_at >= $1::timestamptz)
 		  AND ($2::timestamptz IS NULL OR dt.created_at < $2::timestamptz)
 		  AND ($3::text IS NULL OR dt.tenant_id = $3::text)
 		GROUP BY dt.request_source ORDER BY total DESC

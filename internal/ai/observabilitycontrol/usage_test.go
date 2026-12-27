@@ -61,9 +61,9 @@ func (m *usageRepoStub) UserRanking(ctx context.Context, f domain.UsageSummaryFi
 func (m *usageRepoStub) UserSummary(ctx context.Context, tenantID, userID, requestSource string) (domain.UserUsageSummary, error) {
 	return domain.UserUsageSummary{}, m.err
 }
-func (m *usageRepoStub) DailyTrend(ctx context.Context, dateFrom, dateTo *time.Time) ([]domain.DailyTrendRow, error) {
-	m.gotDateFrom = dateFrom
-	m.gotDateTo = dateTo
+func (m *usageRepoStub) DailyTrend(ctx context.Context, f domain.DashboardFilter) ([]domain.DailyTrendRow, error) {
+	m.gotDateFrom = f.DateFrom
+	m.gotDateTo = f.DateTo
 	return nil, m.err
 }
 
@@ -149,7 +149,7 @@ func TestUsageDailyTrendPassThroughsWindow(t *testing.T) {
 	svc := NewUsageService(repo)
 	startAt := time.Unix(100, 0).UTC()
 	endAt := time.Unix(200, 0).UTC()
-	if _, err := svc.DailyTrend(context.Background(), &startAt, &endAt); err != nil {
+	if _, err := svc.DailyTrend(context.Background(), domain.DashboardFilter{DateFrom: &startAt, DateTo: &endAt}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if repo.gotDateFrom != &startAt || repo.gotDateTo != &endAt {

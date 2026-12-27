@@ -84,7 +84,7 @@ function handleRangeChange(rangeId: string) {
 
         <footer class="finance-footnote">
           <span class="finance-footnote__icon"><CircleAlert :size="14" /></span>
-          <span>口径说明：D-AI 可归因收入来自系统内实际扣款，平台服务成本来自租户结算；外部 API 和租户自有平台的收入不在本页统计。</span>
+          <span>用量按请求时间统计，净额已扣除对应退款。资金流水按实际入账或退款时间记录。本页仅包含系统内交易。</span>
           <button type="button" @click="goTo('/tenant/account?tab=ledger')">查看原始流水 <ArrowRight :size="13" /></button>
         </footer>
       </div>

@@ -2,7 +2,6 @@ package observabilitycontrol
 
 import (
 	"context"
-	"time"
 
 	"xiaodou/dai/internal/ai/domain"
 )
@@ -25,7 +24,7 @@ type UsageRepository interface {
 	UpstreamSummary(ctx context.Context, f domain.UsageSummaryFilter) ([]domain.UsageUpstreamSummaryRow, error)
 	UserRanking(ctx context.Context, f domain.UsageSummaryFilter, limit int32) ([]domain.UsageUserRankingRow, error)
 	UserSummary(ctx context.Context, tenantID, userID, requestSource string) (domain.UserUsageSummary, error)
-	DailyTrend(ctx context.Context, dateFrom, dateTo *time.Time) ([]domain.DailyTrendRow, error)
+	DailyTrend(ctx context.Context, f domain.DashboardFilter) ([]domain.DailyTrendRow, error)
 }
 
 type UsageService struct {
@@ -95,6 +94,6 @@ func (s *UsageService) UserSummary(ctx context.Context, tenantID, userID, reques
 	return s.repo.UserSummary(ctx, tenantID, userID, requestSource)
 }
 
-func (s *UsageService) DailyTrend(ctx context.Context, dateFrom, dateTo *time.Time) ([]domain.DailyTrendRow, error) {
-	return s.repo.DailyTrend(ctx, dateFrom, dateTo)
+func (s *UsageService) DailyTrend(ctx context.Context, f domain.DashboardFilter) ([]domain.DailyTrendRow, error) {
+	return s.repo.DailyTrend(ctx, f)
 }

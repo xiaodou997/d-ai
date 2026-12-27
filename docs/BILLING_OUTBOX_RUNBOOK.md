@@ -21,4 +21,6 @@ schema 42 已删除旧 `bill_charge_outbox`、消费日志幂等及 billing wind
 
 退款使用 `/api/v2/billing/settlements/{requestID}/refund`，由管理员填写原因；重复调用返回同一结果，不重复退款。请求诊断过期不影响 365 天内的逐笔退款，过期补偿使用独立余额调整。
 
+使用记录保留原始扣款，经营汇总的 `total_user_charged_usd` 与 `total_tenant_payable_usd` 同样保留原额。对应的 `total_user_refunded_usd` 与 `total_tenant_refunded_usd` 表示这些请求已经退还的金额。`net_user_charged_usd` 和 `net_tenant_payable_usd` 在微美元整数上先扣除退款再换算。跨月退款会重算原请求所在期间的净额，退款产生的反向流水保留在实际退款时间。平台参考毛利按租户净扣款减去上游参考成本计算，退款不抹除上游用量与参考成本。
+
 停机升级、资产快照、独立备份和回滚边界见 [请求与账本切换手册](REQUEST_LEDGER_CUTOVER.md)。2026-09-14 不执行生产维护。

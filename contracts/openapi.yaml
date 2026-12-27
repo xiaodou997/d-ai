@@ -3032,6 +3032,14 @@ components:
           description: 失败请求数
           format: int64
           type: integer
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
+        net_user_charged_usd:
+          description: 扣除退款后的用户净扣款（USD）
+          format: double
+          type: number
         prompt_tokens:
           description: 输入 token 数
           format: int64
@@ -3076,6 +3084,8 @@ components:
         - avg_latency_ms
         - avg_request_total_ms
         - avg_first_response_byte_ms
+        - net_tenant_payable_usd
+        - net_user_charged_usd
       type: object
     DashboardAlertsOutputBody:
       additionalProperties: false
@@ -3220,6 +3230,14 @@ components:
           description: 失败请求数
           format: int64
           type: integer
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
+        net_user_charged_usd:
+          description: 扣除退款后的用户净扣款（USD）
+          format: double
+          type: number
         new_tenants:
           description: 时间窗口内新增租户数
           format: int64
@@ -3264,6 +3282,10 @@ components:
           description: 平台向租户结算的USD 金额
           format: double
           type: number
+        total_tenant_refunded_usd:
+          description: 按原请求时间归属的租户退款额（USD）
+          format: double
+          type: number
         total_tokens:
           description: 总 token 数
           format: int64
@@ -3274,6 +3296,10 @@ components:
           type: number
         total_user_payable_usd:
           description: 用户零售应收USD 金额
+          format: double
+          type: number
+        total_user_refunded_usd:
+          description: 按原请求时间归属的用户退款额（USD）
           format: double
           type: number
       required:
@@ -3291,6 +3317,10 @@ components:
         - avg_latency_ms
         - avg_request_total_ms
         - avg_first_response_byte_ms
+        - total_tenant_refunded_usd
+        - net_tenant_payable_usd
+        - total_user_refunded_usd
+        - net_user_charged_usd
       type: object
     DashboardTopModelDTO:
       additionalProperties: false
@@ -3298,6 +3328,10 @@ components:
         model_code:
           description: 模型编码
           type: string
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
         request_count:
           description: 请求数
           format: int64
@@ -3315,6 +3349,7 @@ components:
         - request_count
         - total_tokens
         - total_tenant_payable_usd
+        - net_tenant_payable_usd
       type: object
     DashboardTopModelsOutputBody:
       additionalProperties: false
@@ -3342,6 +3377,10 @@ components:
     DashboardTopTenantDTO:
       additionalProperties: false
       properties:
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
         request_count:
           description: 请求数
           format: int64
@@ -3362,6 +3401,7 @@ components:
         - request_count
         - total_tokens
         - total_tenant_payable_usd
+        - net_tenant_payable_usd
       type: object
     DashboardTopTenantsOutputBody:
       additionalProperties: false
@@ -6227,6 +6267,10 @@ components:
         last_requested_at:
           format: int64
           type: integer
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
         prompt_tokens:
           format: int64
           type: integer
@@ -6268,6 +6312,7 @@ components:
         - catalog_base_usd
         - tenant_payable_usd
         - health_status
+        - net_tenant_payable_usd
       type: object
     OverviewSnapshotMeta:
       additionalProperties: false
@@ -6385,6 +6430,14 @@ components:
         gross_margin_usd:
           format: double
           type: number
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
+        net_user_charged_usd:
+          description: 扣除退款后的用户净扣款（USD）
+          format: double
+          type: number
         new_tenants:
           format: int64
           type: integer
@@ -6418,10 +6471,18 @@ components:
         total_tenant_payable_usd:
           format: double
           type: number
+        total_tenant_refunded_usd:
+          description: 按原请求时间归属的租户退款额（USD）
+          format: double
+          type: number
         total_tokens:
           format: int64
           type: integer
         total_user_charged_usd:
+          format: double
+          type: number
+        total_user_refunded_usd:
+          description: 按原请求时间归属的用户退款额（USD）
           format: double
           type: number
       required:
@@ -6446,6 +6507,10 @@ components:
         - p95_request_total_ms
         - avg_first_response_byte_ms
         - p95_first_response_byte_ms
+        - total_tenant_refunded_usd
+        - net_tenant_payable_usd
+        - total_user_refunded_usd
+        - net_user_charged_usd
       type: object
     OverviewTrendDTO:
       additionalProperties: false
@@ -6476,6 +6541,14 @@ components:
         failed_count:
           format: int64
           type: integer
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
+        net_user_charged_usd:
+          description: 扣除退款后的用户净扣款（USD）
+          format: double
+          type: number
         prompt_tokens:
           format: int64
           type: integer
@@ -6510,6 +6583,8 @@ components:
         - avg_latency_ms
         - avg_request_total_ms
         - avg_first_response_byte_ms
+        - net_tenant_payable_usd
+        - net_user_charged_usd
       type: object
     PIIConfig:
       additionalProperties: false
@@ -13724,6 +13799,14 @@ components:
         model_code:
           description: 模型编码
           type: string
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
+        net_user_charged_usd:
+          description: 扣除退款后的用户净扣款（USD）
+          format: double
+          type: number
         request_count:
           description: 请求数
           format: int64
@@ -13776,6 +13859,8 @@ components:
         - total_user_payable_usd
         - total_user_charged_usd
         - total_quota_usd
+        - net_tenant_payable_usd
+        - net_user_charged_usd
       type: object
     UsageUnitSummaryOutputBody:
       additionalProperties: false
@@ -13889,6 +13974,10 @@ components:
           description: 最近请求时间，Unix 毫秒
           format: int64
           type: integer
+        net_tenant_payable_usd:
+          description: 扣除退款后的租户净扣款（USD）
+          format: double
+          type: number
         provider_code:
           description: 请求时上游资源编码快照
           type: string
@@ -13944,6 +14033,7 @@ components:
         - image_units
         - catalog_base_usd
         - tenant_payable_usd
+        - net_tenant_payable_usd
       type: object
     UsageUserRankingOutputBody:
       additionalProperties: false
@@ -13982,6 +14072,10 @@ components:
           description: 最近请求时间，Unix 毫秒
           format: int64
           type: integer
+        net_user_charged_usd:
+          description: 扣除退款后的用户净扣款（USD）
+          format: double
+          type: number
         request_count:
           description: 请求数
           format: int64
@@ -14012,6 +14106,7 @@ components:
         - failed_count
         - total_tokens
         - total_user_charged_usd
+        - net_user_charged_usd
       type: object
     UserAvailableModelDTO:
       additionalProperties: false

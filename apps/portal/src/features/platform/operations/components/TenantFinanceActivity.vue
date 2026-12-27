@@ -5,7 +5,9 @@ import { ArrowUpRight, Landmark, ShoppingBag } from "lucide-vue-next";
 import { DsTable, DsTag, type DsTableColumn } from "@/shared/ui";
 import type { TenantOperationsDashboard } from "../composables/useTenantOperationsDashboard";
 import type { TenantFinanceSummary } from "../composables/useTenantFinanceSummary";
-import { sourceLabel, formatUSD, formatMicroUSD, formatTime, ledgerAmountClass, ledgerAmount, ledgerType, ledgerNote } from "../financePresentation";
+import { formatUnitPriceUSD as formatUSD } from "@/shared/currency";
+import { chargeLabel } from "@/features/ai/usage/recordsApi";
+import { sourceLabel, formatMicroUSD, formatTime, ledgerAmountClass, ledgerAmount, ledgerType, ledgerNote } from "../financePresentation";
 
 const props = defineProps<{
   dashboard: Pick<TenantOperationsDashboard, "balanceLedger" | "ledgerLoading" | "recentConsumption" | "recentLoading">;
@@ -22,8 +24,9 @@ const recentUsageRows = computed(() =>
     user: record.user_id || "未知用户",
     model: record.model || "未命名模型",
     source: sourceLabel(record.source),
-    chargedUsd: (record.charge.user_charged_micro / 1_000_000) || 0,
-    payableUsd: ((record.charge.tenant_charged_micro || 0) / 1_000_000) || 0,
+    status: chargeLabel(record),
+    chargedUsd: record.charge.state === "refunded" ? 0 : (record.charge.user_charged_micro / 1_000_000) || 0,
+    payableUsd: record.charge.state === "refunded" ? 0 : ((record.charge.tenant_charged_micro || 0) / 1_000_000) || 0,
     createdAt: record.created_at
   }))
 );
@@ -40,8 +43,9 @@ const usageColumns: DsTableColumn[] = [
   { key: "user", title: "用户", width: 150 },
   { key: "model", title: "模型" },
   { key: "source", title: "来源", width: 110 },
-  { key: "charged", title: "用户扣款", width: 120, align: "right" },
-  { key: "payable", title: "平台成本", width: 120, align: "right" },
+  { key: "status", title: "结算状态", width: 118 },
+  { key: "charged", title: "用户净扣款", width: 120, align: "right" },
+  { key: "payable", title: "平台净成本", width: 120, align: "right" },
   { key: "createdAt", title: "时间", width: 145 }
 ];
 
@@ -58,7 +62,7 @@ function goTo(path: string) {
           <span class="finance-card__icon finance-card__icon--warning"><ShoppingBag :size="18" /></span>
           <div>
             <h2>最近用户消费</h2>
-            <p>{{ rangeLabel }}最新成功 AI 请求，方便快速核对计费结果。</p>
+            <p>{{ rangeLabel }}最近请求及结算状态，金额已扣除退款。</p>
           </div>
         </div>
         <button type="button" class="text-action" @click="goTo('/tenant/ai/usage')">查看全部 <ArrowUpRight :size="13" /></button>
@@ -69,7 +73,7 @@ function goTo(path: string) {
           :rows="recentUsageRows"
           row-key="id"
           :loading="dashboard.recentLoading.value"
-          empty-title="暂无成功消费记录"
+          empty-title="暂无消费记录"
           empty-description="当前时间范围内没有可核对的用户 AI 消费。"
           aria-label="最近用户消费"
         >

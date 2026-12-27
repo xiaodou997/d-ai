@@ -17,7 +17,7 @@ const columns: DsTableColumn[] = [
   { key: "success_rate", title: "成功率", width: 90, align: "right", mono: true },
   { key: "cache_rate", title: "缓存率", width: 90, align: "right", mono: true },
   { key: "total_tokens", title: "Token", width: 100, align: "right", mono: true },
-  { key: "tenant_payable_usd", title: "应收", width: 100, align: "right", mono: true }
+  { key: "tenant_payable_usd", title: "净额", width: 100, align: "right", mono: true }
 ];
 
 const rows = computed(() => props.accounts.slice(0, props.limit).map((row) => ({ ...row, __row_key: `${row.target_kind}:${row.target_id}` })));
@@ -34,7 +34,7 @@ function tone(rate?: number) { return rate != null && rate < 95 ? "warning" : "p
       <template #cell-success_rate="{ row }"><DsTag :tone="tone(row.success_rate)">{{ rateText(row.success_count, row.request_count) }}</DsTag></template>
       <template #cell-cache_rate="{ row }">{{ rateText(row.cache_read_tokens, row.prompt_tokens + row.cache_read_tokens) }}</template>
       <template #cell-total_tokens="{ row }">{{ formatNumber(row.total_tokens) }}</template>
-      <template #cell-tenant_payable_usd="{ row }">{{ formatUSDStat(row.tenant_payable_usd) }}</template>
+      <template #cell-tenant_payable_usd="{ row }">{{ formatUSDStat(row.net_tenant_payable_usd) }}</template>
     </DsTable>
     <DsEmpty v-else title="暂无账号产出" description="当前时间范围内还没有关联上游账号的请求。" />
   </PortalContentCard>

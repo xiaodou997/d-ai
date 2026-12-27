@@ -963,9 +963,11 @@ SELECT
   COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
   COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
   COALESCE(SUM(catalog_base), 0)::bigint AS total_catalog_base,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_tenant_payable,
   COALESCE(SUM(retail_base), 0)::bigint AS total_retail_base,
-	COALESCE(SUM(user_payable), 0)::bigint AS total_user_payable,
+  COALESCE(SUM(user_payable), 0)::bigint AS total_user_payable,
+  COALESCE(SUM(user_charged) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS user_refunded,
   COALESCE(SUM(user_charged), 0)::bigint AS total_user_charged,
   COALESCE(SUM(api_key_quota_cost), 0)::bigint AS total_quota_cost
 FROM ai_consumption_projection
@@ -1028,9 +1030,11 @@ SELECT
       AND (sqlc.narg('date_from')::timestamptz IS NULL OR a.created_at >= sqlc.narg('date_from')::timestamptz)
       AND (sqlc.narg('date_to')::timestamptz IS NULL OR a.created_at < sqlc.narg('date_to')::timestamptz)) AS new_users,
   COALESCE(SUM(catalog_base), 0)::bigint AS total_catalog_base,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_tenant_payable,
   COALESCE(SUM(retail_base), 0)::bigint AS total_retail_base,
   COALESCE(SUM(user_payable), 0)::bigint AS total_user_payable,
+  COALESCE(SUM(user_charged) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS user_refunded,
   COALESCE(SUM(user_charged), 0)::bigint AS total_user_charged,
   COALESCE(AVG(latency_ms) FILTER (WHERE request_status = 'success' AND latency_ms IS NOT NULL), 0)::double precision AS avg_latency_ms,
   COALESCE(AVG(request_total_ms) FILTER (WHERE request_status = 'success' AND request_total_ms IS NOT NULL), 0)::double precision AS avg_request_total_ms,
@@ -1049,6 +1053,7 @@ SELECT
   model_code,
   COUNT(*)::bigint AS request_count,
   COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_cost
 FROM ai_consumption_projection
 WHERE (sqlc.narg('tenant_id')::text IS NULL OR tenant_id = sqlc.narg('tenant_id'))
@@ -1065,6 +1070,7 @@ SELECT
   tenant_id,
   COUNT(*)::bigint AS request_count,
   COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_cost
 FROM ai_consumption_projection
 WHERE (sqlc.narg('tenant_id')::text IS NULL OR tenant_id = sqlc.narg('tenant_id'))

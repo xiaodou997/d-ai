@@ -380,6 +380,9 @@ function toLimitPolicies(value: LimitPoliciesTransport): TenantAiLimitPoliciesOu
 }
 
 function toDashboardSummary(value: DashboardSummaryTransport): TenantAiDashboardSummary {
+  if (!Number.isFinite(value.net_tenant_payable_usd) || !Number.isFinite(value.net_user_charged_usd)) {
+    throw new Error("缺少退款后的结算金额，请检查服务版本");
+  }
   return {
     total_requests: value.total_requests,
     successful_requests: value.successful_requests,
@@ -392,6 +395,10 @@ function toDashboardSummary(value: DashboardSummaryTransport): TenantAiDashboard
     total_retail_base_usd: value.total_retail_base_usd,
     total_user_payable_usd: value.total_user_payable_usd,
     total_user_charged_usd: value.total_user_charged_usd,
+    total_tenant_refunded_usd: value.total_tenant_refunded_usd,
+    total_user_refunded_usd: value.total_user_refunded_usd,
+    net_tenant_payable_usd: value.net_tenant_payable_usd,
+    net_user_charged_usd: value.net_user_charged_usd,
     avg_latency_ms: value.avg_latency_ms
   };
 }

@@ -223,7 +223,7 @@ func (r *AccountRepository) GetAccountStats(ctx context.Context, tenantID string
 			SELECT
 			  COALESCE(MAX(end_user_count), 0)::bigint,
 			  COALESCE(MAX(invite_code_count), 0)::bigint,
-			  COALESCE(MAX(user_deduction_micro), 0)::bigint
+			  COALESCE((SELECT sum(user_charged) FROM (`+NetSettledUsageSQL+`) net WHERE net.tenant_id=$1),0)::bigint
 			FROM system_account_stats_projection
 			WHERE tenant_id = $1
 		`, tenantID).Scan(&result.EndUserCount, &result.InviteCodeCount, &userDeductionMicro)

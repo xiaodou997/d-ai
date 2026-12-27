@@ -4,7 +4,8 @@ import { ArrowRight } from "lucide-vue-next";
 import { DsButton, DsTag } from "@/shared/ui";
 import type { TenantOperationsDashboard } from "../composables/useTenantOperationsDashboard";
 import type { TenantFinanceSummary } from "../composables/useTenantFinanceSummary";
-import { formatUSD, formatPercent, formatCount, formatCompactTokens } from "../financePresentation";
+import { formatUnitPriceUSD as formatUSD } from "@/shared/currency";
+import { formatPercent, formatCount, formatCompactTokens } from "../financePresentation";
 
 const props = defineProps<{
   dashboard: Pick<TenantOperationsDashboard, "summaryLoading">;
@@ -57,11 +58,11 @@ function goTo(path: string) {
       <p class="finance-hero__detail">{{ headlineDetail }}</p>
       <div class="finance-hero__numbers">
         <div class="hero-number">
-          <span>D-AI 可归因收入</span>
+          <span>用户净扣款</span>
           <strong class="amount-positive">{{ dashboard.summaryLoading.value ? "—" : formatUSD(userRevenue) }}</strong>
         </div>
         <div class="hero-number">
-          <span>平台服务成本</span>
+          <span>平台净成本</span>
           <strong class="amount-negative">{{ dashboard.summaryLoading.value || platformCost === null ? "—" : formatUSD(platformCost) }}</strong>
         </div>
         <div class="hero-number">

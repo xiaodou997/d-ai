@@ -56,6 +56,10 @@ type overviewSummaryDTO struct {
 	P95RequestTotalMs      float64  `json:"p95_request_total_ms"`
 	AvgFirstResponseByteMs float64  `json:"avg_first_response_byte_ms"`
 	P95FirstResponseByteMs float64  `json:"p95_first_response_byte_ms"`
+	TotalTenantRefundedUSD float64  `json:"total_tenant_refunded_usd" doc:"按原请求时间归属的租户退款额（USD）"`
+	NetTenantPayableUSD    float64  `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
+	TotalUserRefundedUSD   float64  `json:"total_user_refunded_usd" doc:"按原请求时间归属的用户退款额（USD）"`
+	NetUserChargedUSD      float64  `json:"net_user_charged_usd" doc:"扣除退款后的用户净扣款（USD）"`
 }
 
 type overviewTrendDTO struct {
@@ -74,26 +78,29 @@ type overviewTrendDTO struct {
 	AvgLatencyMs           int64   `json:"avg_latency_ms"`
 	AvgRequestTotalMs      int64   `json:"avg_request_total_ms"`
 	AvgFirstResponseByteMs int64   `json:"avg_first_response_byte_ms"`
+	NetTenantPayableUSD    float64 `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
+	NetUserChargedUSD      float64 `json:"net_user_charged_usd" doc:"扣除退款后的用户净扣款（USD）"`
 }
 
 type overviewAccountDTO struct {
-	TargetKind       string   `json:"target_kind"`
-	TargetID         string   `json:"target_id"`
-	TargetName       string   `json:"target_name"`
-	ProviderCode     string   `json:"provider_code"`
-	RequestCount     int64    `json:"request_count"`
-	SuccessCount     int64    `json:"success_count"`
-	FailedCount      int64    `json:"failed_count"`
-	SuccessRate      *float64 `json:"success_rate,omitempty"`
-	PromptTokens     int64    `json:"prompt_tokens"`
-	CacheReadTokens  int64    `json:"cache_read_tokens"`
-	CacheWriteTokens int64    `json:"cache_write_tokens"`
-	CacheRate        *float64 `json:"cache_rate,omitempty"`
-	TotalTokens      int64    `json:"total_tokens"`
-	CatalogBaseUSD   float64  `json:"catalog_base_usd"`
-	TenantPayableUSD float64  `json:"tenant_payable_usd"`
-	LastRequestedAt  *int64   `json:"last_requested_at,omitempty"`
-	HealthStatus     string   `json:"health_status"`
+	TargetKind          string   `json:"target_kind"`
+	TargetID            string   `json:"target_id"`
+	TargetName          string   `json:"target_name"`
+	ProviderCode        string   `json:"provider_code"`
+	RequestCount        int64    `json:"request_count"`
+	SuccessCount        int64    `json:"success_count"`
+	FailedCount         int64    `json:"failed_count"`
+	SuccessRate         *float64 `json:"success_rate,omitempty"`
+	PromptTokens        int64    `json:"prompt_tokens"`
+	CacheReadTokens     int64    `json:"cache_read_tokens"`
+	CacheWriteTokens    int64    `json:"cache_write_tokens"`
+	CacheRate           *float64 `json:"cache_rate,omitempty"`
+	TotalTokens         int64    `json:"total_tokens"`
+	CatalogBaseUSD      float64  `json:"catalog_base_usd"`
+	TenantPayableUSD    float64  `json:"tenant_payable_usd"`
+	LastRequestedAt     *int64   `json:"last_requested_at,omitempty"`
+	HealthStatus        string   `json:"health_status"`
+	NetTenantPayableUSD float64  `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
 }
 
 type overviewSnapshotOutput struct {
@@ -141,7 +148,7 @@ func registerOverview(api huma.API, d OverviewHTTPDeps) {
 		if err != nil {
 			return nil, mapServiceError(err)
 		}
-		trends, err := d.UsageQueries.DailyTrend(ctx, dashboardFilter.DateFrom, dashboardFilter.DateTo)
+		trends, err := d.UsageQueries.DailyTrend(ctx, dashboardFilter)
 		if err != nil {
 			return nil, mapServiceError(err)
 		}
@@ -217,7 +224,11 @@ func registerOverview(api huma.API, d OverviewHTTPDeps) {
 
 func overviewSummaryFromDomain(s domain.DashboardSummary) overviewSummaryDTO {
 	return overviewSummaryDTO{
-		TotalRequests: s.TotalRequests, SuccessfulRequests: s.SuccessfulRequests, FailedRequests: s.FailedRequests,
+		TotalTenantRefundedUSD: moneyfmt.MicroToUSD(s.TenantRefundedMicro),
+		NetTenantPayableUSD:    moneyfmt.MicroToUSD(s.NetTenantMicro()),
+		TotalUserRefundedUSD:   moneyfmt.MicroToUSD(s.UserRefundedMicro),
+		NetUserChargedUSD:      moneyfmt.MicroToUSD(s.NetUserMicro()),
+		TotalRequests:          s.TotalRequests, SuccessfulRequests: s.SuccessfulRequests, FailedRequests: s.FailedRequests,
 		SuccessRate: overviewRate(s.SuccessfulRequests, s.TotalRequests), TotalTokens: s.TotalTokens,
 		TotalPromptTokens: s.TotalPromptTokens, TotalCompletionTokens: s.TotalCompletionTokens,
 		CacheReadTokens: s.CacheReadTokens, CacheWriteTokens: s.CacheWriteTokens,
@@ -227,8 +238,8 @@ func overviewSummaryFromDomain(s domain.DashboardSummary) overviewSummaryDTO {
 		TotalCatalogBaseUSD:   moneyfmt.MicroToUSD(s.TotalCatalogBaseMicro),
 		TotalTenantPayableUSD: moneyfmt.MicroToUSD(s.TotalTenantPayableMicro),
 		TotalUserChargedUSD:   moneyfmt.MicroToUSD(s.TotalUserChargedMicro),
-		GrossMarginUSD:        moneyfmt.MicroToUSD(s.TotalTenantPayableMicro - s.TotalCatalogBaseMicro),
-		GrossMarginRate:       overviewRate(s.TotalTenantPayableMicro-s.TotalCatalogBaseMicro, s.TotalTenantPayableMicro),
+		GrossMarginUSD:        moneyfmt.MicroToUSD(s.NetTenantMicro() - s.TotalCatalogBaseMicro),
+		GrossMarginRate:       overviewRate(s.NetTenantMicro()-s.TotalCatalogBaseMicro, s.NetTenantMicro()),
 		AvgRequestTotalMs:     s.AvgRequestTotalMs, P95RequestTotalMs: s.P95RequestTotalMs,
 		AvgFirstResponseByteMs: s.AvgFirstResponseByteMs, P95FirstResponseByteMs: s.P95FirstResponseByteMs,
 	}
@@ -236,7 +247,8 @@ func overviewSummaryFromDomain(s domain.DashboardSummary) overviewSummaryDTO {
 
 func overviewAccountFromDomain(row domain.UsageUpstreamSummaryRow) overviewAccountDTO {
 	return overviewAccountDTO{
-		TargetKind: row.TargetKind, TargetID: row.TargetID, TargetName: row.TargetName, ProviderCode: row.ProviderCode,
+		NetTenantPayableUSD: moneyfmt.MicroToUSD(row.TenantPayableMicro - row.TenantRefundedMicro),
+		TargetKind:          row.TargetKind, TargetID: row.TargetID, TargetName: row.TargetName, ProviderCode: row.ProviderCode,
 		RequestCount: row.RequestCount, SuccessCount: row.SuccessCount, FailedCount: row.FailedCount,
 		SuccessRate: overviewRate(row.SuccessCount, row.RequestCount), PromptTokens: row.TotalPromptTokens,
 		CacheReadTokens: row.CacheReadTokens, CacheWriteTokens: row.CacheWriteTokens,
@@ -247,7 +259,10 @@ func overviewAccountFromDomain(row domain.UsageUpstreamSummaryRow) overviewAccou
 }
 
 func overviewTrendFromDomain(row domain.DailyTrendRow) overviewTrendDTO {
-	return overviewTrendDTO{Date: row.Date, RequestCount: row.RequestCount, SuccessCount: row.SuccessCount, FailedCount: row.FailedCount,
+	return overviewTrendDTO{
+		NetTenantPayableUSD: moneyfmt.MicroToUSD(row.TenantPayableMicro - row.TenantRefundedMicro),
+		NetUserChargedUSD:   moneyfmt.MicroToUSD(row.UserChargedMicro - row.UserRefundedMicro),
+		Date:                row.Date, RequestCount: row.RequestCount, SuccessCount: row.SuccessCount, FailedCount: row.FailedCount,
 		TotalTokens: row.TotalTokens, PromptTokens: row.PromptTokens, CompletionTokens: row.CompletionTokens,
 		CacheReadTokens: row.CacheReadTokens, CacheWriteTokens: row.CacheWriteTokens,
 		CatalogBaseUSD: moneyfmt.MicroToUSD(row.CatalogBaseMicro), TenantPayableUSD: moneyfmt.MicroToUSD(row.TenantPayableMicro), UserChargedUSD: moneyfmt.MicroToUSD(row.UserChargedMicro),

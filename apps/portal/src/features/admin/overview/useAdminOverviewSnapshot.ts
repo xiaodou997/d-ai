@@ -17,6 +17,7 @@ const emptySnapshot = (): OverviewSnapshot => ({
     total_requests: 0, successful_requests: 0, failed_requests: 0, total_tokens: 0, total_prompt_tokens: 0,
     total_completion_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, active_tenants: 0, active_users: 0,
     active_accounts: 0, new_tenants: 0, new_users: 0, total_catalog_base_usd: 0, total_tenant_payable_usd: 0, total_user_charged_usd: 0,
+    total_user_refunded_usd: 0, total_tenant_refunded_usd: 0, net_user_charged_usd: 0, net_tenant_payable_usd: 0,
     gross_margin_usd: 0, avg_request_total_ms: 0, p95_request_total_ms: 0, avg_first_response_byte_ms: 0,
     p95_first_response_byte_ms: 0
   },

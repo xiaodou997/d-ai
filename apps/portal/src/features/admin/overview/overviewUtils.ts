@@ -1,5 +1,6 @@
 import type { DashboardSummaryDTO, SystemStatusDTO } from "@/api/types/ai";
 import type { DailyTrendRowDTO } from "@/features/ai/usage/model";
+import { formatUnitPriceUSD } from "@/shared/currency";
 import { formatCompactToken, formatUSD2 } from "@/platform/ai/usage";
 
 export function formatNumber(value: number | string | null | undefined) {
@@ -16,6 +17,10 @@ export function formatUSD(value: number | string | null | undefined) {
 
 export function formatUSDStat(value: number | string | null | undefined) {
   return formatUSD2(value);
+}
+
+export function chargesHint(gross: number, refund: number) {
+  return `原扣 ${formatUnitPriceUSD(gross)} · 已退 ${formatUnitPriceUSD(refund)}`;
 }
 
 export function formatMs(value: number | string | null | undefined) {

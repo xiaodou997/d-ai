@@ -161,6 +161,8 @@ type usageSummaryRowDTO struct {
 	TotalUserPayableUSD   float64 `json:"total_user_payable_usd" doc:"用户零售应收USD 金额"`
 	TotalUserChargedUSD   float64 `json:"total_user_charged_usd" doc:"用户实际扣款USD 金额"`
 	TotalQuotaUSD         float64 `json:"total_quota_usd" doc:"API key 配额USD 金额"`
+	NetTenantPayableUSD   float64 `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
+	NetUserChargedUSD     float64 `json:"net_user_charged_usd" doc:"扣除退款后的用户净扣款（USD）"`
 }
 
 type usageSummaryOutput struct {
@@ -206,6 +208,7 @@ type usageUpstreamSummaryRowDTO struct {
 	CatalogBaseUSD        float64 `json:"catalog_base_usd" doc:"按上游资源价格表计算的参考费用"`
 	TenantPayableUSD      float64 `json:"tenant_payable_usd" doc:"平台向租户结算的应收金额"`
 	LastRequestedAt       *int64  `json:"last_requested_at,omitempty" doc:"最近请求时间，Unix 毫秒"`
+	NetTenantPayableUSD   float64 `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
 }
 
 type usageUpstreamSummaryOutput struct {
@@ -234,6 +237,7 @@ type usageUserRankingRowDTO struct {
 	TotalTokens         int64   `json:"total_tokens" doc:"总 token 数"`
 	TotalUserChargedUSD float64 `json:"total_user_charged_usd" doc:"用户实际扣款USD 金额"`
 	LastRequestedAt     *int64  `json:"last_requested_at,omitempty" doc:"最近请求时间，Unix 毫秒"`
+	NetUserChargedUSD   float64 `json:"net_user_charged_usd" doc:"扣除退款后的用户净扣款（USD）"`
 }
 
 type usageUserRankingOutput struct {
@@ -262,6 +266,8 @@ type dailyTrendRowDTO struct {
 	AvgLatencyMs           int64   `json:"avg_latency_ms" doc:"平均延迟，毫秒"`
 	AvgRequestTotalMs      int64   `json:"avg_request_total_ms" doc:"平均总耗时，毫秒"`
 	AvgFirstResponseByteMs int64   `json:"avg_first_response_byte_ms" doc:"平均首个响应字节耗时，毫秒"`
+	NetTenantPayableUSD    float64 `json:"net_tenant_payable_usd" doc:"扣除退款后的租户净扣款（USD）"`
+	NetUserChargedUSD      float64 `json:"net_user_charged_usd" doc:"扣除退款后的用户净扣款（USD）"`
 }
 
 type dailyTrendOutput struct {
@@ -288,7 +294,7 @@ func registerUsage(api huma.API, d UsageHTTPDeps) {
 			return nil, err
 		}
 		dateFrom, dateTo = applyDefaultRFC3339Window(dateFrom, dateTo, 30*24*time.Hour)
-		rows, err := d.UsageQueries.DailyTrend(ctx, dateFrom, dateTo)
+		rows, err := d.UsageQueries.DailyTrend(ctx, domain.DashboardFilter{DateFrom: dateFrom, DateTo: dateTo})
 		if err != nil {
 			return nil, mapServiceError(err)
 		}
@@ -625,6 +631,8 @@ func billingStatusLabel(status string) string {
 
 func dailyTrendRowToDTO(row domain.DailyTrendRow) dailyTrendRowDTO {
 	return dailyTrendRowDTO{
+		NetTenantPayableUSD:    moneyfmt.MicroToUSD(row.TenantPayableMicro - row.TenantRefundedMicro),
+		NetUserChargedUSD:      moneyfmt.MicroToUSD(row.UserChargedMicro - row.UserRefundedMicro),
 		Date:                   row.Date,
 		RequestCount:           row.RequestCount,
 		SuccessCount:           row.SuccessCount,
@@ -647,6 +655,8 @@ func dailyTrendRowToDTO(row domain.DailyTrendRow) dailyTrendRowDTO {
 
 func usageSummaryRowToDTO(row domain.UsageSummaryRow) usageSummaryRowDTO {
 	return usageSummaryRowDTO{
+		NetTenantPayableUSD:   moneyfmt.MicroToUSD(row.TotalTenantPayableMicro - row.TenantRefundedMicro),
+		NetUserChargedUSD:     moneyfmt.MicroToUSD(row.TotalUserChargedMicro - row.UserRefundedMicro),
 		ModelCode:             row.ModelCode,
 		RequestCount:          row.RequestCount,
 		TotalPromptTokens:     row.TotalPromptTokens,
@@ -665,6 +675,7 @@ func usageSummaryRowToDTO(row domain.UsageSummaryRow) usageSummaryRowDTO {
 
 func usageUserRankingRowToDTO(row domain.UsageUserRankingRow) usageUserRankingRowDTO {
 	return usageUserRankingRowDTO{
+		NetUserChargedUSD:   moneyfmt.MicroToUSD(row.TotalUserChargedMicro - row.UserRefundedMicro),
 		TenantID:            row.TenantID,
 		UserID:              row.UserID,
 		RequestCount:        row.RequestCount,
@@ -691,6 +702,7 @@ func usageUnitSummaryRowToDTO(row domain.UsageUnitSummaryRow) usageUnitSummaryRo
 
 func usageUpstreamSummaryRowToDTO(row domain.UsageUpstreamSummaryRow) usageUpstreamSummaryRowDTO {
 	return usageUpstreamSummaryRowDTO{
+		NetTenantPayableUSD:   moneyfmt.MicroToUSD(row.TenantPayableMicro - row.TenantRefundedMicro),
 		TargetKind:            row.TargetKind,
 		TargetID:              row.TargetID,
 		TargetName:            row.TargetName,

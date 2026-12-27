@@ -829,9 +829,11 @@ SELECT
       AND ($2::timestamptz IS NULL OR a.created_at >= $2::timestamptz)
       AND ($3::timestamptz IS NULL OR a.created_at < $3::timestamptz)) AS new_users,
   COALESCE(SUM(catalog_base), 0)::bigint AS total_catalog_base,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_tenant_payable,
   COALESCE(SUM(retail_base), 0)::bigint AS total_retail_base,
   COALESCE(SUM(user_payable), 0)::bigint AS total_user_payable,
+  COALESCE(SUM(user_charged) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS user_refunded,
   COALESCE(SUM(user_charged), 0)::bigint AS total_user_charged,
   COALESCE(AVG(latency_ms) FILTER (WHERE request_status = 'success' AND latency_ms IS NOT NULL), 0)::double precision AS avg_latency_ms,
   COALESCE(AVG(request_total_ms) FILTER (WHERE request_status = 'success' AND request_total_ms IS NOT NULL), 0)::double precision AS avg_request_total_ms,
@@ -869,9 +871,11 @@ type GetDashboardSummaryRow struct {
 	NewTenants             int64   `json:"new_tenants"`
 	NewUsers               int64   `json:"new_users"`
 	TotalCatalogBase       int64   `json:"total_catalog_base"`
+	TenantRefunded         int64   `json:"tenant_refunded"`
 	TotalTenantPayable     int64   `json:"total_tenant_payable"`
 	TotalRetailBase        int64   `json:"total_retail_base"`
 	TotalUserPayable       int64   `json:"total_user_payable"`
+	UserRefunded           int64   `json:"user_refunded"`
 	TotalUserCharged       int64   `json:"total_user_charged"`
 	AvgLatencyMs           float64 `json:"avg_latency_ms"`
 	AvgRequestTotalMs      float64 `json:"avg_request_total_ms"`
@@ -907,9 +911,11 @@ func (q *Queries) GetDashboardSummary(ctx context.Context, arg GetDashboardSumma
 		&i.NewTenants,
 		&i.NewUsers,
 		&i.TotalCatalogBase,
+		&i.TenantRefunded,
 		&i.TotalTenantPayable,
 		&i.TotalRetailBase,
 		&i.TotalUserPayable,
+		&i.UserRefunded,
 		&i.TotalUserCharged,
 		&i.AvgLatencyMs,
 		&i.AvgRequestTotalMs,
@@ -1636,6 +1642,7 @@ SELECT
   model_code,
   COUNT(*)::bigint AS request_count,
   COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_cost
 FROM ai_consumption_projection
 WHERE ($1::text IS NULL OR tenant_id = $1)
@@ -1658,10 +1665,11 @@ type ListDashboardTopModelsParams struct {
 }
 
 type ListDashboardTopModelsRow struct {
-	ModelCode    string `json:"model_code"`
-	RequestCount int64  `json:"request_count"`
-	TotalTokens  int64  `json:"total_tokens"`
-	TotalCost    int64  `json:"total_cost"`
+	ModelCode      string `json:"model_code"`
+	RequestCount   int64  `json:"request_count"`
+	TotalTokens    int64  `json:"total_tokens"`
+	TenantRefunded int64  `json:"tenant_refunded"`
+	TotalCost      int64  `json:"total_cost"`
 }
 
 func (q *Queries) ListDashboardTopModels(ctx context.Context, arg ListDashboardTopModelsParams) ([]ListDashboardTopModelsRow, error) {
@@ -1684,6 +1692,7 @@ func (q *Queries) ListDashboardTopModels(ctx context.Context, arg ListDashboardT
 			&i.ModelCode,
 			&i.RequestCount,
 			&i.TotalTokens,
+			&i.TenantRefunded,
 			&i.TotalCost,
 		); err != nil {
 			return nil, err
@@ -1701,6 +1710,7 @@ SELECT
   tenant_id,
   COUNT(*)::bigint AS request_count,
   COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_cost
 FROM ai_consumption_projection
 WHERE ($1::text IS NULL OR tenant_id = $1)
@@ -1723,10 +1733,11 @@ type ListDashboardTopTenantsParams struct {
 }
 
 type ListDashboardTopTenantsRow struct {
-	TenantID     string `json:"tenant_id"`
-	RequestCount int64  `json:"request_count"`
-	TotalTokens  int64  `json:"total_tokens"`
-	TotalCost    int64  `json:"total_cost"`
+	TenantID       string `json:"tenant_id"`
+	RequestCount   int64  `json:"request_count"`
+	TotalTokens    int64  `json:"total_tokens"`
+	TenantRefunded int64  `json:"tenant_refunded"`
+	TotalCost      int64  `json:"total_cost"`
 }
 
 func (q *Queries) ListDashboardTopTenants(ctx context.Context, arg ListDashboardTopTenantsParams) ([]ListDashboardTopTenantsRow, error) {
@@ -1749,6 +1760,7 @@ func (q *Queries) ListDashboardTopTenants(ctx context.Context, arg ListDashboard
 			&i.TenantID,
 			&i.RequestCount,
 			&i.TotalTokens,
+			&i.TenantRefunded,
 			&i.TotalCost,
 		); err != nil {
 			return nil, err
@@ -2776,9 +2788,11 @@ SELECT
   COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
   COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
   COALESCE(SUM(catalog_base), 0)::bigint AS total_catalog_base,
+  COALESCE(SUM(tenant_payable) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS tenant_refunded,
   COALESCE(SUM(tenant_payable), 0)::bigint AS total_tenant_payable,
   COALESCE(SUM(retail_base), 0)::bigint AS total_retail_base,
-	COALESCE(SUM(user_payable), 0)::bigint AS total_user_payable,
+  COALESCE(SUM(user_payable), 0)::bigint AS total_user_payable,
+  COALESCE(SUM(user_charged) FILTER (WHERE refund_status = 'refunded'), 0)::bigint AS user_refunded,
   COALESCE(SUM(user_charged), 0)::bigint AS total_user_charged,
   COALESCE(SUM(api_key_quota_cost), 0)::bigint AS total_quota_cost
 FROM ai_consumption_projection
@@ -2812,9 +2826,11 @@ type ListUsageSummaryRow struct {
 	CacheWriteTokens      int64  `json:"cache_write_tokens"`
 	TotalTokens           int64  `json:"total_tokens"`
 	TotalCatalogBase      int64  `json:"total_catalog_base"`
+	TenantRefunded        int64  `json:"tenant_refunded"`
 	TotalTenantPayable    int64  `json:"total_tenant_payable"`
 	TotalRetailBase       int64  `json:"total_retail_base"`
 	TotalUserPayable      int64  `json:"total_user_payable"`
+	UserRefunded          int64  `json:"user_refunded"`
 	TotalUserCharged      int64  `json:"total_user_charged"`
 	TotalQuotaCost        int64  `json:"total_quota_cost"`
 }
@@ -2848,9 +2864,11 @@ func (q *Queries) ListUsageSummary(ctx context.Context, arg ListUsageSummaryPara
 			&i.CacheWriteTokens,
 			&i.TotalTokens,
 			&i.TotalCatalogBase,
+			&i.TenantRefunded,
 			&i.TotalTenantPayable,
 			&i.TotalRetailBase,
 			&i.TotalUserPayable,
+			&i.UserRefunded,
 			&i.TotalUserCharged,
 			&i.TotalQuotaCost,
 		); err != nil {

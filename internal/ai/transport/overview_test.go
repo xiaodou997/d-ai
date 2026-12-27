@@ -52,3 +52,20 @@ func TestOverviewAccountRatesUseInputAndCacheReadTokens(t *testing.T) {
 		t.Fatalf("account rates = %#v/%#v", account.SuccessRate, account.CacheRate)
 	}
 }
+
+func TestOverviewUsesNetReceiptsButRetainsOriginalCostAndCharges(t *testing.T) {
+	raw := domain.DashboardSummary{
+		TotalTenantPayableMicro: 10_000_000, TenantRefundedMicro: 2_000_000,
+		TotalUserChargedMicro: 9_000_000, UserRefundedMicro: 9_000_000, TotalCatalogBaseMicro: 4_000_000,
+	}
+	got := overviewSummaryFromDomain(raw)
+	if got.TotalTenantPayableUSD != 10 || got.TotalTenantRefundedUSD != 2 || got.NetTenantPayableUSD != 8 ||
+		got.NetUserChargedUSD != 0 || got.TotalUserChargedUSD != 9 || got.GrossMarginUSD != 4 ||
+		got.GrossMarginRate == nil || *got.GrossMarginRate != 50 {
+		t.Fatalf("net snapshot: %+v", got)
+	}
+	summary := dashboardSummaryToDTO(raw)
+	if summary.TotalTenantRefundedUSD != 2 || summary.NetTenantPayableUSD != 8 || summary.TotalUserRefundedUSD != 9 || summary.NetUserChargedUSD != 0 {
+		t.Fatalf("tenant summary: %+v", summary)
+	}
+}

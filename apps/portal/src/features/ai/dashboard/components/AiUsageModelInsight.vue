@@ -26,19 +26,18 @@ const props = defineProps<{
 const chartRef = ref<HTMLElement | null>(null);
 let chartInstance: EChartsType | null = null;
 
-const activeItems = computed(() => props.items.filter((item) => item.total_tenant_payable_usd > 0).slice(0, 8));
-const totalAmountText = computed(() =>
-  formatUSD(activeItems.value.reduce((sum, item) => sum + Number(item.total_tenant_payable_usd || 0), 0))
-);
+const activeItems = computed(() => props.items.filter((item) => item.net_tenant_payable_usd > 0).slice(0, 8));
+const totalAmount = computed(() => activeItems.value.reduce((sum, item) => sum + item.net_tenant_payable_usd, 0));
+const totalAmountText = computed(() => formatUSD(totalAmount.value));
 const totalTokens = computed(() => activeItems.value.reduce((sum, item) => sum + Number(item.total_tokens || 0), 0));
-const amountShare = (item: TenantAiDashboardTopModel) => totalAmountText.value === "$0.00" ? 0 : (Number(item.total_tenant_payable_usd || 0) / activeItems.value.reduce((s, i) => s + Number(i.total_tenant_payable_usd || 0), 0)) * 100;
+const amountShare = (item: TenantAiDashboardTopModel) => totalAmount.value ? item.net_tenant_payable_usd / totalAmount.value * 100 : 0;
 const tokenShare = (item: TenantAiDashboardTopModel) => totalTokens.value ? (Number(item.total_tokens || 0) / totalTokens.value) * 100 : 0;
 const pieGradient = (kind: "amount" | "tokens") => {
-  const total = kind === "amount" ? activeItems.value.reduce((s, i) => s + Number(i.total_tenant_payable_usd || 0), 0) : totalTokens.value;
+  const total = kind === "amount" ? totalAmount.value : totalTokens.value;
   if (!total) return "conic-gradient(var(--ds-line) 0 100%)";
   let cursor = 0;
   const colors = ["var(--ds-accent)", "var(--ds-info)", "var(--ds-positive)", "var(--ds-warning)", "var(--ds-accent-hover)", "var(--ds-muted)"];
-  const stops = activeItems.value.map((item, index) => { const value = kind === "amount" ? Number(item.total_tenant_payable_usd || 0) : Number(item.total_tokens || 0); const start = cursor; cursor += value / total * 100; return `${colors[index % colors.length]} ${start}% ${cursor}%`; });
+  const stops = activeItems.value.map((item, index) => { const value = kind === "amount" ? Number(item.net_tenant_payable_usd || 0) : Number(item.total_tokens || 0); const start = cursor; cursor += value / total * 100; return `${colors[index % colors.length]} ${start}% ${cursor}%`; });
   return `conic-gradient(${stops.join(",")})`;
 };
 
@@ -84,7 +83,7 @@ const renderChart = () => {
       axisPointer: { type: "none" },
       formatter: (params: Array<{ dataIndex: number }>) => {
         const item = chartRows[params[0].dataIndex];
-        return `${item.model_code}<br/>${formatUSD(item.total_tenant_payable_usd)} · ${item.request_count.toLocaleString("zh-CN")} 次请求 · ${item.total_tokens.toLocaleString("zh-CN")} Token`;
+        return `${item.model_code}<br/>${formatUSD(item.net_tenant_payable_usd)} · ${item.request_count.toLocaleString("zh-CN")} 次请求 · ${item.total_tokens.toLocaleString("zh-CN")} Token`;
       }
     },
     xAxis: {
@@ -105,7 +104,7 @@ const renderChart = () => {
     series: [
       {
         type: "bar",
-        data: chartRows.map((item) => item.total_tenant_payable_usd),
+        data: chartRows.map((item) => item.net_tenant_payable_usd),
         barWidth: 16,
         showBackground: true,
         backgroundStyle: {
@@ -176,7 +175,7 @@ onUnmounted(() => {
             </p>
           </div>
           <div class="model-insight__value">
-            <strong>{{ formatUSD(item.total_tenant_payable_usd) }}</strong>
+            <strong>{{ formatUSD(item.net_tenant_payable_usd) }}</strong>
           </div>
         </article>
       </div>

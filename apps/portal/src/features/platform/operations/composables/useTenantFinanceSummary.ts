@@ -2,6 +2,7 @@ import { computed } from "vue";
 import { Activity, BadgeDollarSign, CircleAlert, Clock3, CreditCard, ReceiptText, ShieldCheck, ShoppingBag, TrendingDown, UsersRound, WalletCards } from "lucide-vue-next";
 import { WORKBENCH_RANGE_OPTIONS, buildWorkbenchRangeWindow } from "@/components/workbench/workbenchRanges";
 import { type TagTone, type FinancialMetric, type FinanceSignal, type FlowRow, numberFormatter, decimalFormatter, formatUSD, formatMicroUSD, formatShortDate } from "../financePresentation";
+import { formatUnitPriceUSD } from "@/shared/currency";
 import type { TenantOperationsDashboard } from "./useTenantOperationsDashboard";
 
 export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
@@ -14,13 +15,13 @@ export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
   const rangeLabel = computed(() => dashboard.selectedRangeLabel.value);
 
   const userRevenue = computed(() => {
-    if (summary.value) return Number(summary.value.total_user_charged_usd) || 0;
+    if (summary.value) return Number(summary.value.net_user_charged_usd) || 0;
     return Number(overview.value.userDeductionUsd) || 0;
   });
 
   const platformCost = computed<number | null>(() => {
     if (!summary.value) return null;
-    return Number(summary.value.total_tenant_payable_usd) || 0;
+    return Number(summary.value.net_tenant_payable_usd) || 0;
   });
 
   const topupIncome = computed(() => Number(overview.value.settlementIncomeMicroUsd) || 0);
@@ -88,21 +89,21 @@ export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
   const financeMetrics = computed<FinancialMetric[]>(() => [
     {
       key: "user-revenue",
-      label: "用户实收",
-      value: dashboard.summaryLoading.value ? "—" : formatUSD(userRevenue.value),
-      hint: "终端用户实际扣款；订阅覆盖流量可能为 0",
+      label: "用户净扣款",
+      value: dashboard.summaryLoading.value ? "—" : formatUnitPriceUSD(userRevenue.value),
+      hint: summary.value ? `原扣 ${formatUnitPriceUSD(summary.value.total_user_charged_usd)} · 已退 ${formatUnitPriceUSD(summary.value.total_user_refunded_usd)}` : "结算汇总暂不可用",
       badge: rangeLabel.value,
       tone: "positive",
       icon: BadgeDollarSign
     },
     {
       key: "platform-cost",
-      label: "平台服务成本",
+      label: "平台净成本",
       value:
         dashboard.summaryLoading.value || platformCost.value === null
           ? "—"
-          : formatUSD(platformCost.value),
-      hint: "本租户按实际 AI 用量应付平台的结算金额",
+          : formatUnitPriceUSD(platformCost.value),
+      hint: summary.value ? `原扣 ${formatUnitPriceUSD(summary.value.total_tenant_payable_usd)} · 已退 ${formatUnitPriceUSD(summary.value.total_tenant_refunded_usd)}` : "结算汇总暂不可用",
       badge: rangeLabel.value,
       tone: "danger",
       icon: ReceiptText
@@ -138,20 +139,20 @@ export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
     },
     {
       key: "charged",
-      label: "用户消费扣款",
-      detail: "终端用户实际扣款",
-      value: dashboard.summaryLoading.value ? "—" : formatUSD(userRevenue.value),
+      label: "用户净扣款",
+      detail: "已扣除对应请求的退款",
+      value: dashboard.summaryLoading.value ? "—" : formatUnitPriceUSD(userRevenue.value),
       tone: "income",
       icon: ShoppingBag
     },
     {
       key: "cost",
-      label: "平台服务成本",
-      detail: "从租户侧结算的 AI 服务成本",
+      label: "平台净成本",
+      detail: "已扣除平台退回的服务费",
       value:
         dashboard.summaryLoading.value || platformCost.value === null
           ? "—"
-          : `-${formatUSD(platformCost.value)}`,
+          : `-${formatUnitPriceUSD(platformCost.value)}`,
       tone: "expense",
       icon: TrendingDown
     },
@@ -176,6 +177,9 @@ export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
     if (summary.value && totalRequests.value === 0 && userRevenue.value === 0 && platformCost.value === 0) {
       return "本期暂无已结算用量";
     }
+    if (summary.value && userRevenue.value === 0 && platformCost.value === 0 && summary.value.total_user_refunded_usd > 0) {
+      return "本期用户扣款已全部退回";
+    }
     if (platformCost.value !== null && platformCost.value > 0 && userRevenue.value <= 0) return "本期有平台消耗，但暂无 D-AI 可归因收入";
     if (userRevenue.value > 0) return "本期已记录 D-AI 可归因收入";
     return "本期消耗与收入数据待完善";
@@ -187,9 +191,9 @@ export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
       return `${rangeLabel.value}暂未产生已结算 AI 用量；可以先检查模型分组、API 密钥和用户引导是否已配置。`;
     }
     if (platformCost.value !== null && platformCost.value > 0 && userRevenue.value <= 0) {
-      return `本期平台服务成本 ${formatUSD(platformCost.value)}，D-AI 可归因收入为 ${formatUSD(userRevenue.value)}；外部 API 或租户自有平台产生的收入不在本系统统计。`;
+      return `本期平台净成本 ${formatUnitPriceUSD(platformCost.value)}，D-AI 可归因收入为 ${formatUnitPriceUSD(userRevenue.value)}；外部 API 或租户自有平台产生的收入不在本系统统计。`;
     }
-    return `本期记录 D-AI 可归因收入 ${formatUSD(userRevenue.value)}、平台服务成本 ${formatUSD(platformCost.value)}；请结合外部平台账务判断整体经营结果。`;
+    return `用户净扣款 ${formatUnitPriceUSD(userRevenue.value)}，平台净成本 ${formatUnitPriceUSD(platformCost.value)}。退款归入产生消费的请求所在期间。`;
   });
 
   const primaryAction = computed(() => {
@@ -291,7 +295,7 @@ export function useTenantFinanceSummary(dashboard: TenantOperationsDashboard) {
 
   const runwayHint = computed(() => {
     if (averageDailyCost.value === null) return "暂缺平台成本数据";
-    if (averageDailyCost.value <= 0) return `${rangeLabel.value}暂无平台服务成本`;
+    if (averageDailyCost.value <= 0) return `${rangeLabel.value}暂无平台净成本`;
     return `按${rangeLabel.value}日均 ${formatUSD(averageDailyCost.value)} 估算`;
   });
 

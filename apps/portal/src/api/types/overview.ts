@@ -23,6 +23,10 @@ export interface OverviewSummary {
   p95_request_total_ms: number;
   avg_first_response_byte_ms: number;
   p95_first_response_byte_ms: number;
+  total_tenant_refunded_usd: number;
+  total_user_refunded_usd: number;
+  net_tenant_payable_usd: number;
+  net_user_charged_usd: number;
 }
 
 export interface OverviewAccount {
@@ -43,6 +47,7 @@ export interface OverviewAccount {
   tenant_payable_usd: number;
   last_requested_at?: number;
   health_status?: string;
+  net_tenant_payable_usd: number;
 }
 
 export interface OverviewTrend {
@@ -61,6 +66,8 @@ export interface OverviewTrend {
   avg_latency_ms: number;
   avg_request_total_ms: number;
   avg_first_response_byte_ms: number;
+  net_tenant_payable_usd: number;
+  net_user_charged_usd: number;
 }
 
 export interface OverviewModel {
@@ -74,6 +81,8 @@ export interface OverviewModel {
   total_catalog_base_usd: number;
   total_tenant_payable_usd: number;
   total_user_charged_usd: number;
+  net_tenant_payable_usd: number;
+  net_user_charged_usd: number;
 }
 
 export interface OverviewTenant {
@@ -81,6 +90,7 @@ export interface OverviewTenant {
   request_count: number;
   total_tokens: number;
   total_tenant_payable_usd: number;
+  net_tenant_payable_usd: number;
 }
 
 export interface OverviewSnapshot {
@@ -91,6 +101,6 @@ export interface OverviewSnapshot {
   accounts: OverviewAccount[];
   models: OverviewModel[];
   tenants: OverviewTenant[];
-  users: Array<{ tenant_id: string; user_id: string; request_count: number; success_count: number; failed_count: number; total_tokens: number; total_user_charged_usd: number; last_requested_at?: number }>;
+  users: Array<{ tenant_id: string; user_id: string; request_count: number; success_count: number; failed_count: number; total_tokens: number; total_user_charged_usd: number; net_user_charged_usd: number; last_requested_at?: number }>;
   included?: { tenants?: Record<string, { tenant_name?: string; tenant_id?: string }> };
 }

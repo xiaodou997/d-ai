@@ -14,23 +14,23 @@ const router = useRouter();
 
 const modelTotalCost = computed(() =>
   dashboard.topModels.value.reduce(
-    (total, model) => total + (Number(model.total_tenant_payable_usd) || 0),
+    (total, model) => total + (Number(model.net_tenant_payable_usd) || 0),
     0
   )
 );
 
 const modelMaxCost = computed(() =>
-  Math.max(...dashboard.topModels.value.map((model) => Number(model.total_tenant_payable_usd) || 0), 0)
+  Math.max(...dashboard.topModels.value.map((model) => Number(model.net_tenant_payable_usd) || 0), 0)
 );
 
 const modelMaxRequests = computed(() =>
   Math.max(...dashboard.topModels.value.map((model) => Number(model.request_count) || 0), 0)
 );
 
-function modelBarWidth(model: { total_tenant_payable_usd: number; request_count: number }) {
+function modelBarWidth(model: { net_tenant_payable_usd: number; request_count: number }) {
   const value =
     modelMaxCost.value > 0
-      ? (Number(model.total_tenant_payable_usd) || 0) / modelMaxCost.value
+      ? (Number(model.net_tenant_payable_usd) || 0) / modelMaxCost.value
       : modelMaxRequests.value > 0
         ? (Number(model.request_count) || 0) / modelMaxRequests.value
         : 0;
@@ -70,7 +70,7 @@ function goTo(path: string) {
             <span class="finance-card__icon finance-card__icon--accent"><ReceiptText :size="18" /></span>
             <div>
               <h2>模型成本结构</h2>
-              <p>按请求量展示，并标出平台服务成本，方便优先复核高金额模型。</p>
+              <p>按请求量展示，并标出平台净成本，方便优先复核高金额模型。</p>
             </div>
           </div>
           <span class="finance-card__period">Top 6 · {{ formatUSD(modelTotalCost) }}</span>
@@ -83,7 +83,7 @@ function goTo(path: string) {
               <span>{{ formatCount(model.request_count) }} 次请求 · {{ formatCompactTokens(model.total_tokens) }} Token</span>
             </div>
             <div class="model-row__bar"><span :style="{ width: modelBarWidth(model) }" /></div>
-            <strong class="model-row__amount">{{ formatUSD(model.total_tenant_payable_usd) }}</strong>
+            <strong class="model-row__amount">{{ formatUSD(model.net_tenant_payable_usd) }}</strong>
           </div>
         </div>
         <div v-else-if="dashboard.structureLoading.value" class="structure-empty">正在加载模型成本结构…</div>
@@ -96,7 +96,7 @@ function goTo(path: string) {
             <span class="finance-card__icon finance-card__icon--positive"><Activity :size="18" /></span>
             <div>
               <h2>消费来源结构</h2>
-              <p>确认用户消费主要来自 API、网页对话还是其他入口。</p>
+              <p>确认用户净扣款主要来自 API、网页对话还是其他入口。</p>
             </div>
           </div>
           <span class="finance-card__period">{{ formatUSD(sourceTotal) }}</span>

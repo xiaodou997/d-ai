@@ -163,6 +163,8 @@ type UsageSummaryRow struct {
 	TotalUserPayableMicro   int64
 	TotalUserChargedMicro   int64
 	TotalQuotaCostMicro     int64
+	TenantRefundedMicro     int64
+	UserRefundedMicro       int64
 }
 
 // UsageUnitSummaryRow aggregates usage per billable-unit type.
@@ -198,11 +200,12 @@ type UsageUpstreamSummaryRow struct {
 	TotalTokens           int64
 	// TokenUnits and ImageUnits split billable_units by capability. Summing the
 	// two would add tokens to image counts and mean nothing.
-	TokenUnits         int64
-	ImageUnits         int64
-	CatalogBaseMicro   int64
-	TenantPayableMicro int64
-	LastRequestedAt    time.Time
+	TokenUnits          int64
+	ImageUnits          int64
+	CatalogBaseMicro    int64
+	TenantPayableMicro  int64
+	LastRequestedAt     time.Time
+	TenantRefundedMicro int64
 }
 
 // UsageUserRankingRow aggregates usage per tenant user for the admin ranking view.
@@ -215,6 +218,7 @@ type UsageUserRankingRow struct {
 	TotalTokens           int64
 	TotalUserChargedMicro int64
 	LastRequestedAt       time.Time
+	UserRefundedMicro     int64
 }
 
 // UserUsageSummary is the single-row summary for one tenant user.
@@ -250,6 +254,8 @@ type DailyTrendRow struct {
 	AvgLatencyMs           int64
 	AvgRequestTotalMs      int64
 	AvgFirstResponseByteMs int64
+	UserRefundedMicro      int64
+	TenantRefundedMicro    int64
 }
 
 // UsageFilter scopes usage queries. Empty strings / nil times mean "no filter".

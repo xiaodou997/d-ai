@@ -28,8 +28,8 @@ NOCREATEDB、NOCREATEROLE、NOREPLICATION、NOBYPASSRLS，并拒绝占位符、�
 
 账务和支付管理列表使用 `billing_recharge_order_projection`、
 `payment_order_party_projection` 与 `payment_admin_recharge_order_projection` 只读视图；租户管理与
-分析使用 `tenant_management_projection`、`tenant_self_overview_projection` 与
-`tenant_usage_projection`，管理员终端用户列表使用 `user_admin_end_user_projection`。
+分析使用 `tenant_management_projection`、`tenant_self_overview_projection`，管理员终端用户列表使用 `user_admin_end_user_projection`。
+旧的 `tenant_usage_projection` 和 `system_usage_projection` 不含退款状态。经营净额与消费排行统一从 `ai_consumption_projection` 的已结算、未退款记录读取，按请求时间统计。原始扣款、退款额和退款时间仍可在请求记录中核对。
 billing/payment 三类视图和 `tenant_income_projection` owner 转给 billing role。账户统计使用
 `system_account_stats_projection`，租户收入统计使用 `tenant_income_projection`，
 避免运行时查询直接读取跨域账务表。租户/用户/运营的
