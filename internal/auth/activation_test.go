@@ -161,16 +161,18 @@ func TestConcurrentActivationHasSingleWinner(t *testing.T) {
 }
 
 func TestConcurrentResetAndActivationDoNotDeadlock(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(ctx, dbtest.PoolOptions{MaxConns: 4})
+	setup := context.Background()
+	pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(setup, dbtest.PoolOptions{MaxConns: 4})
 	if err != nil {
 		t.Skipf("database unavailable: %v", err)
 	}
 	t.Cleanup(func() { _ = cleanup(context.Background()) })
 
 	service := NewActivationService(pool, time.Hour)
-	principal, credential := seedPendingActivationAccount(t, ctx, pool, service, "activation-reset-race")
+	principal, credential := seedPendingActivationAccount(t, setup, pool, service, "activation-reset-race")
+	// Time only the concurrent operations, excluding schema initialization.
+	ctx, cancel := context.WithTimeout(setup, 5*time.Second)
+	defer cancel()
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	go func() {

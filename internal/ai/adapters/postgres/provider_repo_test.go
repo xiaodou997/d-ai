@@ -3,150 +3,20 @@ package postgres
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"testing"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	dbgen "xiaodou/dai/internal/ai/db/gen"
 	"xiaodou/dai/internal/ai/domain"
-	"xiaodou/dai/internal/ai/testsupport"
+	"xiaodou/dai/internal/dbtest"
 )
 
-var accountRepoTestDSNs = []string{
-	os.Getenv("AI_TEST_DATABASE_URL"),
-	"postgres://postgres:postgres@127.0.0.1:15432/dai_test?sslmode=disable",
-	"postgres://postgres:postgres@127.0.0.1:5432/dai_test?sslmode=disable",
-}
-
-func openAccountRepoTestPool(t *testing.T) (*pgxpool.Pool, context.Context) {
-	t.Helper()
-
-	ctx := context.Background()
-	var lastErr error
-	for _, dsn := range accountRepoTestDSNs {
-		if dsn == "" {
-			continue
-		}
-
-		bootstrapCfg, err := pgxpool.ParseConfig(dsn)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		bootstrapCfg.MaxConns = 1
-		bootstrapPool, err := pgxpool.NewWithConfig(ctx, bootstrapCfg)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if err := bootstrapPool.Ping(ctx); err != nil {
-			bootstrapPool.Close()
-			lastErr = err
-			continue
-		}
-
-		schema := fmt.Sprintf("provider_repo_test_%d", time.Now().UnixNano())
-		if _, err := bootstrapPool.Exec(ctx, `CREATE SCHEMA `+schema); err != nil {
-			bootstrapPool.Close()
-			lastErr = err
-			continue
-		}
-
-		stmts := []string{
-			fmt.Sprintf(`CREATE TABLE %s.ai_groups (
-					id UUID PRIMARY KEY
-				)`, schema),
-			fmt.Sprintf(`CREATE TABLE %s.ai_upstream_accounts (
-				id UUID PRIMARY KEY,
-				name TEXT NOT NULL UNIQUE,
-				status TEXT NOT NULL DEFAULT 'disabled'
-			)`, schema),
-			fmt.Sprintf(`CREATE TABLE %s.ai_upstream_account_endpoints (
-				id UUID PRIMARY KEY,
-				account_id UUID NOT NULL REFERENCES %s.ai_upstream_accounts(id) ON DELETE CASCADE,
-				api_format TEXT NOT NULL,
-				base_url TEXT NOT NULL,
-				UNIQUE (account_id)
-			)`, schema, schema),
-			fmt.Sprintf(`CREATE TABLE %s.ai_group_targets (
-				id UUID PRIMARY KEY,
-				group_id UUID NOT NULL,
-				target_kind TEXT NOT NULL,
-				target_id UUID NOT NULL
-			)`, schema),
-			fmt.Sprintf(`CREATE TABLE %s.ai_upstream_models (
-				id UUID PRIMARY KEY,
-				upstream_kind TEXT NOT NULL,
-				upstream_id UUID NOT NULL
-			)`, schema),
-			fmt.Sprintf(`CREATE TABLE %s.ai_upstream_resource_tenant_policies (
-				resource_kind TEXT NOT NULL,
-				resource_id UUID NOT NULL,
-				tenant_id TEXT NOT NULL,
-				access_granted BOOLEAN NOT NULL DEFAULT false,
-				tenant_multiplier_override NUMERIC
-			)`, schema),
-		}
-		ok := true
-		for _, stmt := range stmts {
-			if _, err := bootstrapPool.Exec(ctx, stmt); err != nil {
-				ok = false
-				lastErr = err
-				break
-			}
-		}
-		if !ok {
-			_, _ = bootstrapPool.Exec(ctx, `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
-			bootstrapPool.Close()
-			continue
-		}
-
-		cfg, err := pgxpool.ParseConfig(dsn)
-		if err != nil {
-			_, _ = bootstrapPool.Exec(ctx, `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
-			bootstrapPool.Close()
-			lastErr = err
-			continue
-		}
-		cfg.MaxConns = 1
-		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-			_, err := conn.Exec(ctx, `SET search_path TO `+schema)
-			return err
-		}
-
-		pool, err := pgxpool.NewWithConfig(ctx, cfg)
-		if err != nil {
-			_, _ = bootstrapPool.Exec(ctx, `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
-			bootstrapPool.Close()
-			lastErr = err
-			continue
-		}
-		if err := pool.Ping(ctx); err != nil {
-			pool.Close()
-			_, _ = bootstrapPool.Exec(ctx, `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
-			bootstrapPool.Close()
-			lastErr = err
-			continue
-		}
-
-		t.Cleanup(func() {
-			pool.Close()
-			_, _ = bootstrapPool.Exec(ctx, `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
-			bootstrapPool.Close()
-		})
-		return pool, ctx
-	}
-
-	t.Skipf("skip provider repo DB test: %v", lastErr)
-	return nil, nil
-}
-
 func TestAccountRepoDeleteAccountCleansBindings(t *testing.T) {
-	pool, ctx := openAccountRepoTestPool(t)
+	ctx := context.Background()
+	pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(ctx, dbtest.PoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Skipf("database unavailable: %v", err)
+	}
+	t.Cleanup(func() { _ = cleanup(context.Background()) })
 	repo := NewAccountRepo(dbgen.New(pool), pool)
 
 	const (
@@ -154,13 +24,14 @@ func TestAccountRepoDeleteAccountCleansBindings(t *testing.T) {
 		groupID   = "33333333-3333-3333-3333-333333333333"
 	)
 
-	if _, err := pool.Exec(ctx, `INSERT INTO ai_groups (id) VALUES ($1::uuid)`, groupID); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO ai_groups (id, tenant_id, name, retail_price_book_id)
+		VALUES ($1::uuid, 'tenant-1', 'group-1', gen_random_uuid())`, groupID); err != nil {
 		t.Fatalf("insert group: %v", err)
 	}
 
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO ai_upstream_accounts (id, name)
-		VALUES ($1::uuid, 'account-1')
+		INSERT INTO ai_upstream_accounts (id, name, tenant_display_name, api_key_ciphertext, status)
+		VALUES ($1::uuid, 'account-1', 'Account 1', 'test-cipher', 'disabled')
 	`, accountID); err != nil {
 		t.Fatalf("insert upstream account: %v", err)
 	}
@@ -182,14 +53,21 @@ func TestAccountRepoDeleteAccountCleansBindings(t *testing.T) {
 		t.Fatalf("insert group target: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO ai_upstream_models (id, upstream_kind, upstream_id)
+		INSERT INTO ai_upstream_models (id, upstream_kind, upstream_id, model_code, capability_type, upstream_model_name)
 		VALUES (
 			'44444444-4444-4444-4444-444444444444'::uuid,
 			'direct_upstream',
-			$1::uuid
+			$1::uuid, 'model-1', 'chat', 'upstream-1'
 		)
 	`, accountID); err != nil {
 		t.Fatalf("insert upstream model binding: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO ai_upstream_resource_tenant_policies (resource_kind, resource_id, tenant_id, access_granted)
+		VALUES ('direct_upstream', $1::uuid, 'tenant-1', true)
+	`, accountID); err != nil {
+		t.Fatalf("insert account policy: %v", err)
 	}
 
 	if err := repo.DeleteAccount(ctx, accountID); err != nil {
@@ -197,6 +75,12 @@ func TestAccountRepoDeleteAccountCleansBindings(t *testing.T) {
 	}
 
 	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM ai_upstream_resource_tenant_policies WHERE resource_kind = 'direct_upstream' AND resource_id = $1::uuid`, accountID).Scan(&count); err != nil {
+		t.Fatalf("count tenant policies: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("tenant policy rows = %d, want 0", count)
+	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM ai_upstream_accounts WHERE id = $1::uuid`, accountID).Scan(&count); err != nil {
 		t.Fatalf("count upstream accounts: %v", err)
 	}
@@ -242,7 +126,7 @@ func TestAccountSecretFromRowMapsManagementFields(t *testing.T) {
 
 func TestAccountRepoSerializesEndpointAvailabilityInvariant(t *testing.T) {
 	ctx := context.Background()
-	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 4})
+	pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(ctx, dbtest.PoolOptions{MaxConns: 4})
 	if err != nil {
 		t.Skipf("open endpoint invariant test pool: %v", err)
 	}

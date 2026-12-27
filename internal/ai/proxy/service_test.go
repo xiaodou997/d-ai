@@ -2,29 +2,19 @@ package proxy
 
 import (
 	"context"
-	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"xiaodou/dai/internal/clientsecret"
+	"xiaodou/dai/internal/dbtest"
 )
 
 func TestUpsertKeepsPasswordWhenUpdateOmitsIt(t *testing.T) {
-	dsn := os.Getenv("GOPAW_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("GOPAW_TEST_POSTGRES_DSN is not configured")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, cleanup, err := dbtest.OpenIsolatedSchemaPool(ctx, dbtest.PoolOptions{MaxConns: 2})
 	if err != nil {
-		t.Fatalf("connect test database: %v", err)
+		t.Skipf("database unavailable: %v", err)
 	}
-	t.Cleanup(pool.Close)
-	var tableExists bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.ai_proxy_nodes') IS NOT NULL`).Scan(&tableExists); err != nil || !tableExists {
-		t.Skip("ai_proxy_nodes is not available in the test database")
-	}
+	t.Cleanup(func() { _ = cleanup(context.Background()) })
 	if err := clientsecret.Configure("0123456789abcdef0123456789abcdef"); err != nil {
 		t.Fatalf("configure test cipher: %v", err)
 	}
@@ -42,7 +32,6 @@ func TestUpsertKeepsPasswordWhenUpdateOmitsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create proxy node: %v", err)
 	}
-	t.Cleanup(func() { _ = service.Delete(context.Background(), created.ID) })
 
 	var before string
 	if err := pool.QueryRow(ctx, `SELECT proxy_password_enc FROM ai_proxy_nodes WHERE id = $1`, created.ID).Scan(&before); err != nil {
