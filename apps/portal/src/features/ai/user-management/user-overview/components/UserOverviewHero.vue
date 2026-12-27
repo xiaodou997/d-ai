@@ -5,8 +5,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { DsTag } from "@/shared/ui";
+import { DsButton, DsTag } from "@/shared/ui";
 
+import type { UserOverviewRiskSignal } from "../model";
 import type { EndUserItem } from "@/api/types/platformTenant";
 import { formatDateTime } from "../formatters";
 
@@ -15,81 +16,96 @@ const props = defineProps<{
   user: EndUserItem | null;
   loading: boolean;
   lastActivityTime: number | null;
-  groupAccessibleCount: number;
+  groupAccessibleCount: number | null;
+  notice?: UserOverviewRiskSignal;
   warnings: string[];
   aiAvailable: boolean;
-}>()
+}>();
 
 const emit = defineEmits<{
   (e: "back"): void;
+  (e: "show-activity"): void;
   (e: "edit-user"): void;
   (e: "open-group-policy"): void;
   (e: "reset-password"): void;
   (e: "delete-user"): void;
   (e: "refresh"): void;
-}>()
+}>();
 
 const statusText = computed(() => {
-  if (!props.user) return "资料未命中";
+  if (!props.user) return props.loading ? "查询中" : "账号待核实";
+  if (props.user.status === 1 && props.user.credentialState === "pending_activation") return "待激活";
   return props.user.status === 1 ? "正常" : "停用";
 });
 
 const statusTone = computed<"neutral" | "positive" | "danger">(() => {
-  if (!props.user) return "neutral";
+  if (!props.user || statusText.value === "待激活") return "neutral";
   return props.user.status === 1 ? "positive" : "danger";
 });
 
 const detailItems = computed(() => [
-  { label: "用户 ID", value: props.user?.userId || props.userId },
+  { label: "用户编号", value: props.user?.userId || props.userId },
   { label: "邮箱", value: props.user?.email || "—" },
   { label: "手机号", value: props.user?.phone || "—" },
   { label: "内部备注", value: props.user?.internalNote || "—" },
   { label: "注册时间", value: formatDateTime(props.user?.createdTime) },
   { label: "上次登录", value: formatDateTime(props.user?.lastLoginTime) },
   { label: "最近活跃", value: formatDateTime(props.lastActivityTime) },
-  { label: "AI 可见分组", value: `${props.groupAccessibleCount}` }
+  { label: "已开放分组", value: props.groupAccessibleCount?.toString() ?? "待核实" },
 ]);
 </script>
 
 <template>
-  <section v-loading="loading" class="hero">
+  <section class="hero" aria-label="用户核对">
     <div class="hero-main">
       <div class="hero-copy">
-        <p class="hero-eyebrow">User Detail</p>
         <div class="hero-title-row">
-          <h1 class="hero-title">{{ user?.username || `用户 ${userId}` }}</h1>
+          <h1 class="hero-title">{{ user?.username || (loading ? "正在查找用户" : "用户详情") }}</h1>
           <DsTag :tone="statusTone">{{ statusText }}</DsTag>
         </div>
-        <p class="hero-subtitle">
-          把基础资料、充值、AI 配置和风险信号放在一个上下文里看，避免在多个业务模块之间来回切换。
-        </p>
+        <p class="hero-subtitle">用户编号 {{ userId }}</p>
       </div>
-
       <div class="hero-actions">
-        <el-button plain @click="emit('back')">返回列表</el-button>
-        <el-button plain :disabled="!user" @click="emit('edit-user')">编辑用户</el-button>
-        <el-button plain :disabled="!user || !aiAvailable" @click="emit('open-group-policy')">分组策略</el-button>
-        <el-button plain type="warning" :disabled="!user" @click="emit('reset-password')">重置密码</el-button>
-        <el-button plain type="danger" :disabled="!user" @click="emit('delete-user')">删除用户</el-button>
-        <el-button type="primary" @click="emit('refresh')">刷新数据</el-button>
+        <DsButton size="sm" @click="emit('back')">返回列表</DsButton>
+        <DsButton size="sm" :disabled="loading" @click="emit('refresh')">刷新数据</DsButton>
+        <DsButton v-if="user" size="sm" variant="primary" @click="emit('show-activity')">查充值和使用</DsButton>
       </div>
     </div>
-
-    <div class="hero-details">
-      <div v-for="item in detailItems" :key="item.label" class="detail-card">
-        <span class="detail-label">{{ item.label }}</span>
-        <span class="detail-value">{{ item.value }}</span>
-      </div>
+    <div v-if="notice" class="hero-notice" :class="{ 'hero-notice--attention': notice.tone !== 'success' }">
+      <strong>{{ notice.title }}</strong>
+      <span>{{ notice.description }}</span>
     </div>
-
     <el-alert
       v-if="warnings.length"
       type="warning"
       :closable="false"
       class="hero-alert"
-      title="部分数据未完全命中"
+      title="有些信息还无法确认"
       :description="warnings.join(' ')"
     />
+    <div v-if="user" class="hero-actions hero-actions--account">
+      <span v-if="aiAvailable" class="group-count">{{
+        groupAccessibleCount == null ? "分组待核实" : "已开放 " + groupAccessibleCount + " 个分组"
+      }}</span>
+      <DsButton v-if="aiAvailable" size="sm" variant="link" @click="emit('open-group-policy')"
+        >分组策略</DsButton
+      >
+      <RouterLink v-if="aiAvailable" to="/tenant/ai/models/groups">查看模型分组</RouterLink>
+    </div>
+    <details v-if="user" :key="user.userId">
+      <summary>账号资料与管理</summary>
+      <div class="hero-details">
+        <div v-for="item in detailItems" :key="item.label" class="detail-card">
+          <span class="detail-label">{{ item.label }}</span>
+          <span class="detail-value">{{ item.value }}</span>
+        </div>
+      </div>
+      <div class="hero-actions hero-actions--manage">
+        <el-button plain @click="emit('edit-user')">编辑用户</el-button>
+        <el-button plain type="warning" @click="emit('reset-password')">重置密码</el-button>
+        <el-button plain type="danger" @click="emit('delete-user')">删除用户</el-button>
+      </div>
+    </details>
   </section>
 </template>
 
@@ -97,8 +113,8 @@ const detailItems = computed(() => [
 .hero {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 24px;
+  gap: 12px;
+  padding: 18px 20px;
   border: 1px solid color-mix(in srgb, var(--ds-accent) 14%, var(--ds-line));
   border-radius: var(--ds-radius-panel);
   background: linear-gradient(
@@ -119,15 +135,43 @@ const detailItems = computed(() => [
 
 .hero-copy {
   max-width: 760px;
+  min-width: 0;
 }
-
-.hero-eyebrow {
-  margin: 0 0 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--ds-faint);
+.hero-notice {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-panel-muted);
+  color: var(--ds-ink);
+}
+.hero-notice--attention {
+  background: var(--ds-warning-soft);
+}
+.hero-actions.hero-actions--account {
+  justify-content: flex-start;
+  gap: 10px 16px;
+}
+.group-count {
+  font-size: 13px;
+  color: var(--ds-ink-soft);
+}
+.hero-actions--account a {
+  color: var(--ds-accent);
+  font-size: 13px;
+}
+.hero-actions--manage {
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+  color: var(--ds-ink-soft);
+  font-size: 13px;
+}
+details[open] summary {
+  margin-bottom: 14px;
 }
 
 .hero-title-row {
@@ -139,7 +183,8 @@ const detailItems = computed(() => [
 
 .hero-title {
   margin: 0;
-  font-size: 32px;
+  font-size: 24px;
+  overflow-wrap: anywhere;
   line-height: 1.05;
   font-weight: 680;
   letter-spacing: -0.03em;
@@ -147,9 +192,10 @@ const detailItems = computed(() => [
 }
 
 .hero-subtitle {
-  margin: 14px 0 0;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
   max-width: 760px;
-  font-size: 14px;
+  font-size: 12px;
   line-height: 1.7;
   color: var(--ds-muted);
 }
@@ -164,7 +210,7 @@ const detailItems = computed(() => [
 
 .hero-details {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -208,6 +254,7 @@ const detailItems = computed(() => [
 @media (max-width: 960px) {
   .hero-main {
     flex-direction: column;
+    gap: 12px;
   }
 
   .hero-actions {
@@ -221,11 +268,11 @@ const detailItems = computed(() => [
 
 @media (max-width: 640px) {
   .hero {
-    padding: 18px;
+    padding: 14px;
   }
 
   .hero-title {
-    font-size: 28px;
+    font-size: 21px;
   }
 
   .hero-details {

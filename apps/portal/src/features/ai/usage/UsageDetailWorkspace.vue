@@ -62,6 +62,7 @@ const lookupTarget = computed(() =>
 );
 const returnLabel = computed(() => {
   const path = returnTo.value.split("?")[0];
+  if (path.startsWith("/tenant/users/directory/")) return "用户详情";
   if (path === "/admin/dashboard") return "仪表盘";
   if (path === "/tenant/overview/business") return "业务概览";
   if (path === "/admin/overview/operations") return "运维监控";
@@ -87,6 +88,10 @@ async function load(id: string) {
   try {
     const result = await recordsApi.detail(id, active.signal);
     if (!active.signal.aborted) {
+      if (!result || result.request_id !== id || !result.charge) {
+        error.value = "返回的编号或扣费信息不完整，请核对请求编号后重查。";
+        return;
+      }
       record.value = result;
       if (role.value === "customer") void loadProjectOrigin(id, active.signal);
       if (role.value === "admin") void loadDebugGrants(active.signal);
@@ -217,7 +222,7 @@ onBeforeUnmount(() => {
         >
         <template v-else>
           <p v-if="!record.execution_available" class="record-detail-note">
-            执行详情已过保留期。以下仍展示可查询的费用、用量及请求时快照。
+            当前查不到完整的执行过程，仍可核对下方的费用和用量记录。
           </p>
           <RecordDetailContent :record="record" :role="role">
             <UsageFeeReturn

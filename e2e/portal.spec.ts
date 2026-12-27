@@ -2297,6 +2297,93 @@ for(const role of [roles[0],roles[2]]) {
   });
 }
 
+test("tenant account help keeps a single customer across top-ups, usage and return navigation", async ({ page }, info) => {
+  test.skip(!useMockApi, "uses local tenant fixtures");
+  const errors = watchBrowserErrors(page);
+  const state = await loginAs(page, roles[2], "/tenant/users/directory");
+  await expect(page.getByRole("button", {name:"详情", exact:true})).toBeVisible();
+  const user = { ...tenantUserFixture(state), username:"小蓝", balanceUsd:12.117 };
+  const usage = {
+    request_id:"user-lookup-1",user_id:user.userId,tenant_id:user.tenantId,model:"文案助手",
+    source:"web_chat",created_at:new Date(Date.now()-3600_000).toISOString(),
+    execution_available:true,delivery:"interrupted",end_reason:"client_interrupted",
+    profile:{user_name:user.username},tokens:{},stream:true,charge:{
+      state:"posted",source:"payg",reason:"reported_usage_before_disconnect",
+      user_charged_micro:5300,tenant_charged_micro:2700,subscription_used_micro:0,api_key_used_micro:0
+    }
+  };
+  const queries: URLSearchParams[] = [];
+  await page.route("**/api/v1/users?*",route=>{
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(params);
+    return fulfillJson(route,{items:[user],total:1,page:1,size:1});
+  });
+  await page.route("**/api/v1/account/recharge-records?*",route=>{
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(params);
+    const receipt = {userId:user.userId,username:user.username,orderId:"customer-credit-1",status:"active",
+      orderType:"online_user_topup",amountUsd:10,paidAmountMinor:1000, createdTime:Date.now()-86400_000};
+    const similar = {...receipt,userId:"unrelated-id",username:"小蓝2",orderId:"unrelated-receipt"};
+    const items = params.get("userId")===user.userId ? [receipt] : [similar,receipt];
+    return fulfillJson(route,{items,total:items.length,page:1,size:8});
+  });
+  await page.route("**/api/v2/request-summary?*",route=>{
+    queries.push(new URL(route.request().url()).searchParams);
+    return fulfillJson(route,{requests:8,errors:1,interruptions:1,user_charged_micro:405300,user_refunded_micro:400000});
+  });
+  await page.route("**/api/v2/billing/settlements?*",route=>{
+    queries.push(new URL(route.request().url()).searchParams);
+    return fulfillJson(route,{records:[usage]});
+  });
+  await page.route("**/api/v2/billing/settlements/user-lookup-1",route=>fulfillJson(route,usage));
+  await page.route("**/api/v1/tenants/me/groups",route=>fulfillJson(route,{items:[
+    {id:"disabled",name:"已停用分组",status:"disabled",user_default_visible:true,default_user_multiplier:1},
+    {id:"active",name:"日常写作",status:"active",user_default_visible:true,default_user_multiplier:1}
+  ],total:2}));
+  await page.getByRole("button",{name:"详情",exact:true}).click();
+  await expect(page).toHaveURL(/\/tenant\/users\/directory\/e2e-end-user$/);
+  await expect(page.getByRole("heading",{name:user.username,exact:true})).toBeVisible();
+  await expect(page.getByText("customer-credit-1",{exact:true})).toBeVisible();
+  await expect(page.getByText("unrelated-receipt",{exact:true})).toHaveCount(0);
+  expect(queries).toHaveLength(4);
+  expect(queries.every(q=> (q.get("userId") ?? q.get("user_id"))===user.userId && !q.has("username"))).toBe(true);
+  expect(queries.some(q=>q.get("size")==="1" && q.get("page")==="1")).toBe(true);
+  await expect(page.getByText("$0.0053",{exact:true})).toBeVisible();
+  await expect(page.getByText("日常写作",{exact:true})).toBeVisible();
+  await expect(page.getByText("已停用分组",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("重置密码",{exact:true})).not.toBeVisible();
+  await page.screenshot({path:info.outputPath("account-help.png"),animations:"disabled"});
+  await page.getByRole("button",{name:"查充值和使用"}).click();
+  await page.getByRole("link",{name:"查看使用详情"}).click();
+  await expect(page.getByRole("region",{name:"本次使用结论"})).toContainText("已扣 $0.0053");
+  await page.getByRole("button",{name:"返回用户详情"}).click();
+  await expect(page.getByRole("heading",{name:user.username,exact:true})).toBeVisible();
+  await expect(page.getByText("customer-credit-1",{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("tenant account help makes unavailable checks explicit and never reports empty or healthy by default",async({page})=>{
+  test.skip(!useMockApi, "uses local tenant fixtures");
+  await loginAs(page,roles[2],"/tenant/users/directory");
+  for(const route of ["**/api/v1/account/recharge-records?*","**/api/v2/request-summary?*","**/api/v1/tenants/me/groups"]) {
+    await page.route(route,r=>fulfillJson(r,{detail:"internal unavailable"},503),{times:1});
+  }
+  await page.route("**/api/v1/tenants/me/users/*/limit-policies",r=>fulfillJson(r,{items:[],total:0}));
+  await page.getByRole("button",{name:"详情",exact:true}).click();
+  await expect(page.getByText("充值记录待核实",{exact:true})).toBeVisible();
+  await expect(page.getByText("使用记录待核实",{exact:true})).toBeVisible();
+  await expect(page.getByText("分组权限待核实",{exact:true}).last()).toBeVisible();
+  await expect(page.getByText(/已检查的项目未见异常|暂无充值记录|internal unavailable|没有已开放的分组/)).toHaveCount(0);
+  await page.route("**/api/v2/request-summary?*",r=>fulfillJson(r,{requests:0,errors:0,interruptions:0,user_charged_micro:0,user_refunded_micro:0}));
+  await page.route("**/api/v2/billing/settlements?*",r=>fulfillJson(r,{records:[]}));
+  await page.route("**/api/v1/account/recharge-records?*",r=>fulfillJson(r,{items:[],page:1,size:8,total:0}));
+  await page.getByRole("button",{name:"刷新数据"}).click();
+  await expect(page.getByText("暂无充值记录",{exact:true}).last()).toBeVisible();
+  await expect(page.getByText("没有已开放的分组",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("充值记录待核实",{exact:true})).toHaveCount(0);
+});
+
 test("operator returns usage credit only after reviewing a fresh charge and entering a reason",async({page},info)=>{
   test.skip(!useMockApi,"Never issue a real refund");
   await loginAs(page,roles[0],roles[0].defaultPath);

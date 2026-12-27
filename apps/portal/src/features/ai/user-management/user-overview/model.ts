@@ -22,3 +22,10 @@ export interface UserOverviewRiskSignal {
   value: string;
   description: string;
 }
+
+export interface UserOverviewChecks {
+  recharge: boolean;
+  usage: boolean;
+  groups: boolean;
+  policy: boolean;
+}

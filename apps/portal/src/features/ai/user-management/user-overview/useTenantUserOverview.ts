@@ -1,16 +1,16 @@
-import { computed, shallowRef, watch, type MaybeRefOrGetter, toValue } from "vue";
+import { computed, onScopeDispose, shallowRef, watch, type MaybeRefOrGetter, toValue } from "vue";
 
 import { aiTenantApi } from "@/api/aiTenant";
 import { listTenantUsageRecords, type TenantUsageLog, type TenantUsageStats } from "@/features/ai/usage";
 import { platformTenantApi } from "@/api/platformTenant";
 import type { TenantAiLimitPolicy, TenantAiUserGroup, TenantAiVisibleGroup } from "@/api/types/aiTenant";
 import type { EndUserItem, RechargeRecordItem } from "@/api/types/platformTenant";
-import { findEndUserById } from "@/utils/endUsers";
 import { parseTimestamp } from "./formatters";
 import type {
   UserOverviewAccessibleGroup,
+  UserOverviewChecks,
   UserOverviewGroupSummary,
-  UserOverviewRiskSignal
+  UserOverviewRiskSignal,
 } from "./model";
 
 const RECENT_RECHARGE_LIMIT = 8;
@@ -20,7 +20,23 @@ export interface UserOverviewServiceAvailability {
   ai: boolean;
 }
 
-const EMPTY_AI_USAGE_STATS: TenantUsageStats = { avg_first_token_ms: null, avg_total_ms: null, cache_read_tokens: 0, cache_write_tokens: 0, total_tokens: 0, token_samples: 0, timing_samples: 0, first_token_samples: 0, requests: 0, errors: 0, interruptions: 0, input_tokens: 0, output_tokens: 0, user_charged_micro: 0, user_refunded_micro: 0 };
+const EMPTY_AI_USAGE_STATS: TenantUsageStats = {
+  avg_first_token_ms: null,
+  avg_total_ms: null,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  total_tokens: 0,
+  token_samples: 0,
+  timing_samples: 0,
+  first_token_samples: 0,
+  requests: 0,
+  errors: 0,
+  interruptions: 0,
+  input_tokens: 0,
+  output_tokens: 0,
+  user_charged_micro: 0,
+  user_refunded_micro: 0,
+};
 
 function buildActivityWindow(days: number) {
   const end = new Date();
@@ -30,13 +46,13 @@ function buildActivityWindow(days: number) {
   end.setHours(23, 59, 59, 999);
   return {
     startIso: start.toISOString(),
-    endIso: end.toISOString()
+    endIso: end.toISOString(),
   };
 }
 
 export function useTenantUserOverview(
   userIdSource: MaybeRefOrGetter<string>,
-  serviceAvailabilitySource: MaybeRefOrGetter<UserOverviewServiceAvailability> = { ai: true }
+  serviceAvailabilitySource: MaybeRefOrGetter<UserOverviewServiceAvailability> = { ai: true },
 ) {
   const loading = shallowRef(false);
   const warnings = shallowRef<string[]>([]);
@@ -51,26 +67,14 @@ export function useTenantUserOverview(
   const userGroups = shallowRef<TenantAiUserGroup[]>([]);
   const serviceAvailability = computed(() => toValue(serviceAvailabilitySource));
 
-  const activityWindow = buildActivityWindow(ACTIVITY_WINDOW_DAYS);
+  const unavailable = { recharge: false, usage: false, groups: false, policy: false };
+  const checks = shallowRef<UserOverviewChecks>(unavailable);
   const activityWindowLabel = `近 ${ACTIVITY_WINDOW_DAYS} 天`;
-
-  const groupSummary = computed<UserOverviewGroupSummary>(() => {
-    const defaultVisible = visibleGroups.value.filter((group) => group.user_default_visible).length;
-    const accessible = visibleGroups.value.filter(
-      (group) => group.user_default_visible || userGroups.value.some((item) => item.group_id === group.id)
-    ).length;
-    return {
-      totalAvailable: visibleGroups.value.length,
-      accessible,
-      defaultVisible,
-      customBindings: userGroups.value.length
-    };
-  });
 
   const accessibleGroups = computed<UserOverviewAccessibleGroup[]>(() => {
     const bindingMap = new Map(userGroups.value.map((item) => [item.group_id, item]));
     return visibleGroups.value
-      .filter((group) => group.user_default_visible || bindingMap.has(group.id))
+      .filter((group) => group.status === "active" && (group.user_default_visible || bindingMap.has(group.id)))
       .map((group) => {
         const binding = bindingMap.get(group.id);
         return {
@@ -80,16 +84,23 @@ export function useTenantUserOverview(
           effectiveUserMultiplier: binding?.multiplier_override ?? group.default_user_multiplier,
           defaultMultiplier: group.default_user_multiplier,
           overrideMultiplier: binding?.multiplier_override ?? null,
-          defaultVisible: group.user_default_visible
+          defaultVisible: group.user_default_visible,
         };
       });
   });
+
+  const groupSummary = computed<UserOverviewGroupSummary>(() => ({
+    totalAvailable: visibleGroups.value.filter((group) => group.status === "active").length,
+    accessible: accessibleGroups.value.length,
+    defaultVisible: accessibleGroups.value.filter((group) => group.defaultVisible).length,
+    customBindings: accessibleGroups.value.filter((group) => group.source === "custom").length,
+  }));
 
   const lastActivityTime = computed<number | null>(() => {
     const candidates = [
       user.value?.lastLoginTime ?? null,
       parseTimestamp(aiUsageLogs.value[0]?.created_at),
-      rechargeRecords.value[0]?.createdTime ?? null
+      rechargeRecords.value[0]?.createdTime ?? null,
     ].filter((item): item is number => item != null);
     if (!candidates.length) return null;
     return Math.max(...candidates);
@@ -98,58 +109,100 @@ export function useTenantUserOverview(
   const riskSignals = computed<UserOverviewRiskSignal[]>(() => {
     const signals: UserOverviewRiskSignal[] = [];
 
-    if (user.value?.status === 2) {
+    const account = user.value;
+    if (loading.value || !account) return signals;
+    if (account.status === 2) {
       signals.push({
-        id: "account-disabled",
+        id: "disabled",
         tone: "danger",
-        title: "账号状态",
-        value: "已停用",
-        description: "该终端用户当前无法正常登录或继续调用服务。"
+        title: "账号已停用",
+        value: "无法登录",
+        description: "核对停用原因。如需恢复，请回到用户列表核对后再启用。",
+      });
+    } else if (account.credentialState === "pending_activation") {
+      signals.push({
+        id: "activation",
+        tone: "warning",
+        title: "账号待激活",
+        value: "需完成激活",
+        description: "请先确认客户是否已完成首次激活。激活凭证失效时，请按账号恢复流程处理。",
       });
     }
-
-    if (aiUsageStats.value.errors > 0) {
+    if (account.balanceUsd < 0) {
+      signals.push({
+        id: "debt",
+        tone: "warning",
+        title: "账户有欠费",
+        value: "核对余额",
+        description: "先核对近期扣款和退回记录，再决定如何结清欠费。",
+      });
+    }
+    if (serviceAvailability.value.ai && checks.value.groups && !groupSummary.value.accessible) {
+      signals.push({
+        id: "no-group",
+        tone: "warning",
+        title: "没有已开放的分组",
+        value: "检查使用权限",
+        description:
+          groupSummary.value.totalAvailable > 0
+            ? "核对用户应使用的模型，再到「分组策略」查看授权。"
+            : "当前没有启用的分组，请先到「模型分组」检查分组是否启用。",
+      });
+    }
+    if (checks.value.usage && aiUsageStats.value.errors > 0) {
       signals.push({
         id: "ai-failed",
-        tone: aiUsageStats.value.errors >= 10 ? "danger" : "warning",
-        title: "AI 请求失败",
-        value: `${aiUsageStats.value.errors} 次`,
-        description: `${activityWindowLabel} 内智能服务调用存在错误请求，可排查模型、限流或上游异常。`
+        tone: "warning",
+        title: activityWindowLabel + "有 " + aiUsageStats.value.errors.toLocaleString("zh-CN") + " 次使用失败",
+        value: "查使用记录",
+        description: "请核对客户反馈的时间，打开对应记录查看失败原因和扣款。",
       });
     }
-
-    if (aiPolicy.value?.status === "disabled") {
+    if (checks.value.usage && aiUsageStats.value.interruptions > 0) {
       signals.push({
-        id: "policy-disabled",
-        tone: "info",
-        title: "AI 限流策略",
-        value: "已停用",
-        description: "用户专属限流策略存在，但当前处于停用状态。"
+        id: "interrupted",
+        tone: "warning",
+        title:
+          activityWindowLabel +
+          "有 " +
+          aiUsageStats.value.interruptions.toLocaleString("zh-CN") +
+          " 次传输中断",
+        value: "查交付情况",
+        description: "客户可能只收到部分结果，请核对这笔使用费后再决定是否重新生成。",
       });
     }
-
+    if (warnings.value.length) {
+      signals.push({
+        id: "unknown",
+        tone: "info",
+        title: "部分信息待核实",
+        value: "可刷新",
+        description: "暂时无法确认全部情况，请刷新重查。不要仅凭空白记录判断没有扣款或没有权限。",
+      });
+    }
     if (!signals.length) {
       signals.push({
-        id: "healthy",
+        id: "checked",
         tone: "success",
-        title: "风险状态",
-        value: "稳定",
-        description: `${activityWindowLabel} 内未发现停用、失败或权限限制异常。`
+        title: "已检查的项目未见异常",
+        value: "已核对",
+        description: "若客户仍无法使用，请查最近一次使用记录。这里没有实际发送生成请求。",
       });
     }
-
     return signals;
   });
 
-  const riskCount = computed(() => riskSignals.value.filter((item) => item.tone === "warning" || item.tone === "danger").length);
-
-  let requestToken = 0;
+  let reader: AbortController | undefined;
+  onScopeDispose(() => reader?.abort());
 
   async function loadOverview(userId: string) {
-    const token = ++requestToken;
+    reader?.abort();
+    const active = new AbortController();
+    reader = active;
+    const { signal } = active;
     loading.value = true;
     warnings.value = [];
-
+    checks.value = unavailable;
     user.value = null;
     rechargeRecords.value = [];
     rechargeTotal.value = 0;
@@ -158,95 +211,109 @@ export function useTenantUserOverview(
     aiPolicy.value = null;
     visibleGroups.value = [];
     userGroups.value = [];
+    if (!userId) {
+      warnings.value = ["缺少用户编号，请返回列表重新选择。"];
+      loading.value = false;
+      return;
+    }
 
-    const issues: string[] = [];
     const services = serviceAvailability.value;
-    const [userResult, aiUsageResult, visibleGroupsResult, userGroupsResult, aiPolicyResult] = await Promise.allSettled([
-      findEndUserById<EndUserItem>((params) => platformTenantApi.getUsers(params), userId),
+    const activityWindow = buildActivityWindow(ACTIVITY_WINDOW_DAYS);
+    const [profile, recharges, usage, groups, bindings, policies] = await Promise.allSettled([
+      platformTenantApi.getUsers({ userId, page: 1, size: 1 }, signal),
+      platformTenantApi.getUserRechargeRecords({ userId, page: 1, size: RECENT_RECHARGE_LIMIT }, signal),
       services.ai
-        ? listTenantUsageRecords({
-            user_id: userId,
-            limit: 8,
-            offset: 0,
-            date_from: activityWindow.startIso,
-            date_to: activityWindow.endIso
-          })
-        : Promise.resolve(null),
-      services.ai ? aiTenantApi.listMyGroups() : Promise.resolve(null),
-      services.ai ? aiTenantApi.listUserGroups(userId) : Promise.resolve(null),
-      services.ai ? aiTenantApi.listUserLimitPolicies(userId) : Promise.resolve(null)
+        ? listTenantUsageRecords(
+            {
+              user_id: userId,
+              limit: 8,
+              offset: 0,
+              date_from: activityWindow.startIso,
+              date_to: activityWindow.endIso,
+            },
+            signal,
+          )
+        : null,
+      services.ai ? aiTenantApi.listMyGroups() : null,
+      services.ai ? aiTenantApi.listUserGroups(userId) : null,
+      services.ai ? aiTenantApi.listUserLimitPolicies(userId) : null,
     ]);
-
-    if (token !== requestToken) return;
-
-    if (userResult.status === "fulfilled") {
-      user.value = userResult.value;
-      if (!user.value) issues.push("未在当前租户用户目录里定位到该用户，基础资料可能不完整。");
-    } else {
-      issues.push("基础资料加载失败。");
+    if (signal.aborted) return;
+    const exact =
+      profile.status === "fulfilled" ? profile.value.items?.find((row) => row.userId === userId) : null;
+    if (!exact) {
+      warnings.value = [
+        profile.status === "rejected"
+          ? "账号资料暂时查不到，请刷新重试。"
+          : "当前租户下没有找到这个账号。请返回列表核对用户名。",
+      ];
+      loading.value = false;
+      return;
     }
-
-    if (aiUsageResult.status === "fulfilled") {
-      aiUsageStats.value = aiUsageResult.value?.stats ?? { ...EMPTY_AI_USAGE_STATS };
-      aiUsageLogs.value = aiUsageResult.value?.records ?? [];
-    } else if (services.ai) {
-      issues.push("AI 用量摘要加载失败。");
+    user.value = exact;
+    const issues: string[] = [];
+    if (!Number.isFinite(exact.balanceUsd)) issues.push("余额暂时无法核实。");
+    const ready = { ...unavailable };
+    // The recharge list also accepts fuzzy names. A detail view can only show
+    // the aggregate when every returned record belongs to this exact account.
+    if (
+      recharges.status === "fulfilled" &&
+      Array.isArray(recharges.value?.items) &&
+      recharges.value.items.every((row) => row.userId === userId) &&
+      Number.isSafeInteger(recharges.value.total) &&
+      recharges.value.total >= recharges.value.items.length
+    ) {
+      rechargeRecords.value = recharges.value.items;
+      rechargeTotal.value = recharges.value.total;
+      ready.recharge = true;
+    } else issues.push("充值记录暂时无法核实。");
+    if (services.ai) {
+      if (
+        usage.status === "fulfilled" &&
+        usage.value?.stats &&
+        usage.value.stats.user_refunded_micro <= usage.value.stats.user_charged_micro &&
+        Array.isArray(usage.value.records) &&
+        usage.value.records.every((row) => row.user_id === userId && !!row.charge && !!row.request_id) &&
+        [
+          usage.value.stats.requests,
+          usage.value.stats.errors,
+          usage.value.stats.interruptions,
+          usage.value.stats.user_charged_micro,
+          usage.value.stats.user_refunded_micro,
+        ].every((n) => Number.isSafeInteger(n) && n >= 0)
+      ) {
+        aiUsageStats.value = usage.value.stats;
+        aiUsageLogs.value = usage.value.records;
+        ready.usage = true;
+      } else issues.push("AI 使用记录暂时无法核实。");
+      if (
+        groups.status === "fulfilled" &&
+        groups.value &&
+        bindings.status === "fulfilled" &&
+        bindings.value &&
+        Array.isArray(groups.value.items) &&
+        Array.isArray(bindings.value.items) &&
+        groups.value.items.every((group) => group.status === "active" || group.status === "disabled")
+      ) {
+        visibleGroups.value = groups.value.items;
+        userGroups.value = bindings.value.items;
+        ready.groups = true;
+      } else issues.push("用户可用分组暂时查不到。");
+      if (policies.status === "fulfilled" && Array.isArray(policies.value?.items)) {
+        aiPolicy.value = policies.value.items[0] ?? null;
+        ready.policy = true;
+      } else issues.push("同时使用数量限制暂时查不到。");
     }
-
-    if (visibleGroupsResult.status === "fulfilled") {
-      visibleGroups.value = visibleGroupsResult.value?.items ?? [];
-    } else if (services.ai) {
-      issues.push("AI 分组可见性加载失败。");
-    }
-
-    if (userGroupsResult.status === "fulfilled") {
-      userGroups.value = userGroupsResult.value?.items ?? [];
-    } else if (services.ai) {
-      issues.push("用户分组策略加载失败。");
-    }
-
-    if (aiPolicyResult.status === "fulfilled") {
-      aiPolicy.value = aiPolicyResult.value?.items?.[0] ?? null;
-    } else if (services.ai) {
-      issues.push("AI 用户限流策略加载失败。");
-    }
-
-    if (user.value?.username) {
-      const result = await Promise.allSettled([
-        platformTenantApi.getUserRechargeRecords({
-          page: 1,
-          size: RECENT_RECHARGE_LIMIT,
-          username: user.value.username
-        })
-      ]);
-
-      if (token !== requestToken) return;
-      const [rechargeResult] = result;
-      if (rechargeResult.status === "fulfilled") {
-        rechargeRecords.value = rechargeResult.value.items ?? [];
-        rechargeTotal.value = rechargeResult.value.total ?? 0;
-      } else {
-        issues.push("充值记录加载失败。");
-      }
-    } else {
-      issues.push("缺少用户名，无法精确关联充值记录。");
-    }
-
+    checks.value = ready;
     warnings.value = issues;
     loading.value = false;
   }
 
-  watch(
-    () => toValue(userIdSource).trim(),
-    async (userId) => {
-      if (!userId) return;
-      await loadOverview(userId);
-    },
-    { immediate: true }
-  );
+  watch(() => toValue(userIdSource).trim(), loadOverview, { immediate: true });
 
   return {
     loading,
+    checks,
     warnings,
     activityWindowLabel,
     user,
@@ -258,9 +325,8 @@ export function useTenantUserOverview(
     accessibleGroups,
     groupSummary,
     riskSignals,
-    riskCount,
     serviceAvailability,
     lastActivityTime,
-    refresh: async () => loadOverview(toValue(userIdSource).trim())
+    refresh: async () => loadOverview(toValue(userIdSource).trim()),
   };
 }

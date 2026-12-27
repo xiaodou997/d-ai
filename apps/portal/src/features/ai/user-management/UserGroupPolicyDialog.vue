@@ -16,6 +16,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  changed: [];
 }>();
 
 const loading = shallowRef(false);
@@ -74,6 +75,7 @@ async function toggleBinding(group: Pick<UserGroupPolicyRow, "id" | "name">, bin
       await aiTenantApi.deleteUserGroup(userId, group.id);
     }
     ElMessage.success("分组策略已更新");
+    emit("changed");
     await loadPolicy();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "保存分组策略失败");
@@ -98,6 +100,7 @@ async function editMultiplier(group: UserGroupPolicyRow) {
       multiplier_override: value.trim() === "" ? null : Number(value)
     });
     ElMessage.success("用户倍率已保存");
+    emit("changed");
     await loadPolicy();
   } catch (error) {
     if (error !== "cancel" && error !== "close") {

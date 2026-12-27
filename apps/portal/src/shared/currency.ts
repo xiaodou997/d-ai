@@ -43,3 +43,9 @@ export function formatUnitPriceUSD(value: number | null | undefined): string {
   if (value > 0 && value < 1 / MICRO_USD_PER_USD) return "<$0.000001";
   return `$${unitPriceFormat.format(value)}`;
 }
+
+// Account review must distinguish zero from a sub-cent balance or debt.
+export function formatAccountBalanceUSD(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "待核实";
+  return (value < 0 ? "-" : "") + formatUnitPriceUSD(Math.abs(value));
+}

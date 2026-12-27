@@ -1,5 +1,5 @@
 <!--
-  用户详情管控区:AI 配置摘要(分组+限流)与风险/接口授权信号。
+  用户详情管控区:分组与使用限制(分组+限流)与风险/接口授权信号。
   重构:el-tag → DsTag(tone 语义色)、el-empty → DsEmpty;布局与数据渲染逻辑不变。
 -->
 <script setup lang="ts">
@@ -10,22 +10,24 @@ import type { TenantAiLimitPolicy } from "@/api/types/aiTenant";
 import { formatNumber } from "../formatters";
 import type {
   UserOverviewAccessibleGroup,
+  UserOverviewChecks,
   UserOverviewGroupSummary,
-  UserOverviewRiskSignal
+  UserOverviewRiskSignal,
 } from "../model";
 
-const props = defineProps<{
+defineProps<{
   loading: boolean;
+  checks: UserOverviewChecks;
   aiPolicy: TenantAiLimitPolicy | null;
   accessibleGroups: UserOverviewAccessibleGroup[];
   groupSummary: UserOverviewGroupSummary;
   riskSignals: UserOverviewRiskSignal[];
   aiAvailable: boolean;
-}>()
+}>();
 
 const emit = defineEmits<{
   (e: "open-group-policy"): void;
-}>()
+}>();
 
 function toneClass(tone: UserOverviewRiskSignal["tone"]) {
   return `risk-item--${tone}`;
@@ -41,54 +43,65 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
     <article v-loading="loading" class="control-card">
       <header class="control-header">
         <div>
-          <h2 class="control-title">AI 配置摘要</h2>
-          <p class="control-desc">这里聚合当前用户能看到的 AI 分组，以及用户级专属限流策略。</p>
+          <h2 class="control-title">分组与使用限制</h2>
+          <p class="control-desc">只统计已启用且向该用户开放的分组。模型和价格需到分组内核对。</p>
         </div>
-        <el-button v-if="aiAvailable" link type="primary" @click="emit('open-group-policy')">分组策略</el-button>
+        <el-button v-if="aiAvailable" link type="primary" @click="emit('open-group-policy')"
+          >分组策略</el-button
+        >
       </header>
 
       <template v-if="aiAvailable">
-        <div class="mini-stats">
-          <div class="mini-stat">
-            <span class="mini-stat-label">可见分组</span>
-            <strong class="mini-stat-value">{{ formatNumber(groupSummary.accessible) }}</strong>
-          </div>
-          <div class="mini-stat">
-            <span class="mini-stat-label">默认开放</span>
-            <strong class="mini-stat-value">{{ formatNumber(groupSummary.defaultVisible) }}</strong>
-          </div>
-          <div class="mini-stat">
-            <span class="mini-stat-label">单独配置</span>
-            <strong class="mini-stat-value">{{ formatNumber(groupSummary.customBindings) }}</strong>
-          </div>
-        </div>
-
-        <div class="group-list">
-          <div v-for="group in accessibleGroups" :key="group.id" class="group-chip">
-            <div class="group-chip-head">
-              <strong class="group-chip-title">{{ group.name }}</strong>
-              <DsTag :tone="group.source === 'custom' ? 'warning' : 'positive'">
-                {{ sourceLabel(group.source) }}
-              </DsTag>
+        <DsEmpty
+          v-if="!checks.groups"
+          title="分组权限待核实"
+          description="请刷新重查，暂时无法确认可见分组。"
+        />
+        <template v-else>
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <span class="mini-stat-label">可见分组</span>
+              <strong class="mini-stat-value">{{ formatNumber(groupSummary.accessible) }}</strong>
             </div>
-            <p class="group-chip-meta">
-              {{ group.source === "custom" ? "例外策略" : "默认策略" }} · 用户扣费倍率 ×{{ formatMultiplier(group.effectiveUserMultiplier) }}
-            </p>
+            <div class="mini-stat">
+              <span class="mini-stat-label">默认开放</span>
+              <strong class="mini-stat-value">{{ formatNumber(groupSummary.defaultVisible) }}</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat-label">单独配置</span>
+              <strong class="mini-stat-value">{{ formatNumber(groupSummary.customBindings) }}</strong>
+            </div>
           </div>
 
-          <DsEmpty v-if="!accessibleGroups.length" title="当前没有对该用户开放的 AI 分组" />
-        </div>
+          <div class="group-list">
+            <div v-for="group in accessibleGroups" :key="group.id" class="group-chip">
+              <div class="group-chip-head">
+                <strong class="group-chip-title">{{ group.name }}</strong>
+                <DsTag :tone="group.source === 'custom' ? 'warning' : 'positive'">
+                  {{ sourceLabel(group.source) }}
+                </DsTag>
+              </div>
+              <p class="group-chip-meta">
+                {{ group.source === "custom" ? "例外策略" : "默认策略" }} · 用户扣费倍率 ×{{
+                  formatMultiplier(group.effectiveUserMultiplier)
+                }}
+              </p>
+            </div>
 
-        <div class="policy-panel">
+            <DsEmpty v-if="!accessibleGroups.length" title="当前没有对该用户开放的 AI 分组" />
+          </div>
+        </template>
+        <p v-if="!checks.policy" class="control-desc">同时使用数量限制待核实</p>
+        <div v-else class="policy-panel">
           <div class="policy-header">
-            <strong class="policy-title">用户级限流</strong>
+            <strong class="policy-title">用户单独限制</strong>
             <DsTag :tone="aiPolicy?.status === 'disabled' ? 'warning' : aiPolicy ? 'positive' : 'neutral'">
               {{ aiPolicy ? (aiPolicy.status === "disabled" ? "已停用" : "启用") : "未配置" }}
             </DsTag>
           </div>
           <div class="policy-grid">
             <div class="policy-item">
-              <span class="policy-label">最大同时请求数</span>
+              <span class="policy-label">可同时进行的请求数</span>
               <strong class="policy-value">{{ aiPolicy?.concurrency_limit ?? "—" }}</strong>
             </div>
           </div>
@@ -101,15 +114,10 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
     <article v-loading="loading" class="control-card">
       <header class="control-header">
         <div>
-          <h2 class="control-title">风险与限制</h2>
-          <p class="control-desc">当前系统还没有单独的违规处罚流水，这里先展示停用、失败、限流与权限限制信号。</p>
+          <h2 class="control-title">待核对事项</h2>
+          <p class="control-desc">结合账号状态、已开放分组和近期使用情况，按提示逐项核对。</p>
         </div>
       </header>
-
-      <div class="permission-card">
-        <strong class="permission-title">平台限制</strong>
-        <p class="permission-meta">权限、限流和账号状态统一由当前 Portal 的 AI 运营策略决定。</p>
-      </div>
 
       <div class="risk-list">
         <div v-for="signal in riskSignals" :key="signal.id" class="risk-item" :class="toneClass(signal.tone)">
@@ -232,7 +240,6 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
 }
 
 .group-chip-meta,
-.permission-meta,
 .risk-item-desc {
   margin: 0;
   font-size: 12px;
@@ -250,7 +257,6 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
 }
 
 .policy-header,
-.permission-head,
 .risk-item-head {
   display: flex;
   align-items: center;
@@ -259,7 +265,6 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
 }
 
 .policy-title,
-.permission-title,
 .risk-item-title {
   font-size: 14px;
   font-weight: 700;
@@ -281,36 +286,10 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
   background: var(--ds-panel);
 }
 
-.permission-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border-radius: var(--ds-radius-panel);
-  background: var(--ds-panel-muted);
-}
-
-.permission-value,
 .risk-item-value {
   font-size: 16px;
   font-weight: 700;
   color: var(--ds-ink);
-}
-
-.permission-bar {
-  position: relative;
-  width: 100%;
-  height: 10px;
-  overflow: hidden;
-  border-radius: var(--ds-radius-pill);
-  background: var(--ds-line);
-}
-
-.permission-bar-fill {
-  display: block;
-  height: 100%;
-  border-radius: var(--ds-radius-inherit);
-  background: var(--ds-accent);
 }
 
 .risk-list {
@@ -366,8 +345,7 @@ function sourceLabel(source: UserOverviewAccessibleGroup["source"]) {
 
   .group-chip-head,
   .policy-header,
-  .permission-head,
-  .risk-item-head {
+    .risk-item-head {
     align-items: flex-start;
     flex-direction: column;
   }

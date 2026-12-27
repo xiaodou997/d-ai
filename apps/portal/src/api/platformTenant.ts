@@ -205,18 +205,19 @@ export const platformTenantApi = {
     }).then(toRechargePage);
   },
   // 用户充值记录：租户充用户（rechargeType=2）
-  getUserRechargeRecords(params: { page?: number; size?: number; username?: string; timeFrom?: number; timeTo?: number }) {
+  getUserRechargeRecords(params: { page?: number; size?: number; userId?: string; username?: string; timeFrom?: number; timeTo?: number }, signal?: AbortSignal) {
     return typedRequest<"account-recharge-records">({
       method: "GET",
       path: "/api/v1/account/recharge-records",
       headers: apiHeaders,
       query: { ...params, rechargeType: "2" },
+      signal,
       baseUrl
     }).then(toRechargePage);
   },
 
   // ===== 终端用户 =====
-  getUsers(params: { keyword?: string; page?: number; size?: number }, signal?: AbortSignal) {
+  getUsers(params: { userId?: string; keyword?: string; page?: number; size?: number }, signal?: AbortSignal) {
     return typedRequest<"admin-list-end-users">({
       method: "GET",
       path: "/api/v1/users",

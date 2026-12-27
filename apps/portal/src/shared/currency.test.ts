@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatAccountBalanceUSD,
   formatDisplayMicroUSD,
   formatDisplayUSD,
   truncateUSDForDisplay
 } from "./currency";
 
 describe("display currency formatting", () => {
+  it("preserves the sign and micro amounts in account checks", () => {
+    expect(formatAccountBalanceUSD(-0.000001)).toBe("-$0.000001");
+    expect(formatAccountBalanceUSD(0.0099)).toBe("$0.0099");
+    expect(formatAccountBalanceUSD(0)).toBe("$0.00");
+    expect(formatAccountBalanceUSD(null)).toBe("待核实");
+  });
+
   it("truncates USD to two decimals without rounding", () => {
     expect(formatDisplayUSD(29.428236)).toBe("$29.42");
     expect(formatDisplayUSD(29.999999)).toBe("$29.99");

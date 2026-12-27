@@ -36,6 +36,7 @@
       </template>
 
       <DsTable
+        aria-label="用户列表"
         :frame="false"
         :columns="columns"
         :rows="userList"
@@ -55,6 +56,28 @@
             </template>
           </DsEmpty>
         </template>
+        <template #compact-row="{row}">
+          <div class="user-compact">
+            <div>
+              <strong>{{row.username}}</strong>
+              <DsTag :tone="row.status !== 1 || row.credentialState==='pending_activation' ? 'neutral' : 'positive'">
+                {{row.status !== 1 ? "已停用" : row.credentialState === "pending_activation" ? "待激活" : "正常"}}
+              </DsTag>
+            </div>
+            <span>余额 {{ formatAccountBalanceUSD(row.balanceUsd) }}</span>
+            <small>{{row.userId}}</small>
+            <div class="user-actions">
+              <el-button type="primary" link @click="openOverview(row)">详情</el-button>
+              <el-button type="primary" link @click="openGroupPolicy(row)">分组策略</el-button>
+              <el-button type="primary" link @click="openRecharge(row)">充值</el-button>
+              <el-button v-if="row.credentialState !== 'pending_activation'" link
+                :type="row.status === 1 ? 'danger' : 'primary'" :disabled="isStatusUpdating(row.userId)"
+                @click="handleStatusChange(row,row.status !== 1)">
+                {{row.status===1?"停用":"启用"}}
+              </el-button>
+            </div>
+          </div>
+        </template>
         <template #cell-status="{ row }">
           <DsTag v-if="row.credentialState === 'pending_activation'" tone="neutral">待激活</DsTag>
           <el-tooltip v-else :content="row.status === 1 ? '点击停用用户' : '点击启用用户'" placement="top">
@@ -72,7 +95,7 @@
         </template>
         <template #cell-balance="{ row }">
           <span class="users-balance" :class="{ 'users-balance--negative': Number(row.balanceUsd || 0) < 0 }">
-            {{ formatDisplayUSD(row.balanceUsd) }}
+            {{ formatAccountBalanceUSD(row.balanceUsd) }}
           </span>
         </template>
         <template #cell-createdTime="{ row }">
@@ -162,7 +185,7 @@ import { Users } from "lucide-vue-next";
 import { PortalPagePanel } from "@/platform";
 import RechargeDialog from "@/components/RechargeDialog.vue";
 import UserGroupPolicyDialog from "./UserGroupPolicyDialog.vue";
-import { formatDisplayUSD } from "@/shared/currency";
+import { formatAccountBalanceUSD } from "@/shared/currency";
 import { useTenantUsers } from "./useTenantUsers";
 import {
   DsEmpty,
@@ -273,4 +296,9 @@ function openOverview(row: EndUserItem) {
   white-space: nowrap;
 }
 
+.user-compact {display:grid;gap:6px;}
+.user-compact > div {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.user-compact small {color:var(--ds-ink-soft);font-size:12px;}
+.user-compact .user-actions {justify-content:flex-start;gap:10px 18px;margin-top:3px;}
+.user-actions > :deep(.el-button) {margin:0;min-height:32px;}
 </style>

@@ -2,12 +2,18 @@
 import { DsEmpty, DsTag } from "@/shared/ui";
 import type { TenantUsageLog } from "@/features/ai/usage";
 import type { RechargeRecordItem } from "@/api/types/platformTenant";
-import { formatDisplayUSD } from "@/shared/currency";
+import { formatUnitPriceUSD } from "@/shared/currency";
+import { rechargeMethodText } from "@/utils/recharge";
+import { requestOutcome } from "@/features/ai/usage";
+import type { UserOverviewChecks } from "../model";
+import { computed } from "vue";
 import { formatNumber, formatShortDateTime } from "../formatters";
 
 type DsTagTone = "neutral" | "accent" | "positive" | "warning" | "danger" | "info";
 
-defineProps<{
+const props = defineProps<{
+  userId: string;
+  checks: UserOverviewChecks;
   loading: boolean;
   rechargeRecords: RechargeRecordItem[];
   rechargeTotal: number;
@@ -17,9 +23,19 @@ defineProps<{
 }>();
 
 function rechargeStatusTone(status: string): DsTagTone {
-  return status === "reversed" ? "neutral" : "positive";
+  return status === "active" ? "positive" : "neutral";
 }
 
+const recent = computed(() =>
+  props.aiUsageLogs.map((log) => ({
+    log,
+    outcome: requestOutcome(log, "tenant"),
+    link: {
+      path: "/tenant/ai/usage/" + encodeURIComponent(log.request_id),
+      query: { returnTo: "/tenant/users/directory/" + encodeURIComponent(props.userId) },
+    },
+  })),
+);
 </script>
 
 <template>
@@ -28,20 +44,32 @@ function rechargeStatusTone(status: string): DsTagTone {
       <header class="activity-header">
         <div>
           <h2 class="activity-title">最近充值</h2>
-          <p class="activity-desc">共 {{ formatNumber(rechargeTotal) }} 条充值记录，优先展示最新发生的用户充值。</p>
+          <p class="activity-desc" v-if="checks.recharge">
+            共 {{ formatNumber(rechargeTotal) }} 笔，最多展示最近 8 笔。已撤回的记录请核对实际余额。
+          </p>
         </div>
       </header>
 
-      <DsEmpty v-if="!rechargeRecords.length" title="暂无充值记录" />
+      <DsEmpty
+        v-if="!checks.recharge"
+        title="充值记录待核实"
+        description="请刷新后再查，暂时无法确认到账情况。"
+      />
+      <DsEmpty v-else-if="!rechargeRecords.length" title="暂无充值记录" />
       <div v-else class="activity-list">
         <div v-for="record in rechargeRecords" :key="record.orderId" class="activity-item">
           <div class="activity-item-main">
             <div class="activity-item-title-row">
               <strong class="activity-item-title">{{ record.orderId }}</strong>
-              <DsTag :tone="rechargeStatusTone(record.status)">{{ record.status === "reversed" ? "已撤销" : "有效" }}</DsTag>
+              <DsTag :tone="rechargeStatusTone(record.status)">{{
+                record.status === "reversed" ? "已撤回" : record.status === "active" ? "已到账" : "待核实"
+              }}</DsTag>
             </div>
             <p class="activity-item-meta">
-              实付 ${{ (record.paidAmountMinor / 100).toFixed(2) }} · 到账 {{ formatDisplayUSD(record.amountUsd) }}
+              {{ rechargeMethodText(record.orderType) }} · 原到账 {{ formatUnitPriceUSD(record.amountUsd) }}
+              <template v-if="record.orderType === 'online_user_topup'">
+                · 实付 {{ formatUnitPriceUSD(record.paidAmountMinor / 100) }}</template
+              >
             </p>
           </div>
           <span class="activity-item-time">{{ formatShortDateTime(record.createdTime) }}</span>
@@ -52,25 +80,24 @@ function rechargeStatusTone(status: string): DsTagTone {
     <article v-loading="loading" class="activity-card activity-card--ai">
       <header class="activity-header">
         <div>
-          <h2 class="activity-title">AI 调用</h2>
-          <p class="activity-desc">{{ activityWindowLabel }}内最近 8 条智能服务调用记录。</p>
+          <h2 class="activity-title">最近使用</h2>
+          <p class="activity-desc">{{ activityWindowLabel }}内最近 8 条。打开记录可核对扣费和结果。</p>
         </div>
       </header>
 
-      <DsEmpty v-if="!aiUsageLogs.length" :title="aiAvailable ? '暂无 AI 调用记录' : '当前租户未开通智能服务'" />
+      <DsEmpty v-if="!checks.usage" :title="aiAvailable ? '使用记录待核实' : '当前租户未开通智能服务'" />
+      <DsEmpty v-else-if="!aiUsageLogs.length" title="暂无使用记录" />
       <div v-else class="activity-list">
-        <div v-for="log in aiUsageLogs" :key="log.request_id" class="activity-item">
+        <div v-for="{ log, outcome, link } in recent" :key="log.request_id" class="activity-item">
           <div class="activity-item-main">
             <div class="activity-item-title-row">
-              <strong class="activity-item-title">{{ log.model }}</strong>
-              <div class="activity-tag-row">
-
-                <DsTag>${{ Number((log.charge.user_charged_micro ?? 0) / 1_000_000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 }) }}</DsTag>
-              </div>
+              <RouterLink class="activity-item-title usage-link" :to="link">{{
+                log.profile?.requested_model || log.model || "使用详情"
+              }}</RouterLink>
+              <DsTag :tone="outcome.fee.tone">{{ outcome.fee.label }}</DsTag>
             </div>
-            <p class="activity-item-meta">
-              {{ log.source }} · {{ formatNumber((log.tokens.input || 0) + (log.tokens.output || 0)) }} tokens · {{ log.request_id }}
-            </p>
+            <p class="activity-item-meta">{{ outcome.delivery.label }} · {{ log.request_id }}</p>
+            <RouterLink class="usage-link" :to="link">查看使用详情</RouterLink>
           </div>
           <span class="activity-item-time">{{ formatShortDateTime(log.created_at) }}</span>
         </div>
@@ -198,5 +225,20 @@ function rechargeStatusTone(status: string): DsTagTone {
   .activity-item-time {
     font-size: 11px;
   }
+}
+.usage-link {
+  color: var(--ds-accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.usage-link:hover {
+  text-decoration: underline;
+}
+.activity-grid > * {
+  min-width: 0;
+}
+.activity-item-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 </style>
