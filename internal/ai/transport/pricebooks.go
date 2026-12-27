@@ -90,6 +90,19 @@ type priceBookEntriesInput struct {
 	BookID string `path:"bookID" doc:"价格表 ID"`
 }
 
+type previewPriceBookEntryInput struct {
+	BookID string `path:"bookID" doc:"价格表 ID"`
+	Body   struct {
+		ModelCode string                      `json:"model_code" minLength:"1" maxLength:"500"`
+		Entry     upsertPriceBookEntryRequest `json:"entry"`
+		Sample    billingcontrol.PriceSample  `json:"sample"`
+	}
+}
+
+type previewPriceBookEntryOutput struct {
+	Body billingcontrol.PricePreview
+}
+
 type upsertPriceBookEntryInput struct {
 	BookID    string `path:"bookID" doc:"价格表 ID"`
 	ModelCode string `path:"modelCode" doc:"模型编码；如含 / 需 URL 编码"`
@@ -384,6 +397,24 @@ func registerPriceBooks(api huma.API, d CoreHTTPDeps) {
 		out := &syncCommonModelsOutput{}
 		out.Body = res
 		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "ai-preview-price-book-entry",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/price-books/{bookID}/preview",
+		Summary:     "试算平台价格条目，不写入价格或账本",
+		Tags:        []string{"price-books"},
+	}, func(ctx context.Context, in *previewPriceBookEntryInput) (*previewPriceBookEntryOutput, error) {
+		if d.PlatformPriceBooks == nil {
+			return nil, httpx.ErrUnavailable.WithDetail("price book service is not configured")
+		}
+		entry := priceBookEntryFromRequest(in.BookID, in.Body.ModelCode, in.Body.Entry)
+		preview, err := d.PlatformPriceBooks.PreviewEntry(ctx, entry, in.Body.Sample)
+		if err != nil {
+			return nil, mapServiceError(err)
+		}
+		return &previewPriceBookEntryOutput{Body: preview}, nil
 	})
 
 	huma.Register(api, huma.Operation{

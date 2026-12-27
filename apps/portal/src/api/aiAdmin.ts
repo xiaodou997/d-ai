@@ -1197,6 +1197,15 @@ export const aiAdminApi = {
       baseUrl: apiBaseUrl
     }).then(toPriceBookEntries);
   },
+  previewPriceBookEntry(bookId: string, body: OperationBody<"ai-preview-price-book-entry">, signal?: AbortSignal) {
+    return typedRequest<"ai-preview-price-book-entry">({
+      method: "POST",
+      path: `/api/v1/price-books/${encodeURIComponent(bookId)}/preview`,
+      pathParams: { bookID: bookId },
+      headers: apiHeaders,
+      body, signal, baseUrl: apiBaseUrl
+    });
+  },
   upsertPriceBookEntry(bookId: string, modelCode: string, body: PriceBookEntryWriteRequest) {
     return typedRequest<"ai-upsert-price-book-entry">({
       method: "PUT",

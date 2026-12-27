@@ -49,6 +49,10 @@ func (r *repositoryStub) CountPriceBookReferences(context.Context, string) (int,
 	return 0, nil
 }
 
+func (r *repositoryStub) PreviewPrice(context.Context, string, domain.PriceBookEntry, PriceSample) (PricePreview, error) {
+	return PricePreview{CurrentStatus: "missing_entry"}, nil
+}
+
 func (r *repositoryStub) UpsertEntry(_ context.Context, e domain.PriceBookEntry) (domain.PriceBookEntry, error) {
 	return e, nil
 }

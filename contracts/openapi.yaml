@@ -7921,6 +7921,29 @@ components:
       required:
         - protectedText
       type: object
+    PreviewPriceBookEntryInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PreviewPriceBookEntryInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        entry:
+          $ref: "#/components/schemas/UpsertPriceBookEntryRequest"
+        model_code:
+          maxLength: 500
+          minLength: 1
+          type: string
+        sample:
+          $ref: "#/components/schemas/PriceSample"
+      required:
+        - model_code
+        - entry
+        - sample
+      type: object
     PriceBookDTO:
       additionalProperties: false
       properties:
@@ -8122,6 +8145,115 @@ components:
       required:
         - items
         - total
+      type: object
+    PricePreview:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PricePreview.json
+          format: uri
+          readOnly: true
+          type: string
+        bound_accounts:
+          description: 平台表关联的上游账号数
+          format: int64
+          type: integer
+        bound_groups:
+          description: 整张表关联的分组数，包含已停用分组
+          format: int64
+          type: integer
+        bound_pools:
+          description: 平台表关联的凭证池数
+          format: int64
+          type: integer
+        current:
+          $ref: "#/components/schemas/PriceQuote"
+        current_status:
+          enum:
+            - available
+            - missing_entry
+            - missing_ultra_fast
+          type: string
+        delta_micro:
+          description: 新价格减当前价格，只有两侧可计价时返回
+          format: int64
+          type: integer
+        proposed:
+          $ref: "#/components/schemas/PriceQuote"
+      required:
+        - proposed
+        - current_status
+        - bound_groups
+        - bound_accounts
+        - bound_pools
+      type: object
+    PriceQuote:
+      additionalProperties: false
+      properties:
+        cost_micro:
+          description: 一次请求的 1 倍目录价，微美元，按结算规则舍入
+          format: int64
+          type: integer
+        default_price:
+          type: boolean
+        resolution:
+          description: 图片或视频实际命中的规格，未命中时使用默认价
+          type: string
+        token_tier:
+          description: 命中的输入档位，从 1 开始
+          format: int64
+          type: integer
+      required:
+        - cost_micro
+      type: object
+    PriceSample:
+      additionalProperties: false
+      properties:
+        cache_read_tokens:
+          format: int64
+          maximum: 10000000
+          minimum: 0
+          type: integer
+        cache_write_1h_tokens:
+          description: 包含在缓存写入总量中的一小时写入
+          format: int64
+          maximum: 10000000
+          minimum: 0
+          type: integer
+        cache_write_tokens:
+          format: int64
+          maximum: 10000000
+          minimum: 0
+          type: integer
+        image_count:
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type: integer
+        input_tokens:
+          description: 包含缓存读写的输入总量
+          format: int64
+          maximum: 10000000
+          minimum: 0
+          type: integer
+        output_tokens:
+          format: int64
+          maximum: 10000000
+          minimum: 0
+          type: integer
+        resolution:
+          description: 图片宽x高或 auto，视频使用规格名。留空试算默认价
+          maxLength: 64
+          type: string
+        ultra_fast:
+          type: boolean
+        video_seconds:
+          format: double
+          maximum: 86400
+          minimum: 0
+          type: number
       type: object
     ProjectItem:
       additionalProperties: false
@@ -20421,6 +20553,39 @@ paths:
       summary: 导入 LiteLLM 价格
       tags:
         - price-books
+  /api/v1/price-books/{bookID}/preview:
+    post:
+      operationId: ai-preview-price-book-entry
+      parameters:
+        - description: 价格表 ID
+          in: path
+          name: bookID
+          required: true
+          schema:
+            description: 价格表 ID
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewPriceBookEntryInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PricePreview"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/AppError"
+          description: Error
+      summary: 试算平台价格条目，不写入价格或账本
+      tags:
+        - price-books
   /api/v1/price-books/{bookID}/sync-common:
     post:
       description: 从 LiteLLM 价格源同步内置常用模型白名单。手动编辑过的条目不会被覆盖。
@@ -23437,6 +23602,39 @@ paths:
                 $ref: "#/components/schemas/AppError"
           description: Error
       summary: 导入 LiteLLM 价格
+      tags:
+        - price-books
+  /api/v1/tenants/me/price-books/{bookID}/preview:
+    post:
+      operationId: ai-preview-tenant-price-book-entry
+      parameters:
+        - description: 价格表 ID
+          in: path
+          name: bookID
+          required: true
+          schema:
+            description: 价格表 ID
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewPriceBookEntryInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PricePreview"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/AppError"
+          description: Error
+      summary: 试算本租户自有价格条目，不写入价格或账本
       tags:
         - price-books
   /api/v1/tenants/me/price-books/{bookID}/sync-common:

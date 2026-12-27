@@ -41,6 +41,10 @@ function setup() {
   const api = {
     listPriceBooks: vi.fn(async () => ({ items: books })),
     listPriceBookEntries: vi.fn(async (id: string, _signal?: AbortSignal): Promise<Page> => ({ items: [row(id)] })),
+    previewPriceBookEntry: vi.fn(async () => ({
+      current_status: "missing_entry" as const, bound_groups: 0, bound_accounts: 0, bound_pools: 0,
+      proposed: { cost_micro: 2000 }
+    })),
     upsertPriceBookEntry: vi.fn(async () => ({})),
     deletePriceBookEntry: vi.fn(async () => ({}))
   };
@@ -93,6 +97,28 @@ describe("price book ownership", () => {
     await state.submitEntry();
     expect(api.upsertPriceBookEntry).not.toHaveBeenCalled();
     expect(state.ready.value).toBe(false);
+  });
+
+  it("binds simulations to the open editor and never saves a price", async () => {
+    const { api, state } = setup();
+    await state.loadBooks();
+    state.openEditEntry(state.entries.value[0]);
+    const sample = { image_count: 2, resolution: "auto" };
+    const signal = new AbortController().signal;
+    await state.previewEntry(sample, signal);
+    expect(api.previewPriceBookEntry).toHaveBeenCalledWith("a", {
+      model_code: "a", entry: expect.objectContaining({ capability_type: "image", image_default_price_usd: 0.002 }),
+      sample
+    }, expect.any(AbortSignal));
+    const late = pending<Awaited<ReturnType<typeof api.previewPriceBookEntry>>>();
+    api.previewPriceBookEntry.mockReturnValueOnce(late.promise);
+    const reply = state.previewEntry(sample, signal);
+    await state.selectBook("b");
+    late.resolve({current_status:"missing_entry", bound_groups:0, bound_accounts:0, bound_pools:0, proposed:{cost_micro:4000}});
+    await expect(reply).rejects.toMatchObject({name:"AbortError"});
+    await expect(state.previewEntry(sample, signal)).rejects.toThrow("价格表已切换");
+    expect(api.previewPriceBookEntry).toHaveBeenCalledTimes(2);
+    expect(api.upsertPriceBookEntry).not.toHaveBeenCalled();
   });
 
   it("keeps same-name capabilities distinct and binds deletion to its confirmation", async () => {

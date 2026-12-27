@@ -1047,6 +1047,15 @@ export const aiTenantApi = {
       pathParams: { bookID: bookId }, headers: headers(), baseUrl: baseUrl()
     }).then(toPriceBookEntriesPage);
   },
+  previewPriceBookEntry(bookId: string, body: OperationBody<"ai-preview-tenant-price-book-entry">, signal?: AbortSignal) {
+    return typedRequest<"ai-preview-tenant-price-book-entry">({
+      method: "POST",
+      path: `/api/v1/tenants/me/price-books/${encodeURIComponent(bookId)}/preview`,
+      pathParams: { bookID: bookId },
+      headers: headers(),
+      body, signal, baseUrl: baseUrl()
+    });
+  },
   upsertPriceBookEntry(bookId: string, modelCode: string, body: TenantAiPriceBookEntryWriteRequest) {
     return typedRequest<"ai-upsert-tenant-price-book-entry">({
       method: "PUT", path: `/api/v1/tenants/me/price-books/${encodeURIComponent(bookId)}/entries/${encodeURIComponent(modelCode)}`,

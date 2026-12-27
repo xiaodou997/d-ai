@@ -15,7 +15,7 @@ import type { PriceBookRecord } from "./pricingTypes";
 const {
   books, booksLoading, booksError, selectedBookId, selectedBook, loadBooks, selectBook,
   entries, entriesLoading, entriesError, loadEntries, ready, syncing, syncCommon, entrySaving,
-  entryDialog, entryForm, entryEditing, editorBookName, openEditEntry, openCreateEntry, submitEntry, removeEntry,
+  entryDialog, entryForm, entryEditing, editorBookName, openEditEntry, openCreateEntry, submitEntry, previewEntry, removeEntry,
   llmOptions, llmSearching, searchLiteLLM, applyLiteLLM
 } = usePriceBookEntries<PriceBookRecord>(aiAdminApi, {
   writable: () => true,
@@ -408,6 +408,7 @@ onMounted(() => {
       v-model:visible="entryDialog"
       v-model:form="entryForm"
       :editing="entryEditing"
+      :preview="previewEntry"
       :book-name="editorBookName"
       :saving="entrySaving"
       :lite-l-l-m-options="llmOptions"

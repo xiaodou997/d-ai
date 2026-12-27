@@ -16,6 +16,7 @@ type Repository interface {
 	UpdatePriceBook(ctx context.Context, id, name, description, status string) (domain.PriceBook, error)
 	DeletePriceBook(ctx context.Context, id string) error
 	CountPriceBookReferences(ctx context.Context, id string) (int, error)
+	PreviewPrice(ctx context.Context, tenantID string, proposed domain.PriceBookEntry, sample PriceSample) (PricePreview, error)
 
 	UpsertEntry(ctx context.Context, e domain.PriceBookEntry) (domain.PriceBookEntry, error)
 	ImportEntry(ctx context.Context, e domain.PriceBookEntry) error

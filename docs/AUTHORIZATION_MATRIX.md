@@ -3,9 +3,9 @@
 
 Source: `contracts/openapi.yaml`
 
-Contract SHA-256: `3a0265c830506364c595b6e036488ff1619235d7422a1c5c49d9757755dfee86`
+Contract SHA-256: `ce1d67aa83918082f9ea80db5e3d02b1f239199f16de68696427f6df7b54a1f9`
 
-Coverage: **441/441 operations (100%)**
+Coverage: **443/443 operations (100%)**
 
 The matrix is a review artifact and a generation gate. Middleware and application services remain the enforcement points; `ownership` describes the second authorization check required after capability admission.
 
@@ -16,13 +16,13 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `api_key_or_session` | 4 | `api_key_or_session` | `resource` |
 | `authenticated` | 19 | `authenticated` | `actor.user` |
 | `customer_self` | 78 | `customer_self` | `actor.user` |
-| `platform_admin` | 186 | `platform_admin` | `actor.user` |
+| `platform_admin` | 187 | `platform_admin` | `actor.user` |
 | `platform_or_tenant` | 8 | `platform_or_tenant` | `actor.tenant/resource` |
 | `public` | 9 | `public` | `none` |
 | `super_admin` | 2 | `super_admin` | `global` |
 | `tenant_or_customer` | 4 | `tenant_or_customer` | `actor.tenant + actor.user` |
 | `tenant_or_customer_self` | 1 | `tenant_or_customer_self` | `claims tenant/user` |
-| `tenant_self` | 130 | `tenant_self` | `actor.tenant` |
+| `tenant_self` | 131 | `tenant_self` | `actor.tenant` |
 
 ## Operation matrix
 
@@ -167,6 +167,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `DELETE` | `/api/v1/price-books/{bookID}/entries/{modelCode}` | `ai-delete-price-book-entry` | `platform_admin` | `global/resource` |
 | `PUT` | `/api/v1/price-books/{bookID}/entries/{modelCode}` | `ai-upsert-price-book-entry` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/price-books/{bookID}/import-litellm` | `ai-import-price-book-litellm` | `platform_admin` | `global/resource` |
+| `POST` | `/api/v1/price-books/{bookID}/preview` | `ai-preview-price-book-entry` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/price-books/{bookID}/sync-common` | `ai-sync-common-price-book-models` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/prompt-audit/config` | `ai-get-prompt-audit-config` | `platform_admin` | `global/resource` |
 | `PUT` | `/api/v1/prompt-audit/config` | `ai-update-prompt-audit-config` | `platform_admin` | `global/resource` |
@@ -269,6 +270,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `PUT` | `/api/v1/tenants/me/price-books/{bookID}/entries/{modelCode}` | `ai-upsert-tenant-price-book-entry` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/price-books/{bookID}/export` | `ai-export-tenant-price-book` | `tenant_self` | `actor.tenant` |
 | `POST` | `/api/v1/tenants/me/price-books/{bookID}/import-litellm` | `ai-import-tenant-price-book-litellm` | `tenant_self` | `actor.tenant` |
+| `POST` | `/api/v1/tenants/me/price-books/{bookID}/preview` | `ai-preview-tenant-price-book-entry` | `tenant_self` | `actor.tenant` |
 | `POST` | `/api/v1/tenants/me/price-books/{bookID}/sync-common` | `ai-sync-tenant-common-price-models` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/subscription-orders` | `ai-list-tenant-self-subscription-orders` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/subscription-plans` | `ai-list-tenant-self-subscription-plans` | `tenant_self` | `actor.tenant` |

@@ -353,10 +353,19 @@ for (const { role, path, prefix } of [
     });
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
+    const previews: Record<string,unknown>[] = [];
     const writes: string[] = [];
     await page.route(`**${prefix}`, route => fulfillJson(route, { items: books, total: 2 }));
     await page.route(`**${prefix}/**`, async route => {
       const request = route.request(), url = new URL(request.url());
+      if (request.method() === "POST" && url.pathname === prefix + "/b/preview") {
+        previews.push(request.postDataJSON());
+        return fulfillJson(route, {
+          proposed:{cost_micro:9000,default_price:true},
+          current:{cost_micro:6000,default_price:true}, current_status:"available", delta_micro:3000,
+          bound_groups:3,bound_accounts:role.theme === "admin" ? 1 : 0,bound_pools:0
+        });
+      }
       if (request.method() !== "GET") {
         writes.push(request.method() + " " + url.pathname + url.search);
         return fulfillJson(route, request.method() === "DELETE" ? { deleted: true } : row("b"));
@@ -378,6 +387,27 @@ for (const { role, path, prefix } of [
     const editor = page.getByRole("dialog", { name: "编辑条目 · 表 b" });
     await expect(editor).toBeVisible();
     await expect(editor.locator("input").first()).toHaveValue("model-b");
+    const price = editor.locator(".el-input-number input").first();
+    await price.fill("0.003");
+    await price.blur();
+    await editor.getByText("改价试算",{exact:true}).click();
+    await editor.getByLabel("图片张数").fill("3");
+    await editor.getByRole("button",{name:"计算差额"}).click();
+    await expect(editor.getByText("+$0.003",{exact:true})).toBeInViewport();
+    await expect(editor.getByText(/整张价格表绑定 3 个分组/)).toBeVisible();
+    expect(previews).toEqual([expect.objectContaining({
+      model_code:"model-b",entry:expect.objectContaining({capability_type:"image",image_default_price_usd:0.003}),
+      sample:{image_count:3,resolution:"1024x1024"}
+    })]);
+    expect(writes).toEqual([]);
+    await page.screenshot({path:info.outputPath("price-preview-"+role.theme+".png"),animations:"disabled"});
+    await editor.getByLabel("图片张数").fill("2");
+    await expect(editor.getByText("+$0.003",{exact:true})).toHaveCount(0);
+    await editor.getByRole("button",{name:"取消",exact:true}).click();
+    expect(writes).toEqual([]);
+    await expect(editor).toBeHidden();
+    await page.getByRole("button",{name:"编辑",exact:true}).first().click();
+    await expect(editor.getByText("+$0.003",{exact:true})).toHaveCount(0);
     await editor.getByRole("button", { name: "保存", exact: true }).click();
     await expect(editor).toBeHidden();
     await page.getByRole("button", { name: "删除", exact: true }).first().click();

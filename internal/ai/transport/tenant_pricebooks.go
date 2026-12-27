@@ -160,6 +160,28 @@ func registerTenantPriceBooks(api huma.API, d TenantCatalogHTTPDeps) {
 			return out, nil
 		})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "ai-preview-tenant-price-book-entry",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/tenants/me/price-books/{bookID}/preview",
+		Summary:     "试算本租户自有价格条目，不写入价格或账本",
+		Tags:        []string{"price-books"},
+	}, func(ctx context.Context, in *previewPriceBookEntryInput) (*previewPriceBookEntryOutput, error) {
+		if err := managerReady(); err != nil {
+			return nil, err
+		}
+		tid, err := tenantID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		entry := priceBookEntryFromRequest(in.BookID, in.Body.ModelCode, in.Body.Entry)
+		preview, err := d.TenantPriceBooks.PreviewTenantEntry(ctx, tid, entry, in.Body.Sample)
+		if err != nil {
+			return nil, mapServiceError(err)
+		}
+		return &previewPriceBookEntryOutput{Body: preview}, nil
+	})
+
 	huma.Register(api, huma.Operation{OperationID: "ai-upsert-tenant-price-book-entry", Method: http.MethodPut, Path: "/api/v1/tenants/me/price-books/{bookID}/entries/{modelCode}", Summary: "写入租户价格条目", Tags: []string{"price-books"}},
 		func(ctx context.Context, in *upsertPriceBookEntryInput) (*priceBookEntryOutput, error) {
 			if err := managerReady(); err != nil {

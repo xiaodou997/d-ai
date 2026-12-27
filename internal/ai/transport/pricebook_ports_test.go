@@ -21,6 +21,8 @@ var (
 )
 
 type platformPriceBookManagerStub struct {
+	previewEntry     domain.PriceBookEntry
+	previewSample    billingcontrol.PriceSample
 	books            []domain.PriceBook
 	entries          []domain.PriceBookEntry
 	listCalls        int
@@ -67,6 +69,11 @@ func (s *platformPriceBookManagerStub) ListEntries(_ context.Context, priceBookI
 	return s.entries, nil
 }
 
+func (s *platformPriceBookManagerStub) PreviewEntry(_ context.Context, entry domain.PriceBookEntry, sample billingcontrol.PriceSample) (billingcontrol.PricePreview, error) {
+	s.previewEntry, s.previewSample = entry, sample
+	return billingcontrol.PricePreview{CurrentStatus: "missing_entry", Proposed: billingcontrol.PriceQuote{CostMicro: 2500}}, nil
+}
+
 func (s *platformPriceBookManagerStub) UpsertEntry(_ context.Context, entry domain.PriceBookEntry) (domain.PriceBookEntry, error) {
 	s.upsertEntry = entry
 	entry.Source = "manual"
@@ -82,6 +89,8 @@ func (s *platformPriceBookManagerStub) DeleteEntry(_ context.Context, priceBookI
 }
 
 type tenantPriceBookManagerStub struct {
+	previewTenantID     string
+	previewEntry        domain.PriceBookEntry
 	books               []domain.PriceBook
 	entries             []domain.PriceBookEntry
 	listTenantID        string
@@ -124,6 +133,11 @@ func (s *tenantPriceBookManagerStub) DeleteTenantPriceBook(_ context.Context, te
 func (s *tenantPriceBookManagerStub) ListVisibleEntries(_ context.Context, tenantID, _ string) ([]domain.PriceBookEntry, error) {
 	s.entriesTenantID = tenantID
 	return s.entries, nil
+}
+
+func (s *tenantPriceBookManagerStub) PreviewTenantEntry(_ context.Context, tenantID string, entry domain.PriceBookEntry, _ billingcontrol.PriceSample) (billingcontrol.PricePreview, error) {
+	s.previewEntry, s.previewTenantID = entry, tenantID
+	return billingcontrol.PricePreview{CurrentStatus: "missing_entry"}, nil
 }
 
 func (s *tenantPriceBookManagerStub) UpsertTenantEntry(_ context.Context, tenantID string, entry domain.PriceBookEntry) (domain.PriceBookEntry, error) {
@@ -309,4 +323,29 @@ func decodePriceBookResponse(t *testing.T, recorder *httptest.ResponseRecorder, 
 	if err := json.NewDecoder(recorder.Body).Decode(target); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
+}
+
+func TestPriceBookPreviewRoutesSeparateReadsFromWrites(t *testing.T) {
+	platform := &platformPriceBookManagerStub{}
+	tenant := &tenantPriceBookManagerStub{}
+	router, api := server.New(server.Options{Title: "test", Version: "test"})
+	registerPriceBooks(api, CoreHTTPDeps{PlatformPriceBooks: platform})
+	registerTenantPriceBooks(api, TenantCatalogHTTPDeps{TenantPriceBooks: tenant})
+	const body = `{"model_code":"team/model","entry":{"capability_type":"chat","token_price_tiers":[{"input_per_1m_usd":2,"output_per_1m_usd":5,"cache_read_per_1m_usd":1,"cache_write_per_1m_usd":1,"up_to_input_tokens":null}]},"sample":{"input_tokens":200,"cache_read_tokens":10}}`
+	const path = "/api/v1/tenants/me/price-books/owned/preview"
+	response := performPriceBookRequest(router, http.MethodPost, "/api/v1/price-books/platform/preview", body)
+	requirePriceBookStatus(t, response, http.StatusOK)
+	var result billingcontrol.PricePreview
+	decodePriceBookResponse(t, response, &result)
+	if len(platform.previewEntry.TokenPriceTiers) != 1 || platform.previewEntry.TokenPriceTiers[0].InputPerToken != 2e-6 ||
+		platform.previewSample.CacheReadTokens != 10 || platform.previewEntry.PriceBookID != "platform" || result.Proposed.CostMicro != 2500 || platform.upsertEntry.PriceBookID != "" {
+		t.Fatalf("preview request=%+v result=%+v", platform, result)
+	}
+	requirePriceBookStatus(t, performPriceBookRequest(router, http.MethodPost, path, body), http.StatusBadRequest)
+	handler := withPriceBookClaims(router, &auth.Claims{TenantID: "t1", UserID: "u1"})
+	requirePriceBookStatus(t, performPriceBookRequest(handler, http.MethodPost, path, body), http.StatusOK)
+	if tenant.previewTenantID != "t1" || tenant.previewEntry.PriceBookID != "owned" || tenant.previewEntry.ModelCode != "team/model" || tenant.upsertTenantID != "" {
+		t.Fatalf("tenant=%+v", tenant)
+	}
+	requirePriceBookStatus(t, performPriceBookRequest(handler, http.MethodPost, path, strings.Replace(body, "200", "-1", 1)), http.StatusUnprocessableEntity)
 }

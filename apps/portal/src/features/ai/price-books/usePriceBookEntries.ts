@@ -2,13 +2,14 @@ import { computed, onScopeDispose, ref, shallowRef } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   isTokenPricedCapability, validateTokenPriceTiers,
-  type LiteLLMPriceModel, type PriceBookEntryForm, type PriceBookEntryRecord, type PriceBookRecord
+  type PreviewBody, type PreviewEntry, type PricePreview, type LiteLLMPriceModel, type PriceBookEntryForm, type PriceBookEntryRecord, type PriceBookRecord
 } from "./pricingTypes";
 
 type PriceRow = PriceBookEntryRecord & { entryKey: string };
 interface PriceBookApi<B extends PriceBookRecord> {
   listPriceBooks(signal?: AbortSignal): Promise<{ items: B[] }>;
   listPriceBookEntries(id: string, signal?: AbortSignal): Promise<{ items: PriceBookEntryRecord[] }>;
+  previewPriceBookEntry(id: string, body: PreviewBody, signal: AbortSignal): Promise<PricePreview>;
   upsertPriceBookEntry(id: string, model: string, entry: Omit<PriceBookEntryForm, "model_code">): Promise<unknown>;
   deletePriceBookEntry(id: string, model: string, capability: string): Promise<unknown>;
 }
@@ -171,25 +172,46 @@ export function usePriceBookEntries<B extends PriceBookRecord>(api: PriceBookApi
     entryForm.value.token_price_tiers = structuredClone(model.token_price_tiers);
   }
 
-  async function submitEntry() {
+  function checkedEditor() {
     const target = editor.value;
-    if (!entryDialog.value || !ready.value || !target || target.read.signal.aborted || target.book !== selectedBook.value) return;
+    if (!entryDialog.value || !ready.value || !target || target.read.signal.aborted || target.book !== selectedBook.value) {
+      throw new Error("价格表已切换，请重新打开条目");
+    }
     const form = entryForm.value;
     const error = validationError(form);
-    if (error) return ElMessage.warning(error);
+    if (error) throw new Error(error);
     const model = form.model_code.trim();
     if (target.row && (target.row.model_code !== model || target.row.capability_type !== form.capability_type)) {
-      return ElMessage.warning("模型或能力类型已改变，请重新打开条目");
+      throw new Error("模型或能力类型已改变，请重新打开条目");
     }
+    const { model_code: _code, ...payload } = form;
+    const entry = {
+      ...payload,
+      token_price_tiers: isTokenPricedCapability(form.capability_type) ? form.token_price_tiers : [],
+      image_prices: form.image_prices.filter(price => price.resolution),
+      video_prices: form.video_prices.filter(price => price.resolution)
+    };
+    return { target, model, entry };
+  }
+
+  const previewEntry: PreviewEntry = async (sample, signal) => {
+    const { target, model, entry } = checkedEditor();
+    const request = AbortSignal.any([signal, target.read.signal]);
+    request.throwIfAborted();
+    const result = await api.previewPriceBookEntry(target.book.id, { model_code: model, entry, sample }, request);
+    request.throwIfAborted();
+    if (target !== editor.value || !entryDialog.value) throw new Error("价格条目已改变，请重新试算");
+    return result;
+  };
+
+  async function submitEntry() {
+    let checked: ReturnType<typeof checkedEditor>;
+    try { checked = checkedEditor(); }
+    catch (err) { return ElMessage.warning(message(err,"请检查价格条目")); }
+    const { target, model, entry } = checked;
     entrySaving.value = true;
     try {
-      const { model_code: _code, ...payload } = form;
-      await api.upsertPriceBookEntry(target.book.id, model, {
-        ...payload,
-        token_price_tiers: isTokenPricedCapability(form.capability_type) ? form.token_price_tiers : [],
-        image_prices: form.image_prices.filter(price => price.resolution),
-        video_prices: form.video_prices.filter(price => price.resolution)
-      });
+      await api.upsertPriceBookEntry(target.book.id, model, entry);
       if (target.read.signal.aborted) return;
       ElMessage.success("已保存");
       await loadEntries();
@@ -245,7 +267,7 @@ export function usePriceBookEntries<B extends PriceBookRecord>(api: PriceBookApi
     books, booksLoading, booksError, selectedBookId, selectedBook, isWritable, loadBooks, selectBook,
     entries, entriesLoading, entriesError, loadEntries, ready, syncing, syncCommon, entrySaving,
     entryDialog, entryForm, entryEditing, editorBookName, openEditEntry: openEditor,
-    openCreateEntry: () => openEditor(), submitEntry, removeEntry,
+    openCreateEntry: () => openEditor(), submitEntry, previewEntry, removeEntry,
     llmOptions, llmSearching, searchLiteLLM, applyLiteLLM
   };
 }

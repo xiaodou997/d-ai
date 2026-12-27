@@ -7,12 +7,15 @@ import { capabilityOptions } from "@/api/aiTenant";
 import {
   isTokenPricedCapability,
   type LiteLLMPriceModel,
+  type PreviewEntry,
   type PriceBookEntryForm
 } from "../pricingTypes";
+import PriceBookPreview from "./PriceBookPreview.vue";
 import TieredPricingEditor from "./TieredPricingEditor.vue";
 
 const props = defineProps<{
   editing: boolean;
+  preview: PreviewEntry;
   bookName: string;
   saving: boolean;
   liteLLMOptions: LiteLLMPriceModel[];
@@ -138,12 +141,14 @@ function firstTierLabel(model: LiteLLMPriceModel) {
             <div v-for="tier in imagePriceTiers" :key="tier.value" class="image-tier-row">
               <strong>{{ tier.label }}</strong>
               <el-switch
+                :aria-label="tier.label + ' 单独定价'"
                 :model-value="imageTierConfigured(tier.value)"
                 active-text="单独定价"
                 inactive-text="默认价"
                 @update:model-value="setImageTierConfigured(tier.value, $event)"
               />
               <el-input-number
+                :aria-label="tier.label + ' 单价'"
                 :model-value="imageTierPrice(tier.value)"
                 :disabled="!imageTierConfigured(tier.value)"
                 :min="0"
@@ -183,6 +188,13 @@ function firstTierLabel(model: LiteLLMPriceModel) {
       </div>
     </el-form>
 
+    <PriceBookPreview
+      v-if="visible && (isTokenCap || isImageCap || isVideoCap)"
+      :key="form.capability_type"
+      :form="form"
+      :preview="preview"
+      :saving="saving"
+    />
     <template #footer>
       <el-button :disabled="saving" @click="visible = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="emit('submit')">保存</el-button>
@@ -197,7 +209,7 @@ function firstTierLabel(model: LiteLLMPriceModel) {
 .resolution-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) 36px; gap: 8px; }
 .resolution-row :deep(.el-input-number) { width: 100%; }
 .image-tier-list { display: grid; gap: 8px; width: 100%; }
-.image-tier-row { display: grid; grid-template-columns: 48px 132px minmax(160px, 1fr); align-items: center; gap: 12px; }
+.image-tier-row { display: grid; grid-template-columns: 48px 190px minmax(120px, 1fr); align-items: center; gap: 12px; }
 .image-tier-row :deep(.el-input-number) { width: 100%; }
 @media (max-width: 640px) {
   .identity-grid { grid-template-columns: 1fr; gap: 0; }

@@ -1,8 +1,14 @@
+import type { OperationBody, OperationResponse } from "@/api";
 import type {
   TenantAiLiteLLMPriceModel,
   TenantAiPriceBookEntry,
   TenantAiTokenPriceTierUSD
 } from "@/api/types/aiTenant";
+
+export type PreviewBody = OperationBody<"ai-preview-price-book-entry">;
+export type PriceSample = PreviewBody["sample"];
+export type PricePreview = OperationResponse<"ai-preview-price-book-entry">;
+export type PreviewEntry = (sample: PriceSample, signal: AbortSignal) => Promise<PricePreview>;
 
 export interface PriceBookRecord {
   id: string;

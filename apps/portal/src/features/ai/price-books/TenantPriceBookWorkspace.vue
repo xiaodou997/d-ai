@@ -15,7 +15,7 @@ import { usePriceBookEntries } from "./usePriceBookEntries";
 const {
   books, booksLoading, booksError, selectedBookId, selectedBook, isWritable, loadBooks, selectBook,
   entries, entriesLoading, entriesError, loadEntries, ready, syncing, syncCommon, entrySaving,
-  entryDialog, entryForm, entryEditing, editorBookName, openEditEntry, openCreateEntry, submitEntry, removeEntry,
+  entryDialog, entryForm, entryEditing, editorBookName, openEditEntry, openCreateEntry, submitEntry, previewEntry, removeEntry,
   llmOptions, llmSearching, searchLiteLLM, applyLiteLLM
 } = usePriceBookEntries<TenantAiPriceBook>(aiTenantApi, {
   writable: book => book.writable,
@@ -328,6 +328,7 @@ onMounted(() => {
       v-model:visible="entryDialog"
       v-model:form="entryForm"
       :editing="entryEditing"
+      :preview="previewEntry"
       :book-name="editorBookName"
       :saving="entrySaving"
       :lite-l-l-m-options="llmOptions"

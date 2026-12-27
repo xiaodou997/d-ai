@@ -267,6 +267,7 @@ type PlatformPriceBookManager interface {
 	UpdatePriceBook(ctx context.Context, id, name, description, status string) (domain.PriceBook, error)
 	DeletePriceBook(ctx context.Context, id string) error
 	ListEntries(ctx context.Context, priceBookID string) ([]domain.PriceBookEntry, error)
+	PreviewEntry(ctx context.Context, entry domain.PriceBookEntry, sample billingcontrol.PriceSample) (billingcontrol.PricePreview, error)
 	UpsertEntry(ctx context.Context, entry domain.PriceBookEntry) (domain.PriceBookEntry, error)
 	DeleteEntry(ctx context.Context, priceBookID, modelCode, capabilityType string) error
 }
@@ -280,6 +281,7 @@ type TenantPriceBookManager interface {
 	UpdateTenantPriceBook(ctx context.Context, tenantID, id, name, description, status string) (domain.PriceBook, error)
 	DeleteTenantPriceBook(ctx context.Context, tenantID, id string) error
 	ListVisibleEntries(ctx context.Context, tenantID, priceBookID string) ([]domain.PriceBookEntry, error)
+	PreviewTenantEntry(ctx context.Context, tenantID string, entry domain.PriceBookEntry, sample billingcontrol.PriceSample) (billingcontrol.PricePreview, error)
 	UpsertTenantEntry(ctx context.Context, tenantID string, entry domain.PriceBookEntry) (domain.PriceBookEntry, error)
 	DeleteTenantEntry(ctx context.Context, tenantID, priceBookID, modelCode, capabilityType string) error
 	CloneVisiblePriceBook(ctx context.Context, tenantID, sourceID, name string) (domain.PriceBook, error)

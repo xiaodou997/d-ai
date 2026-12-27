@@ -1993,6 +1993,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/price-books/{bookID}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 试算平台价格条目，不写入价格或账本 */
+        post: operations["ai-preview-price-book-entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/price-books/{bookID}/sync-common": {
         parameters: {
             query?: never;
@@ -3353,6 +3370,23 @@ export interface paths {
         put?: never;
         /** 导入 LiteLLM 价格 */
         post: operations["ai-import-tenant-price-book-litellm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/me/price-books/{bookID}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 试算本租户自有价格条目，不写入价格或账本 */
+        post: operations["ai-preview-tenant-price-book-entry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10338,6 +10372,17 @@ export interface components {
             readonly $schema?: string;
             protectedText: string;
         };
+        PreviewPriceBookEntryInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PreviewPriceBookEntryInputBody.json
+             */
+            readonly $schema?: string;
+            entry: components["schemas"]["UpsertPriceBookEntryRequest"];
+            model_code: string;
+            sample: components["schemas"]["PriceSample"];
+        };
         PriceBookDTO: {
             /**
              * Format: uri
@@ -10454,6 +10499,78 @@ export interface components {
             items: components["schemas"]["PriceBookDTO"][] | null;
             /** Format: int64 */
             total: number;
+        };
+        PricePreview: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PricePreview.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description 平台表关联的上游账号数
+             */
+            bound_accounts: number;
+            /**
+             * Format: int64
+             * @description 整张表关联的分组数，包含已停用分组
+             */
+            bound_groups: number;
+            /**
+             * Format: int64
+             * @description 平台表关联的凭证池数
+             */
+            bound_pools: number;
+            current?: components["schemas"]["PriceQuote"];
+            /** @enum {string} */
+            current_status: "available" | "missing_entry" | "missing_ultra_fast";
+            /**
+             * Format: int64
+             * @description 新价格减当前价格，只有两侧可计价时返回
+             */
+            delta_micro?: number;
+            proposed: components["schemas"]["PriceQuote"];
+        };
+        PriceQuote: {
+            /**
+             * Format: int64
+             * @description 一次请求的 1 倍目录价，微美元，按结算规则舍入
+             */
+            cost_micro: number;
+            default_price?: boolean;
+            /** @description 图片或视频实际命中的规格，未命中时使用默认价 */
+            resolution?: string;
+            /**
+             * Format: int64
+             * @description 命中的输入档位，从 1 开始
+             */
+            token_tier?: number;
+        };
+        PriceSample: {
+            /** Format: int64 */
+            cache_read_tokens?: number;
+            /**
+             * Format: int64
+             * @description 包含在缓存写入总量中的一小时写入
+             */
+            cache_write_1h_tokens?: number;
+            /** Format: int64 */
+            cache_write_tokens?: number;
+            /** Format: int64 */
+            image_count?: number;
+            /**
+             * Format: int64
+             * @description 包含缓存读写的输入总量
+             */
+            input_tokens?: number;
+            /** Format: int64 */
+            output_tokens?: number;
+            /** @description 图片宽x高或 auto，视频使用规格名。留空试算默认价 */
+            resolution?: string;
+            ultra_fast?: boolean;
+            /** Format: double */
+            video_seconds?: number;
         };
         ProjectItem: {
             /** @description 对话是否绑定助手，其他资源为 false */
@@ -20011,6 +20128,42 @@ export interface operations {
             };
         };
     };
+    "ai-preview-price-book-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 价格表 ID */
+                bookID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewPriceBookEntryInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricePreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AppError"];
+                };
+            };
+        };
+    };
     "ai-sync-common-price-book-models": {
         parameters: {
             query?: never;
@@ -23360,6 +23513,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AppError"];
+                };
+            };
+        };
+    };
+    "ai-preview-tenant-price-book-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 价格表 ID */
+                bookID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewPriceBookEntryInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricePreview"];
                 };
             };
             /** @description Error */
