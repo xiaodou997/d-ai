@@ -203,3 +203,28 @@ func TestUsageOverviewScopeAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestRefundTimeScopeAndWindow(t *testing.T) {
+	in := recordListInput{TimeBasis: "refunded_at", From: "2026-12-01T00:00:00+08:00", To: "2026-12-02T00:00:00+08:00", TenantID: "other"}
+	for _, role := range []int{1, 2, 3, 4} {
+		ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{UserType: role, TenantID: "own", UserID: "user"})
+		for _, kind := range []string{"settlements", "summary", "requests", "errors"} {
+			q, err := recordQuery(ctx, &in, kind)
+			if role == 4 || kind == "requests" || kind == "errors" {
+				if err == nil {
+					t.Fatalf("unexpected access %d %s", role, kind)
+				}
+			} else if err != nil || !q.ByRefundTime || role == 3 && q.TenantID != "own" {
+				t.Fatalf("%d %s %+v %v", role, kind, q, err)
+			}
+		}
+	}
+	ctx := context.WithValue(t.Context(), authClaimsContextKey{}, &auth.Claims{UserType: 1})
+	for _, to := range []string{"", "2026-12-01T00:00:00+08:00", "2027-06-01T00:00:00+08:00"} {
+		bad := in
+		bad.To = to
+		if _, err := recordQuery(ctx, &bad, "settlements"); err == nil {
+			t.Fatalf("invalid end %s accepted", to)
+		}
+	}
+}

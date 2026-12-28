@@ -1054,6 +1054,16 @@ export const platformAdminApi = {
       baseUrl: apiBaseUrl
     }).then(stripSchema);
   },
+  listRechargeRefunds(query: OperationQuery<"admin-list-recharge-refunds">, signal?: AbortSignal) {
+    return typedRequest<"admin-list-recharge-refunds">({
+      method: "GET",
+      path: "/api/v1/admin/recharge-refunds",
+      headers: apiHeaders,
+      query,
+      signal,
+      baseUrl: apiBaseUrl
+    });
+  },
   listAdminRechargeOrders(params: OperationQuery<"admin-list-recharge-orders"> = {}) {
     return typedRequest<"admin-list-recharge-orders">({
       method: "GET",

@@ -25,6 +25,7 @@ type RecordQuery struct {
 	UpstreamAttempt   string
 	UpstreamAccountID string
 	SettlementFilter  string
+	ByRefundTime      bool
 	Kind              string
 	Model             string
 	Source            string
@@ -202,23 +203,25 @@ type RecordPage struct {
 	NextCursor string          `json:"next_cursor,omitempty"`
 }
 type RecordSummary struct {
-	CacheReadTokens   int64    `json:"cache_read_tokens"`
-	CacheWriteTokens  int64    `json:"cache_write_tokens"`
-	TotalTokens       int64    `json:"total_tokens"`
-	TokenSamples      int64    `json:"token_samples"`
-	AvgTotalMs        *float64 `json:"avg_total_ms"`
-	AvgFirstTokenMs   *float64 `json:"avg_first_token_ms"`
-	TimingSamples     int64    `json:"timing_samples"`
-	FirstTokenSamples int64    `json:"first_token_samples"`
-	Requests          int64    `json:"requests"`
-	Errors            int64    `json:"errors"`
-	Interruptions     int64    `json:"interruptions"`
-	InputTokens       int64    `json:"input_tokens"`
-	OutputTokens      int64    `json:"output_tokens"`
-	TenantCharged     *int64   `json:"tenant_charged_micro,omitempty"`
-	UserCharged       int64    `json:"user_charged_micro"`
-	TenantRefunded    *int64   `json:"tenant_refunded_micro,omitempty"`
-	UserRefunded      int64    `json:"user_refunded_micro"`
+	SubscriptionRefunded *int64   `json:"subscription_refunded_micro,omitempty"`
+	KeyRefunded          *int64   `json:"key_refunded_micro,omitempty"`
+	CacheReadTokens      int64    `json:"cache_read_tokens"`
+	CacheWriteTokens     int64    `json:"cache_write_tokens"`
+	TotalTokens          int64    `json:"total_tokens"`
+	TokenSamples         int64    `json:"token_samples"`
+	AvgTotalMs           *float64 `json:"avg_total_ms"`
+	AvgFirstTokenMs      *float64 `json:"avg_first_token_ms"`
+	TimingSamples        int64    `json:"timing_samples"`
+	FirstTokenSamples    int64    `json:"first_token_samples"`
+	Requests             int64    `json:"requests"`
+	Errors               int64    `json:"errors"`
+	Interruptions        int64    `json:"interruptions"`
+	InputTokens          int64    `json:"input_tokens"`
+	OutputTokens         int64    `json:"output_tokens"`
+	TenantCharged        *int64   `json:"tenant_charged_micro,omitempty"`
+	UserCharged          int64    `json:"user_charged_micro"`
+	TenantRefunded       *int64   `json:"tenant_refunded_micro,omitempty"`
+	UserRefunded         int64    `json:"user_refunded_micro"`
 }
 
 // UsageOverviewQuery is scoped to the signed-in tenant or customer. Dates

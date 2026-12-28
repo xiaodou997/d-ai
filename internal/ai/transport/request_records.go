@@ -12,6 +12,7 @@ import (
 )
 
 type recordListInput struct {
+	TimeBasis         string `query:"time_basis" enum:"requested_at,refunded_at" doc:"默认按原请求时间。平台和租户可在结算明细与汇总按退回时间查询，须提供起止时间，结束时间不包含在内"`
 	RequestID         string `query:"request_id"`
 	TenantName        string `query:"tenant_name"`
 	UserName          string `query:"user_name"`
@@ -114,6 +115,15 @@ func recordQuery(ctx context.Context, in *recordListInput, kind string) (domain.
 		return domain.RecordQuery{}, err
 	}
 	q := domain.RecordQuery{RecordScope: scope, Kind: kind, RequestID: strings.TrimSpace(in.RequestID), TenantName: strings.TrimSpace(in.TenantName), UserName: strings.TrimSpace(in.UserName), Group: strings.TrimSpace(in.Group), APIKeyName: strings.TrimSpace(in.APIKeyName), Model: strings.TrimSpace(in.Model), Source: in.Source, From: from, To: to, Cursor: in.Cursor, Limit: in.Limit}
+	if in.TimeBasis == "refunded_at" {
+		if scope.EndUser {
+			return domain.RecordQuery{}, huma.Error403Forbidden("operator access required for refund reconciliation")
+		}
+		if (kind != "settlements" && kind != "summary") || (in.SettlementFilter != "" && in.SettlementFilter != "refunded") || from == nil || to == nil || to.Sub(*from) > 93*24*time.Hour {
+			return domain.RecordQuery{}, huma.Error400BadRequest("退回对账需查询结算记录，时间范围不能超过 93 天")
+		}
+		q.ByRefundTime = true
+	}
 	if in.ErrorCode != "" || in.ErrorStage != "" || in.UpstreamAttempt != "" || in.UpstreamAccountID != "" || in.SettlementFilter != "" {
 		if !scope.Admin {
 			return domain.RecordQuery{}, huma.Error403Forbidden("platform access required for diagnostic filters")
@@ -191,7 +201,7 @@ func registerRequestRecords(api huma.API, d UsageHTTPDeps) {
 		if d.Records == nil {
 			return nil, huma.Error503ServiceUnavailable("request records unavailable")
 		}
-		q, err := recordQuery(ctx, in, "requests")
+		q, err := recordQuery(ctx, in, "summary")
 		if err != nil {
 			return nil, err
 		}

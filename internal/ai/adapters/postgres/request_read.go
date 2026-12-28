@@ -142,6 +142,15 @@ const recordDetailSQL = `WITH registered AS MATERIALIZED (
     ORDER BY s.created_at DESC LIMIT 1)
  ) s` + recordJoinsSQL
 
+// Select the range, cursor and ordering from the same time axis. Use a
+// literal predicate so even generic query plans can use the partial index.
+func recordWindowSQL(byRefund bool, first int) (column, predicate string) {
+	if byRefund {
+		return "s.refunded_at", fmt.Sprintf(" AND s.state='refunded' AND s.refunded_at >= $%d AND s.refunded_at < $%d", first, first+1)
+	}
+	return "s.created_at", fmt.Sprintf(" AND ($%[1]d::timestamptz IS NULL OR s.created_at >= $%[1]d) AND ($%[2]d::timestamptz IS NULL OR s.created_at < $%[2]d)", first, first+1)
+}
+
 func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id string) (domain.RecordPage, error) {
 	out := domain.RecordPage{Records: []domain.RequestRecord{}}
 	if q.Limit <= 0 {
@@ -149,6 +158,11 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 	}
 	if q.Limit > 100 {
 		q.Limit = 100
+	}
+	column, window := recordWindowSQL(q.ByRefundTime, 5)
+	cursorKind := q.Kind
+	if q.ByRefundTime {
+		cursorKind += ":refunded_at"
 	}
 	var cursorAt *time.Time
 	cursorID := ""
@@ -158,7 +172,7 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 			return out, domain.ErrInvalidRecordCursor
 		}
 		var c recordCursor
-		if json.Unmarshal(raw, &c) != nil || c.ID == "" || c.At.IsZero() || c.Kind != q.Kind {
+		if json.Unmarshal(raw, &c) != nil || c.ID == "" || c.At.IsZero() || c.Kind != cursorKind {
 			return out, domain.ErrInvalidRecordCursor
 		}
 		cursorAt = &c.At
@@ -173,10 +187,10 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 	} else {
 		rows, err = s.pool.Query(ctx, recordColumnsSQL+` FROM bill_settlements s`+recordJoinsSQL+recordScopeSQL+`
  AND ($3='' OR s.dimensions->>'model_code'=$3) AND ($4='' OR s.dimensions->>'request_source'=$4)
- AND ($5::timestamptz IS NULL OR s.created_at>=$5) AND ($6::timestamptz IS NULL OR s.created_at<$6)
- AND ($7::timestamptz IS NULL OR (s.created_at,s.request_id)<($7,$8))
+ `+window+`
+ AND ($7::timestamptz IS NULL OR (`+column+`,s.request_id)<($7,$8))
  AND ($9='settlements' OR ($9='errors' AND e.request_id IS NOT NULL) OR ($9='requests' AND r.request_id IS NOT NULL AND NOT r.is_error))
- `+recordSearchSQL(11)+recordDiagnosticsSQL(16)+` ORDER BY s.created_at DESC,s.request_id DESC LIMIT $10`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID, q.SettlementFilter)
+ `+recordSearchSQL(11)+recordDiagnosticsSQL(16)+` ORDER BY `+column+` DESC,s.request_id DESC LIMIT $10`, q.TenantID, q.UserID, q.Model, q.Source, q.From, q.To, cursorAt, cursorID, q.Kind, q.Limit+1, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID, q.SettlementFilter)
 	}
 	if err != nil {
 		return out, err
@@ -340,7 +354,11 @@ func (s *RequestStore) readRecords(ctx context.Context, q domain.RecordQuery, id
 	if len(out.Records) > q.Limit {
 		out.Records = out.Records[:q.Limit]
 		last := out.Records[len(out.Records)-1]
-		raw, _ := json.Marshal(recordCursor{At: last.CreatedAt, ID: last.RequestID, Kind: q.Kind})
+		at := last.CreatedAt
+		if q.ByRefundTime && last.Charge.RefundedAt != nil {
+			at = *last.Charge.RefundedAt
+		}
+		raw, _ := json.Marshal(recordCursor{At: at, ID: last.RequestID, Kind: cursorKind})
 		out.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
 	}
 	return out, nil
@@ -354,7 +372,12 @@ const recordTokenTotalSQL = `COALESCE((s.evidence->'usage'->'reported_fields'->>
 
 func (s *RequestStore) RecordSummary(ctx context.Context, q domain.RecordQuery) (domain.RecordSummary, error) {
 	var r domain.RecordSummary
-	var tc, tr int64
+	var tc, tr, sub, key int64
+	_, window := recordWindowSQL(q.ByRefundTime, 3)
+	quotaSQL := "0,0"
+	if q.ByRefundTime || q.SettlementFilter == "refunded" {
+		quotaSQL = "COALESCE(sum(s.subscription_due),0),COALESCE(sum(s.key_due),0)"
+	}
 	err := s.pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE s.reason IN ('request_error_waived','unconfirmed_execution')),
  count(*) FILTER(WHERE s.delivery_interrupted),
  COALESCE(sum((s.evidence->'usage'->'reported_fields'->>'input_tokens')::bigint),0),COALESCE(sum((s.evidence->'usage'->'reported_fields'->>'output_tokens')::bigint),0),
@@ -366,17 +389,20 @@ func (s *RequestStore) RecordSummary(ctx context.Context, q domain.RecordQuery) 
  avg((s.dimensions->>'request_total_ms')::float8) FILTER(WHERE (s.dimensions->>'request_total_ms')::float8>0),
  avg((s.dimensions->>'first_token_latency_ms')::float8) FILTER(WHERE (s.dimensions->>'first_token_latency_ms')::float8>0),
  count(*) FILTER(WHERE (s.dimensions->>'request_total_ms')::float8>0),
- count(*) FILTER(WHERE (s.dimensions->>'first_token_latency_ms')::float8>0)
+ count(*) FILTER(WHERE (s.dimensions->>'first_token_latency_ms')::float8>0),`+quotaSQL+`
  FROM bill_settlements s LEFT JOIN ai_requests r ON r.request_id=s.request_id AND r.created_at=s.created_at
  LEFT JOIN ai_request_errors e ON e.created_at=s.created_at AND e.request_id=s.request_id`+recordAttemptProjectionSQL+`
- WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2) AND ($3::timestamptz IS NULL OR s.created_at >= $3) AND ($4::timestamptz IS NULL OR s.created_at<$4)
- AND ($5='' OR s.dimensions->>'model_code'=$5) AND ($6='' OR s.dimensions->>'request_source'=$6)`+recordSearchSQL(7)+recordDiagnosticsSQL(12), q.TenantID, q.UserID, q.From, q.To, q.Model, q.Source, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID, q.SettlementFilter).Scan(&r.Requests, &r.Errors, &r.Interruptions, &r.InputTokens, &r.OutputTokens, &tc, &r.UserCharged, &tr, &r.UserRefunded, &r.CacheReadTokens, &r.CacheWriteTokens, &r.TotalTokens, &r.TokenSamples, &r.AvgTotalMs, &r.AvgFirstTokenMs, &r.TimingSamples, &r.FirstTokenSamples)
+ WHERE ($1='' OR s.tenant_id=$1) AND ($2='' OR s.user_id=$2) `+window+`
+ AND ($5='' OR s.dimensions->>'model_code'=$5) AND ($6='' OR s.dimensions->>'request_source'=$6)`+recordSearchSQL(7)+recordDiagnosticsSQL(12), q.TenantID, q.UserID, q.From, q.To, q.Model, q.Source, q.TenantName, q.UserName, q.Group, q.APIKeyName, q.RequestID, q.ErrorCode, q.ErrorStage, q.UpstreamAttempt, q.UpstreamAccountID, q.SettlementFilter).Scan(&r.Requests, &r.Errors, &r.Interruptions, &r.InputTokens, &r.OutputTokens, &tc, &r.UserCharged, &tr, &r.UserRefunded, &r.CacheReadTokens, &r.CacheWriteTokens, &r.TotalTokens, &r.TokenSamples, &r.AvgTotalMs, &r.AvgFirstTokenMs, &r.TimingSamples, &r.FirstTokenSamples, &sub, &key)
 	if err != nil {
 		return r, fmt.Errorf("record summary: %w", err)
 	}
 	if !q.EndUser {
 		r.TenantCharged = &tc
 		r.TenantRefunded = &tr
+		if q.ByRefundTime || q.SettlementFilter == "refunded" {
+			r.SubscriptionRefunded, r.KeyRefunded = &sub, &key
+		}
 	}
 	return r, nil
 }

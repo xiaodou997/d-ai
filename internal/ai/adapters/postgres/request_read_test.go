@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/serving"
@@ -407,5 +408,75 @@ func TestRecordReportsQuotaAndRoutedPersistentEffort(t *testing.T) {
 	req.Envelope.ClientBody = []byte(`{"reasoning":{"experimental":{"persistent":false}}}`)
 	if req.LoggedReasoningEffort() != "low" {
 		t.Fatal("a boolean was treated as a persistent configuration")
+	}
+}
+
+func TestRefundTimeSeparatesOriginalDebitsFromReturns(t *testing.T) {
+	ctx := t.Context()
+	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cleanup(context.Background()) })
+	store := NewRequestStore(pool, fixedUsageBiller{}, nil)
+	start := time.Now().UTC().Truncate(24 * time.Hour)
+	end := start.Add(24 * time.Hour)
+	_, err = pool.Exec(ctx, `INSERT INTO bill_settlements
+ (created_at,request_id,tenant_id,user_id,state,reason,tenant_due,tenant_charged,user_due,user_charged,subscription_due,key_due,posted_at,refunded_at)
+ SELECT $1::timestamptz-back,id,tenant,usr,'refunded','reported_usage',30,30,20,20,10,5,$1::timestamptz-back+interval '1 minute',$1::timestamptz+elapsed
+ FROM (VALUES
+ ('a','t','u',interval '1 day',interval '0 hours'),
+ ('b','t','u',interval '2 days',interval '0 hours'),
+ ('c','t','v',interval '1 day',interval '9 hours'),
+ ('foreign','other','u',interval '1 day',interval '0 hours'),
+ ('tomorrow','t','u',interval '1 day',interval '24 hours'),
+ ('yesterday','t','u',interval '1 day',interval '-1 microsecond')
+ ) AS sample(id,tenant,usr,back,elapsed)`, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := domain.RecordQuery{RecordScope: domain.RecordScope{TenantID: "t"}, Kind: "settlements", ByRefundTime: true, From: &start, To: &end, Limit: 1}
+	total, err := store.RecordSummary(ctx, q)
+	if err != nil || total.Requests != 3 || total.UserRefunded != 60 || *total.TenantRefunded != 90 || *total.SubscriptionRefunded != 30 || *total.KeyRefunded != 15 {
+		t.Fatalf("summary %+v %v", total, err)
+	}
+	for _, want := range []string{"c", "b", "a"} {
+		page, err := store.Records(ctx, q)
+		if err != nil || len(page.Records) != 1 || page.Records[0].RequestID != want || page.Records[0].ExecutionAvailable || page.Records[0].Charge.RefundedAt == nil || !page.Records[0].Charge.PostedAt.Before(start) {
+			t.Fatalf("want %s got %+v %v", want, page, err)
+		}
+		detail, err := store.Record(ctx, q.RecordScope, want)
+		if err != nil || detail.Charge.UserCharged != page.Records[0].Charge.UserCharged || !detail.Charge.RefundedAt.Equal(*page.Records[0].Charge.RefundedAt) {
+			t.Fatalf("detail %+v %v", detail, err)
+		}
+		q.Cursor = page.NextCursor
+		if want == "c" {
+			normal := q
+			normal.ByRefundTime = false
+			if _, err = store.Records(ctx, normal); err != domain.ErrInvalidRecordCursor {
+				t.Fatalf("cross-axis cursor accepted: %v", err)
+			}
+		}
+	}
+	if q.Cursor != "" {
+		t.Fatal("unexpected extra page")
+	}
+	q.UserID = "u"
+	total, err = store.RecordSummary(ctx, q)
+	if err != nil || total.Requests != 2 || total.UserRefunded != 40 {
+		t.Fatalf("scope %+v %v", total, err)
+	}
+	q.ByRefundTime = false
+	q.SettlementFilter = "refunded"
+	q.Admin = true
+	total, err = store.RecordSummary(ctx, q)
+	if err != nil || total.Requests != 0 || total.UserRefunded != 0 {
+		t.Fatalf("request date changed %+v %v", total, err)
+	}
+	previous := start.Add(-24 * time.Hour)
+	q.From, q.To = &previous, &start
+	total, err = store.RecordSummary(ctx, q)
+	if err != nil || total.Requests != 3 || total.UserCharged != 60 || total.UserRefunded != 60 {
+		t.Fatalf("original day %+v %v", total, err)
 	}
 }

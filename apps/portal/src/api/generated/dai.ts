@@ -798,6 +798,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/recharge-refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按实际退款时间核对已登记的充值退款 */
+        get: operations["admin-list-recharge-refunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/wechat-config": {
         parameters: {
             query?: never;
@@ -10898,6 +10915,43 @@ export interface components {
             userId: string;
             username: string;
         };
+        RechargeRefundPage: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RechargeRefundPage.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["RechargeRefundRow"][] | null;
+            /** Format: int64 */
+            offlineMinor: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            totalMinor: number;
+            /** Format: int64 */
+            wechatMinor: number;
+        };
+        RechargeRefundRow: {
+            channelRefundId?: string;
+            method: string;
+            orderId: string;
+            /** Format: int64 */
+            paidAt?: number;
+            /** Format: int64 */
+            recordedAt: number;
+            /** Format: int64 */
+            refundAmountMinor: number;
+            refundId: string;
+            refundReference: string;
+            /** Format: int64 */
+            refundedAt: number;
+            targetType: string;
+            tenantId: string;
+            tenantName: string;
+            userId?: string;
+            username?: string;
+        };
         RecordAdminContext: {
             cancellation_origin?: string;
             client_protocol?: string;
@@ -11047,9 +11101,13 @@ export interface components {
             /** Format: int64 */
             interruptions: number;
             /** Format: int64 */
+            key_refunded_micro?: number;
+            /** Format: int64 */
             output_tokens: number;
             /** Format: int64 */
             requests: number;
+            /** Format: int64 */
+            subscription_refunded_micro?: number;
             /** Format: int64 */
             tenant_charged_micro?: number;
             /** Format: int64 */
@@ -16163,6 +16221,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminRechargeOrder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AppError"];
+                };
+            };
+        };
+    };
+    "admin-list-recharge-refunds": {
+        parameters: {
+            query: {
+                /** @description 退款完成时间起点，Unix 毫秒 */
+                timeFrom: number;
+                /** @description 退款完成时间终点，不包含，跨度最多 93 天 */
+                timeTo: number;
+                method?: "wechat" | "offline";
+                keyword?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RechargeRefundPage"];
                 };
             };
             /** @description Error */
@@ -35198,6 +35294,8 @@ export interface operations {
     "ai-v2-settlements": {
         parameters: {
             query?: {
+                /** @description 默认按原请求时间。平台和租户可在结算明细与汇总按退回时间查询，须提供起止时间，结束时间不包含在内 */
+                time_basis?: "requested_at" | "refunded_at";
                 request_id?: string;
                 tenant_name?: string;
                 user_name?: string;
@@ -35346,6 +35444,8 @@ export interface operations {
     "ai-v2-request-errors": {
         parameters: {
             query?: {
+                /** @description 默认按原请求时间。平台和租户可在结算明细与汇总按退回时间查询，须提供起止时间，结束时间不包含在内 */
+                time_basis?: "requested_at" | "refunded_at";
                 request_id?: string;
                 tenant_name?: string;
                 user_name?: string;
@@ -35395,6 +35495,8 @@ export interface operations {
     "ai-v2-record-summary": {
         parameters: {
             query?: {
+                /** @description 默认按原请求时间。平台和租户可在结算明细与汇总按退回时间查询，须提供起止时间，结束时间不包含在内 */
+                time_basis?: "requested_at" | "refunded_at";
                 request_id?: string;
                 tenant_name?: string;
                 user_name?: string;
@@ -35444,6 +35546,8 @@ export interface operations {
     "ai-v2-requests": {
         parameters: {
             query?: {
+                /** @description 默认按原请求时间。平台和租户可在结算明细与汇总按退回时间查询，须提供起止时间，结束时间不包含在内 */
+                time_basis?: "requested_at" | "refunded_at";
                 request_id?: string;
                 tenant_name?: string;
                 user_name?: string;

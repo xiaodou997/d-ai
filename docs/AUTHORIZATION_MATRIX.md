@@ -3,9 +3,9 @@
 
 Source: `contracts/openapi.yaml`
 
-Contract SHA-256: `7ef0fd0833644b79c5577a4a5ddef31d658d0df662a497f2752d1b87a9b6751f`
+Contract SHA-256: `5227c8ef8be8ac14639df41f09a76ff4d818dbcab9ec8d437f1dcdcb8cc29a28`
 
-Coverage: **443/443 operations (100%)**
+Coverage: **444/444 operations (100%)**
 
 The matrix is a review artifact and a generation gate. Middleware and application services remain the enforcement points; `ownership` describes the second authorization check required after capability admission.
 
@@ -16,7 +16,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `api_key_or_session` | 4 | `api_key_or_session` | `resource` |
 | `authenticated` | 19 | `authenticated` | `actor.user` |
 | `customer_self` | 78 | `customer_self` | `actor.user` |
-| `platform_admin` | 187 | `platform_admin` | `actor.user` |
+| `platform_admin` | 188 | `platform_admin` | `actor.user` |
 | `platform_or_tenant` | 8 | `platform_or_tenant` | `actor.tenant/resource` |
 | `public` | 9 | `public` | `none` |
 | `super_admin` | 2 | `super_admin` | `global` |
@@ -83,6 +83,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `POST` | `/api/v1/admin/recharge-orders/{orderId}/refund-reversal` | `admin-record-completed-recharge-refund` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/admin/recharge-orders/{orderId}/reverse-credit` | `admin-reverse-recharge-order-credit` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/admin/recharge-orders/{orderId}/sync` | `admin-sync-recharge-order` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/recharge-refunds` | `admin-list-recharge-refunds` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/admin/wechat-config` | `admin-get-wechat-config` | `platform_admin` | `global/resource` |
 | `PUT` | `/api/v1/admin/wechat-config` | `admin-update-wechat-config` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/admin/withdrawals` | `admin-list-withdrawals` | `platform_admin` | `global/resource` |

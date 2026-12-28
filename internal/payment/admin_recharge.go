@@ -107,3 +107,36 @@ type RechargeCreditDetail struct {
 	RefundAccountDebitMicroUSD int64  `json:"refundAccountDebitMicroUsd"`
 	RefundBalanceAfterMicroUSD int64  `json:"refundBalanceAfterMicroUsd"`
 }
+
+// RechargeRefundQuery uses completed refund time, independently of when
+// someone placed the order, paid it or entered the refund receipt.
+type RechargeRefundQuery struct {
+	From, To        time.Time
+	Method, Keyword string
+	Page, Size      int
+}
+
+type RechargeRefundRow struct {
+	OrderID           string `json:"orderId"`
+	RefundID          string `json:"refundId"`
+	Method            string `json:"method"`
+	RefundReference   string `json:"refundReference"`
+	ChannelRefundID   string `json:"channelRefundId,omitempty"`
+	RefundAmountMinor int64  `json:"refundAmountMinor"`
+	RefundedAt        int64  `json:"refundedAt"`
+	RecordedAt        int64  `json:"recordedAt"`
+	PaidAt            *int64 `json:"paidAt,omitempty"`
+	TenantID          string `json:"tenantId"`
+	TenantName        string `json:"tenantName"`
+	UserID            string `json:"userId,omitempty"`
+	Username          string `json:"username,omitempty"`
+	TargetType        string `json:"targetType"`
+}
+
+type RechargeRefundPage struct {
+	Items        []RechargeRefundRow `json:"items"`
+	Total        int64               `json:"total"`
+	WechatMinor  int64               `json:"wechatMinor"`
+	OfflineMinor int64               `json:"offlineMinor"`
+	TotalMinor   int64               `json:"totalMinor"`
+}

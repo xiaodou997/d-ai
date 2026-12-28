@@ -187,6 +187,7 @@ type AdminPaymentHTTPService interface {
 	UpdateWechatConfig(context.Context, wechat.UpdateInput, string) error
 	ListOrders(context.Context, paymentpkg.ListOrdersParams) ([]*paymentpkg.Order, int64, error)
 	SyncOrder(context.Context, string) (*paymentpkg.Order, error)
+	ListRechargeRefunds(context.Context, paymentpkg.RechargeRefundQuery) (paymentpkg.RechargeRefundPage, error)
 	ListAdminRechargeOrders(context.Context, paymentpkg.ListAdminRechargeOrdersParams) ([]paymentpkg.AdminRechargeOrder, int64, error)
 	GetAdminRechargeOrder(context.Context, string) (*paymentpkg.AdminRechargeOrder, error)
 	SyncAdminRechargeOrder(context.Context, string) (*paymentpkg.AdminRechargeOrder, error)

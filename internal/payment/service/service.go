@@ -199,6 +199,15 @@ func (s *PaymentService) ListOrders(ctx context.Context, p payment.ListOrdersPar
 	})
 }
 
+// ListRechargeRefunds reports only completed external refunds.
+func (s *PaymentService) ListRechargeRefunds(ctx context.Context, q payment.RechargeRefundQuery) (payment.RechargeRefundPage, error) {
+	if !q.From.Before(q.To) || q.To.Sub(q.From) > 93*24*time.Hour || q.Size < 1 || q.Size > 100 || q.Page < 1 || q.Page > 1000000 {
+		return payment.RechargeRefundPage{}, domain.ErrBadRequest
+	}
+	q.Keyword = strings.TrimSpace(q.Keyword)
+	return paymentpg.ListRechargeRefunds(ctx, s.pool, q)
+}
+
 // ListAdminRechargeOrders returns the unified online/manual recharge
 // projection through the payment application boundary.
 func (s *PaymentService) ListAdminRechargeOrders(ctx context.Context, p payment.ListAdminRechargeOrdersParams) ([]payment.AdminRechargeOrder, int64, error) {

@@ -84,6 +84,16 @@ type adminPaymentOrdersOutput struct {
 	Body httpx.Page[topupOrderItem]
 }
 
+type adminRechargeRefundsInput struct {
+	TimeFrom int64  `query:"timeFrom" required:"true" minimum:"1" doc:"退款完成时间起点，Unix 毫秒"`
+	TimeTo   int64  `query:"timeTo" required:"true" minimum:"1" doc:"退款完成时间终点，不包含，跨度最多 93 天"`
+	Method   string `query:"method" enum:"wechat,offline"`
+	Keyword  string `query:"keyword" maxLength:"160"`
+	Page     int    `query:"page" default:"1" minimum:"1" maximum:"1000000"`
+	Size     int    `query:"size" default:"20" minimum:"1" maximum:"100"`
+}
+type adminRechargeRefundsOutput struct{ Body payment.RechargeRefundPage }
+
 type adminRechargeOrdersInput struct {
 	Keyword           string `query:"keyword" required:"false"`
 	Method            string `query:"method" required:"false" enum:"manual,online"`
@@ -217,6 +227,8 @@ func registerAdminPayment(api huma.API, d paymentModule) {
 		Summary: "在线支付订单列表", Tags: []string{"admin-payment"}, Middlewares: sysUser}, h.listOrders)
 	huma.Register(api, huma.Operation{OperationID: "admin-sync-payment-order", Method: http.MethodPost, Path: "/api/v1/admin/payment-orders/{orderId}/sync",
 		Summary: "手动查单同步（mock 模式下即仿真支付成功）", Tags: []string{"admin-payment"}, Middlewares: sysUserSensitive}, h.syncOrder)
+	huma.Register(api, huma.Operation{OperationID: "admin-list-recharge-refunds", Method: http.MethodGet, Path: "/api/v1/admin/recharge-refunds",
+		Summary: "按实际退款时间核对已登记的充值退款", Tags: []string{"admin-payment"}, Middlewares: sysUser}, h.listRechargeRefunds)
 	huma.Register(api, huma.Operation{OperationID: "admin-list-recharge-orders", Method: http.MethodGet, Path: "/api/v1/admin/recharge-orders",
 		Summary: "充值订单统一列表", Tags: []string{"admin-payment"}, Middlewares: sysUser}, h.listRechargeOrders)
 	huma.Register(api, huma.Operation{OperationID: "admin-get-recharge-order", Method: http.MethodGet, Path: "/api/v1/admin/recharge-orders/{orderId}",
@@ -308,6 +320,18 @@ func (h *adminPaymentHandlers) listOrders(ctx context.Context, in *adminPaymentO
 	}
 	page, size := normalizePage(in.Page, in.Size)
 	return &adminPaymentOrdersOutput{Body: httpx.NewPage(items, total, page, size)}, nil
+}
+
+func (h *adminPaymentHandlers) listRechargeRefunds(ctx context.Context, in *adminRechargeRefundsInput) (*adminRechargeRefundsOutput, error) {
+	from, to := time.UnixMilli(in.TimeFrom).UTC(), time.UnixMilli(in.TimeTo).UTC()
+	if !from.Before(to) || to.Sub(from) > 93*24*time.Hour {
+		return nil, httpx.ErrBadRequest.WithDetail("请选择有效的退款时间范围，最多 93 天")
+	}
+	page, err := h.svc.ListRechargeRefunds(ctx, payment.RechargeRefundQuery{From: from, To: to, Method: in.Method, Keyword: in.Keyword, Page: in.Page, Size: in.Size})
+	if err != nil {
+		return nil, httpx.ErrInternal.WithCause(err)
+	}
+	return &adminRechargeRefundsOutput{Body: page}, nil
 }
 
 func (h *adminPaymentHandlers) listRechargeOrders(ctx context.Context, in *adminRechargeOrdersInput) (*adminRechargeOrdersOutput, error) {
