@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import RequestRecordsWorkspace from "./RequestRecordsWorkspace.vue";
-import RecordRangeSelector from "./components/RecordRangeSelector.vue";
+import RecordRangeSelector from "@/components/workbench/RecordRangeSelector.vue";
 
 const state = vi.hoisted(() => ({ role: 1, token: "token1", list: vi.fn(), summary: vi.fn() }));
 vi.mock("./recordsApi", async original => ({ ...await original<typeof import("./recordsApi")>(), recordsApi: state }));
@@ -140,6 +140,49 @@ describe("record search", () => {
     expect(state.list.mock.lastCall![1].upstream_attempt).toBeUndefined();
     expect(state.list.mock.lastCall![1].cursor).toBeUndefined();
     restored.unmount();
+  });
+  it.each([1,3])("scopes the refund ledger and drops stale figures for invalid windows for role %d", async role => {
+    state.role = role;
+    state.summary.mockResolvedValue({ requests: 12, tenant_refunded_micro: 123, user_refunded_micro: 453 });
+    const wrapper = await render();
+    await flushPromises();
+    wrapper.getComponent({name: "DsTabs"}).vm.$emit("update:modelValue", "refunded");
+    await flushPromises();
+    const expected = { time_basis: "refunded_at", from: new Date(2026, 8, 15).toISOString() };
+    expect(state.list.mock.lastCall![0]).toBe("settlements");
+    expect(state.list.mock.lastCall![1]).toMatchObject(expected);
+    expect(state.summary.mock.lastCall![0]).toMatchObject(expected);
+    expect(state.list.mock.lastCall![1].settlement_filter).toBe(role === 1 ? "refunded" : undefined);
+    expect(wrapper.text().includes("按原请求时间")).toBe(role === 1);
+    expect(wrapper.text().includes("核对同期充值退款")).toBe(role === 1);
+    expect(wrapper.text()).toContain("12 笔");
+    const before = state.list.mock.calls.length;
+    const selector = wrapper.getComponent(RecordRangeSelector);
+    selector.vm.$emit("update:modelValue","custom");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("12 笔");
+    expect(wrapper.text()).toContain("请选择有效");
+    selector.vm.$emit("update:customRange",[new Date(2026,0,1), new Date(2026,8,1)]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("93 天");
+    expect(state.list.mock.calls.length).toBe(before);
+    selector.vm.$emit("update:customRange",[new Date(2026,8,1),new Date(2026,8,2)]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("12 笔");
+    expect(state.list.mock.lastCall![1]).toMatchObject({cursor:undefined,time_basis:"refunded_at"});
+    wrapper.unmount();
+  });
+  it("keeps the refund ledger out of customer records even after restoring saved views", async () => {
+    state.role = 4;
+    const wrapper = await render();
+    await flushPromises();
+    const tabs = wrapper.getComponent({name:"DsTabs"});
+    expect(tabs.props("tabs")).not.toContainEqual(expect.objectContaining({key:"refunded"}));
+    tabs.vm.$emit("update:modelValue","refunded");
+    await flushPromises();
+    expect(state.list.mock.lastCall![0]).toBe("requests");
+    expect(state.list.mock.lastCall![1].time_basis).toBeUndefined();
+    wrapper.unmount();
   });
   it.each([3,4])("does not expose admin views to role %d",async (role)=>{
     state.role = role;

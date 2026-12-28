@@ -30,6 +30,15 @@ export function recordColumns(role: RecordRole, errors: boolean, fixedUser = fal
     { key: "actions", title: "操作", width: 95 }
   ];
 }
+export function refundMetrics(s: RecordSummary | null) {
+  return [
+    { label: "用户余额退回", value: microUSD(s?.user_refunded_micro), hint: "退回个人账户" },
+    { label: "租户余额退回", value: microUSD(s?.tenant_refunded_micro), hint: "退回租户账户" },
+    { label: "订阅额度退回", value: microUSD(s?.subscription_refunded_micro), hint: "恢复订阅总额度" },
+    { label: "密钥额度退回", value: microUSD(s?.key_refunded_micro), hint: "恢复密钥可用额度" },
+  ];
+}
+
 export function recordMetrics(s: RecordSummary | null, role: RecordRole, rangeLabel: string, viewLabel?: string) {
   const count = (n?: number | null) => n == null ? "—" : n.toLocaleString();
   const money = (label: string, charged?: number | null, refunded?: number | null) => ({ label, value: microUSD(charged), hint: `已退 ${microUSD(refunded)} · 净扣 ${charged == null || refunded == null ? "—" : microUSD(charged - refunded)}` });

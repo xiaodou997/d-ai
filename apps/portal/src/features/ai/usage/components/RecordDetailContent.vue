@@ -74,7 +74,7 @@ const requestStages = computed(() => {
     fact("结算", chargeLabel(r))
   ];
 });
-const refundFacts = computed(() => [fact("退款时间", timestamp(props.record.charge.refunded_at)), fact("退款原因", props.record.charge.refund_reason), ...(props.role === "admin" ? [fact("操作人 ID", props.record.charge.refund_operator, true)] : [])]);
+const refundFacts = computed(() => [fact("退回及登记时间", timestamp(props.record.charge.refunded_at)), fact("原扣款时间", timestamp(props.record.charge.posted_at)), fact("退款原因", props.record.charge.refund_reason), ...(props.role === "admin" ? [fact("操作人 ID", props.record.charge.refund_operator, true)] : [])]);
 </script>
 <template>
   <div class="record-detail-content">

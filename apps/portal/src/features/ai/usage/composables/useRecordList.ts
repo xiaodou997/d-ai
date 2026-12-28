@@ -14,16 +14,16 @@ import {
   type RecordSummary,
   type SettlementFilter,
 } from "../recordsApi";
-import { recordMetrics, type RecordRole } from "../recordPresentation";
+import { recordMetrics, refundMetrics, type RecordRole } from "../recordPresentation";
 export type RecordView = "all" | "requests" | "errors" | "not_attempted" | SettlementFilter;
 export const adminViews = [
   { key: "review", label: "结算待复核" },
   { key: "not_attempted", label: "未发往上游" },
   { key: "charged_interrupted", label: "已扣款且交付中断" },
-  { key: "refunded", label: "已退款" },
+  { key: "refunded", label: "退回对账" },
 ] as const;
 function viewFor(role: RecordRole, key: string): RecordView {
-  if (role !== "customer" && key === "all") return "all";
+  if (role !== "customer" && (key === "all" || key === "refunded")) return key;
   if (role === "admin") {
     const view = adminViews.find((item) => item.key === key);
     if (view) return view.key;
@@ -49,7 +49,7 @@ export function useRecordList(
   fixedUser: string | undefined,
   container: Ref<HTMLElement | null>,
   upstreamAccountID?: string,
-  initialWindow?: { from: string; to: string; source: string; visit?: string },
+  initialWindow?: { from: string; to: string; source: string; visit?: string; refunds?: boolean },
   lookup?: { visit?: string },
 ) {
   let reportVisit = initialWindow?.visit ?? lookup?.visit;
@@ -59,17 +59,28 @@ export function useRecordList(
   const appliedRange = ref<WorkbenchRangeId>("today");
   const applied = ref<RecordQuery>({});
   const tab = ref<RecordView>(lookup ? "all" : "requests");
+  const byRefundTime = ref(true);
   const attention = computed(() => adminViews.find((item) => item.key === tab.value));
   // A diagnostic view includes the durable decisions for both successful
   // and failed requests, even after their execution logs have expired.
   function viewQuery(): RecordQuery {
     const query = { ...applied.value };
+    if (tab.value === "refunded" && (byRefundTime.value || role.value === "tenant")) {
+      query.time_basis = "refunded_at";
+    }
     if (role.value !== "admin") return query;
     const view = tab.value;
     if (view === "not_attempted") query.upstream_attempt = "not_attempted";
     else if (view !== "requests" && view !== "errors" && view !== "all") query.settlement_filter = view;
     return query;
   }
+  const refundWindowIssue = computed(() => {
+    if (tab.value !== "refunded") return "";
+    if (range.value === "custom" && !validCustomRange()) return "请选择有效的开始和结束时间。";
+    if (byRefundTime.value && Date.parse(applied.value.to || "") - Date.parse(applied.value.from || "") > 93 * 86_400_000)
+      return "退回对账一次可查 93 天，请缩短时间范围。";
+    return "";
+  });
   const pageSize = ref(20);
   const cursor = ref<string | undefined>();
   const history = ref<Array<string | undefined>>([]);
@@ -109,7 +120,9 @@ export function useRecordList(
   let savedTableScroll = 0;
   const rangeLabel = computed(() => getWorkbenchRangeOption(appliedRange.value).label);
   const metrics = computed(() =>
-    recordMetrics(summary.value, role.value, rangeLabel.value, attention.value?.label),
+    tab.value === "refunded"
+      ? refundMetrics(summary.value)
+      : recordMetrics(summary.value, role.value, rangeLabel.value, attention.value?.label),
   );
   function ancestors() {
     const result: HTMLElement[] = [];
@@ -133,6 +146,7 @@ export function useRecordList(
           applied: applied.value,
           appliedRange: appliedRange.value,
           tab: tab.value,
+          byRefundTime: byRefundTime.value,
           pageSize: pageSize.value,
           cursor: cursor.value,
           history: history.value,
@@ -163,6 +177,7 @@ export function useRecordList(
           prior.from !== initialWindow.from ||
           prior.to !== initialWindow.to ||
           prior.source !== initialWindow.source ||
+          prior.refunds !== initialWindow.refunds ||
           (reportVisit && prior.visit !== reportVisit)
         )
           return;
@@ -176,9 +191,11 @@ export function useRecordList(
       // Scope is always supplied by the current embedding context and enforced by the server.
       applied.value.user_id = fixedUser;
       tab.value = viewFor(role.value, state.tab);
+      byRefundTime.value = role.value !== "admin" || state.byRefundTime !== false;
       pageSize.value = [20, 50, 100].includes(state.pageSize) ? state.pageSize : 20;
       cursor.value = state.cursor;
       history.value = (state.history || []).map((item: string | null) => item || undefined);
+      if (tab.value === "refunded" && state.byRefundTime === undefined) firstPage();
       if (range.value === "90d" || appliedRange.value === "90d") {
         range.value = "30d";
         applyDraft();
@@ -234,8 +251,18 @@ export function useRecordList(
     controller = active;
     busy.value = true;
     failure.value = "";
+    if (tab.value === "refunded") {
+      rows.value = [];
+      summary.value = null;
+      nextCursor.value = undefined;
+    }
     try {
       const query = viewQuery();
+      if (refundWindowIssue.value) {
+        pendingSummary?.controller.abort();
+        pendingSummary = undefined;
+        return;
+      }
       const kind = tab.value === "requests" || tab.value === "errors" ? tab.value : "settlements";
       if (tab.value === "all") {
         pendingSummary?.controller.abort();
@@ -253,7 +280,7 @@ export function useRecordList(
     } catch (error) {
       if (!active.signal.aborted) {
         failure.value =
-          tab.value === "all"
+          tab.value === "all" || tab.value === "refunded"
             ? "使用记录暂时无法加载，请稍后重试。"
             : error instanceof Error
               ? error.message
@@ -275,7 +302,10 @@ export function useRecordList(
   }
   async function changeRange(value: WorkbenchRangeId) {
     range.value = value;
-    if (value === "custom" && !validCustomRange()) return;
+    if (value === "custom" && !validCustomRange()) {
+      if (tab.value === "refunded") await load();
+      return;
+    }
     await search();
   }
   function validCustomRange() {
@@ -288,6 +318,7 @@ export function useRecordList(
   async function changeCustomRange(value: [Date, Date] | null) {
     customRange.value = value;
     if (range.value === "custom" && validCustomRange()) await search();
+    else if (tab.value === "refunded") await load();
   }
   async function refresh() {
     if (appliedRange.value !== "custom") {
@@ -298,16 +329,24 @@ export function useRecordList(
     await load(true);
   }
   async function reset() {
-    if (attention.value) tab.value = "requests";
+    if (attention.value && tab.value !== "refunded") tab.value = "requests";
+    byRefundTime.value = true;
     filters.value = emptyFilters();
     range.value = "today";
     customRange.value = null;
     await search();
   }
+  async function changeRefundTime(value: boolean) {
+    if (tab.value !== "refunded" || role.value !== "admin" || byRefundTime.value === value) return;
+    byRefundTime.value = value;
+    firstPage();
+    await load();
+  }
   async function changeTab(key: string) {
     const current = tab.value;
     tab.value = viewFor(role.value, key);
     if (current !== tab.value) {
+      if (tab.value === "refunded") byRefundTime.value = true;
       rows.value = [];
       if (attention.value || adminViews.some((item) => item.key === current)) summary.value = null;
     }
@@ -343,14 +382,14 @@ export function useRecordList(
   }
   onMounted(async () => {
     restore();
-    if (initialWindow && role.value !== "admin" && !applied.value.from) {
+    if (initialWindow && (role.value !== "admin" || initialWindow.refunds) && !applied.value.from) {
       const from = new Date(initialWindow.from),
         to = new Date(initialWindow.to);
       if (from < to && to.getTime() - from.getTime() <= 93 * 86_400_000) {
         filters.value = { ...emptyFilters(), source: initialWindow.source };
         range.value = "custom";
         customRange.value = [from, to];
-        tab.value = "requests";
+        tab.value = initialWindow.refunds && role.value !== "customer" ? "refunded" : "requests";
         applyDraft();
         firstPage();
       }
@@ -385,6 +424,9 @@ export function useRecordList(
     range,
     customRange,
     tab,
+    byRefundTime,
+    refundWindowIssue,
+    changeRefundTime,
     attention,
     pageSize,
     rows,

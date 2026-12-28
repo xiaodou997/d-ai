@@ -6,7 +6,7 @@ export type RecordPage = OperationResponse<"ai-v2-requests">;
 export type RecordSummary = OperationResponse<"ai-v2-record-summary">;
 export type RecordKind = "requests" | "errors" | "settlements";
 export type SettlementFilter = "review" | "refunded" | "charged_interrupted";
-export interface RecordQuery { settlement_filter?: SettlementFilter; request_id?: string; tenant_name?: string; user_name?: string; group?: string; api_key_name?: string; tenant_id?: string; user_id?: string; model?: string; source?: string; from?: string; to?: string; cursor?: string; limit?: number; error_code?: string; error_stage?: string; upstream_attempt?: "attempted" | "not_attempted" | "unknown"; upstream_account_id?: string; }
+export interface RecordQuery { time_basis?: "refunded_at"; settlement_filter?: SettlementFilter; request_id?: string; tenant_name?: string; user_name?: string; group?: string; api_key_name?: string; tenant_id?: string; user_id?: string; model?: string; source?: string; from?: string; to?: string; cursor?: string; limit?: number; error_code?: string; error_stage?: string; upstream_attempt?: "attempted" | "not_attempted" | "unknown"; upstream_account_id?: string; }
 const request = createTypedOperationRequest(authenticatedRequest());
 const common = { headers: apiHeaders, baseUrl: apiBaseUrl };
 export const recordsApi = {

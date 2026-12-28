@@ -5,8 +5,9 @@ import { ScrollText } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { PortalPagePanel, PortalMetricGrid } from "@/platform";
 import { DsTabs } from "@/shared/ui";
-import RecordRangeSelector from "./components/RecordRangeSelector.vue";
+import RecordRangeSelector from "@/components/workbench/RecordRangeSelector.vue";
 import RecordFilters from "./components/RecordFilters.vue";
+import UsageRefundResults from "./components/UsageRefundResults.vue";
 import SupportResults from "./components/SupportResults.vue";
 import RecordTable from "./components/RecordTable.vue";
 import { adminViews, useRecordList } from "./composables/useRecordList";
@@ -22,12 +23,14 @@ const baseKey = `usage-records:v2:${auth.userInfo?.sub}:${auth.userInfo?.tenantI
 const upstreamAccountID =
   typeof route.query.upstream_account_id === "string" ? route.query.upstream_account_id : undefined;
 const visit = router.options.history.state.reportVisit;
+const refundLink = role.value === "admin" && route.query.refund === "1";
 const initialWindow =
   !props.embedded &&
-  role.value !== "admin" &&
+  (role.value !== "admin" || refundLink) &&
   typeof route.query.from === "string" &&
   typeof route.query.to === "string"
     ? {
+        refunds: refundLink,
         visit: typeof visit === "string" ? visit : undefined,
         from: route.query.from,
         to: route.query.to,
@@ -42,15 +45,19 @@ const lookup =
   route.query.lookup === "1"
     ? { visit: typeof visit === "string" ? visit : undefined }
     : undefined;
-const stateKey = initialWindow ? `${baseKey}:overview` : lookup ? `${baseKey}:lookup` : baseKey;
+const stateKey = refundLink ? `${baseKey}:refunds` : initialWindow ? `${baseKey}:overview` : lookup ? `${baseKey}:lookup` : baseKey;
 const {
   filters,
   range,
   customRange,
   tab,
   attention,
+  byRefundTime,
+  refundWindowIssue,
+  changeRefundTime,
   pageSize,
   rows,
+  summary,
   busy,
   failure,
   metrics,
@@ -72,13 +79,13 @@ const tabs = computed(() => [
   ...(!props.embedded && role.value !== "customer" ? [{ key: "all", label: "客户查单" }] : []),
   { key: "requests", label: "请求记录" },
   { key: "errors", label: "错误请求" },
-  ...(role.value === "admin" ? adminViews : []),
+  ...adminViews.filter((view) => role.value === "admin" || (role.value === "tenant" && view.key === "refunded")),
 ]);
 const notes = {
   review: "结算尚待复核。此处按请求时间筛选，全部阻塞项可在运维监控查看。",
   not_attempted: "仅包含明确未向上游发起调用的请求，已排除无法确认的记录。",
   charged_interrupted: "交付中断且租户或用户仍有实际扣款，已排除退款和零扣款。",
-  refunded: "按原请求时间筛选已退款记录，实际退款时间可在详情查看。",
+  refunded: "按原请求时间核对已经退回的使用费。",
 };
 function show(row: RequestRecord) {
   save();
@@ -98,6 +105,7 @@ function show(row: RequestRecord) {
       description="按请求查看调用用量与实际扣款"
     >
       <div ref="container" class="records-workspace" :class="{ 'records-workspace--embedded': embedded }">
+        <DsTabs class="records-tabs" :tabs="tabs" :model-value="tab" @update:model-value="changeTab" />
         <RecordRangeSelector
           :model-value="range"
           :custom-range="customRange"
@@ -107,7 +115,7 @@ function show(row: RequestRecord) {
         <PortalMetricGrid
           v-if="tab !== 'all'"
           class="record-metrics"
-          :class="{ 'record-metrics--customer': role === 'customer' }"
+          :class="{ 'record-metrics--customer': role === 'customer', 'record-metrics--refunds': tab === 'refunded' }"
           :metrics="metrics"
           min-col-width="180px"
         />
@@ -115,11 +123,20 @@ function show(row: RequestRecord) {
           {{ timestamp(applied.from) }} 至 {{ timestamp(applied.to) }} ·
           包含成功、中断和失败的记录。请核对使用时间、账户和金额。
         </p>
+        <div v-else-if="tab === 'refunded'" class="refund-window">
+          <div v-if="role === 'admin'" class="refund-basis" role="group" aria-label="对账时间依据">
+            <button type="button" :aria-pressed="byRefundTime" @click="changeRefundTime(true)">按退回时间</button>
+            <button type="button" :aria-pressed="!byRefundTime" @click="changeRefundTime(false)">按原请求时间</button>
+          </div>
+          <span v-if="refundWindowIssue" role="alert">{{ refundWindowIssue }}</span>
+          <strong v-else>{{ summary?.requests?.toLocaleString() ?? "—" }} 笔</strong>
+          <span v-if="!refundWindowIssue">{{ byRefundTime ? "退回" : "原请求" }}时间 {{ timestamp(applied.from) }} 至 {{ timestamp(applied.to) }}（不含终点）</span>
+          <RouterLink v-if="role === 'admin' && byRefundTime && !refundWindowIssue" :to="{ path: '/admin/settlement/recharges', query: { refund: '1', from: applied.from, to: applied.to } }">核对同期充值退款</RouterLink>
+        </div>
         <p v-else class="records-note">
           {{ timestamp(applied.from) }} 至 {{ timestamp(applied.to) }} ·
           {{ attention ? notes[attention.key] : "概览包含正常与错误请求，切换这两个列表时统计范围不变。" }}
         </p>
-        <DsTabs :tabs="tabs" :model-value="tab" @update:model-value="changeTab" />
         <RecordFilters
           v-model="filters"
           :role="role"
@@ -144,8 +161,15 @@ function show(row: RequestRecord) {
           :busy="busy"
           @detail="show"
         />
+        <UsageRefundResults
+          v-else-if="tab === 'refunded' && !failure && !refundWindowIssue"
+          :role="role"
+          :rows="rows"
+          :busy="busy"
+          @detail="show"
+        />
         <RecordTable
-          v-else-if="tab !== 'all'"
+          v-else-if="tab !== 'all' && tab !== 'refunded'"
           :role="role"
           :errors="tab === 'errors'"
           :rows="rows"
@@ -154,7 +178,7 @@ function show(row: RequestRecord) {
           :fill="!embedded"
           @detail="show"
         />
-        <div class="records-pager">
+        <div v-if="!refundWindowIssue" class="records-pager">
           <span>第 {{ history.length + 1 }} 页</span
           ><el-select :model-value="pageSize" aria-label="每页条数" @update:model-value="changePageSize"
             ><el-option
@@ -167,6 +191,9 @@ function show(row: RequestRecord) {
         </div>
         <p v-if="tab === 'all'" class="records-note">
           查不到时请先核对用户名和时间。充值记录需在充值订单中查询。
+        </p>
+        <p v-else-if="tab === 'refunded'" class="records-note">
+          使用费退回时同步登记。余额与额度分开核对，请勿相加。经营净扣款按原请求日更新，昨天使用、今天退回的费用会冲减昨天的净扣款。
         </p>
         <p v-else class="records-note">
           统计基于可查询的结算记录。执行记录、错误诊断与财务记录保留期不同，历史统计总量可能大于当前可浏览记录数。
@@ -253,6 +280,38 @@ function show(row: RequestRecord) {
   .records-workspace .record-metrics--customer {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.records-tabs :deep(.ds-tabs__list) { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .records-tabs :deep(.ds-tabs__tab) { flex: 1 0 auto; padding: 0 7px; font-size: 12px; }
+  .records-workspace .record-metrics--refunds :deep(.ds-metric-card__hint) { display: none; }
+  .records-workspace .records-pager { gap: 5px; font-size: 11px; }
+  .records-pager :deep(.el-select) { width: 96px; }
+  .records-pager :deep(.el-button) { margin: 0; padding: 6px; }
+}
+.refund-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--ds-muted);
+}
+.refund-basis { display: inline-flex; gap: 4px; }
+.refund-basis button {
+  padding: 5px 9px;
+  background: var(--ds-panel-muted);
+  color: var(--ds-ink-soft);
+  border: 0;
+  border-radius: var(--ds-radius-control);
+  cursor: pointer;
+}
+.refund-basis button[aria-pressed="true"] { background: var(--ds-accent-soft); color: var(--ds-accent); font-weight: 600; }
+.refund-window [role="alert"] { color: var(--ds-danger); }
+.refund-window strong { color: var(--ds-ink); }
+.refund-window a { color: var(--ds-accent); }
+@media (min-width: 901px) {
+  .records-workspace .record-metrics.record-metrics--refunds { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .records-note {
   margin: 0;

@@ -7,7 +7,8 @@
       description="核对付款、到账和退款凭证。AI 使用费请在使用记录中查询。"
     >
       <template #filters>
-        <DsFilterBar>
+        <DsTabs v-model="tab" :tabs="[{ key: 'orders', label: '全部订单' }, { key: 'refunds', label: '充值退款对账' }]" />
+        <DsFilterBar v-if="!report" class="order-filters">
           <DsFilterField label="搜索">
             <el-input
               v-model="query.keyword"
@@ -65,7 +66,8 @@
         </DsFilterBar>
       </template>
 
-      <div v-if="listError" class="order-alert" role="alert">
+      <RechargeRefundReport v-if="report" @detail="openDetail" />
+      <div v-else-if="listError" class="order-alert" role="alert">
         订单列表暂时无法读取，请重新查询。
         <el-button size="small" @click="refresh">重新查询</el-button>
       </div>
@@ -170,7 +172,7 @@
         </template>
       </DsTable>
 
-      <template #pagination>
+      <template v-if="!report" #pagination>
         <DsPagination
           v-if="!listError"
           :page="page"
@@ -233,11 +235,13 @@
         </DetailSection>
 
         <DetailSection v-if="detail.refund" title="退款记录">
+          <DetailRow label="系统退款编号" :value="detail.refund.refundId" mono copyable @copy="copyText(detail.refund.refundId)" />
           <DetailRow label="退款方式" :value="refundMethodText(detail.refund.method)" />
           <DetailRow label="退款金额" :value="formatPaid(detail.refund.refundAmountMinor)" strong />
           <DetailRow :label="detail.refund.method === 'wechat' ? '商户退款单号' : '线下凭证号'" :value="detail.refund.refundReference" mono copyable @copy="copyText(detail.refund.refundReference)" />
           <DetailRow v-if="detail.refund.channelRefundId" label="微信退款单号" :value="detail.refund.channelRefundId" mono copyable @copy="copyText(detail.refund.channelRefundId)" />
           <DetailRow label="退款完成时间" :value="formatTime(detail.refund.refundedAt)" />
+          <DetailRow label="登记时间" :value="formatTime(detail.refund.createdAt)" />
           <DetailRow label="退款原因" :value="detail.refund.reason" />
           <DetailRow label="操作人" :value="detail.refund.operatorId" mono />
           <DetailRow v-if="detail.refund.note" label="退款备注" :value="detail.refund.note" />
@@ -292,7 +296,7 @@
         </DetailSection>
       </div>
 
-      <template #footer>
+      <template v-if="!report" #footer>
         <el-button v-if="detail && canSync(detail)" :disabled="orderBusy" :loading="syncing" @click="syncOrder(detail)"
           ><RefreshCw :size="16" />同步支付状态</el-button
         >
@@ -494,6 +498,9 @@
 <script setup lang="ts">
 import { viewportPopperOptions } from "@/shared/ui";
 import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import RechargeRefundReport from "./RechargeRefundReport.vue";
+import { formatPaid, formatTime, partyText, refundMethodText } from "./rechargeDisplay";
 import { rechargeAdvice, reviewRecharge, sameRechargeImpact } from "./rechargeReview";
 import { ElMessage } from "element-plus";
 import { BanknoteArrowDown, Copy, ReceiptText, RefreshCw, RotateCcw, Search, Undo2 } from "lucide-vue-next";
@@ -504,6 +511,7 @@ import { MICRO_USD_PER_USD } from "@/shared/currency";
 
 import {
   DsDrawer,
+  DsTabs,
   DsFilterBar,
   DsFilterField,
   DsPagination,
@@ -512,6 +520,10 @@ import {
   DsTag,
   type DsTableColumn
 } from "@/shared/ui";
+
+const route = useRoute();
+const tab = ref(route?.query.refund === "1" ? "refunds" : "orders");
+const report = computed(() => tab.value === "refunds");
 
 const amountFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -562,6 +574,7 @@ const {
 >({
   initialQuery: { keyword: "", method: "", targetType: "", paymentStatus: "", fulfillmentStatus: "", refundStatus: "" },
   pageSize: 20,
+  immediate: !report.value,
   fetcher: async (params) => {
     const data = await platformAdminApi.listAdminRechargeOrders({
       keyword: params.keyword || undefined,
@@ -577,8 +590,13 @@ const {
   }
 });
 
+watch(report, (showingRefunds) => {
+  if (!showingRefunds) void refresh();
+});
+
 const drawerOpen = ref(false);
-const selectedOrder = ref<AdminRechargeOrder | null>(null);
+type OrderReference = { orderId: string; refundId?: string };
+const selectedOrder = ref<OrderReference | null>(null);
 const detailError = ref("");
 const actionIssue = ref("");
 const paymentVerified = ref(false);
@@ -674,7 +692,7 @@ onBeforeUnmount(() => {
   reader?.abort();
 });
 
-async function openDetail(row: AdminRechargeOrder) {
+async function openDetail(row: OrderReference) {
   if (orderBusy.value || disposed) return;
   reader?.abort();
   const current = (reader = new AbortController());
@@ -687,7 +705,8 @@ async function openDetail(row: AdminRechargeOrder) {
   try {
     const order = await platformAdminApi.getAdminRechargeOrder(row.orderId, current.signal);
     if (current.signal.aborted) return;
-    if (order.orderId !== row.orderId) throw new Error("Unexpected order");
+    if (order.orderId !== row.orderId || (row.refundId && row.refundId !== order.refund?.refundId))
+      throw new Error("Unexpected order");
     detail.value = order;
   } catch {
     if (!current.signal.aborted) detailError.value = "暂时无法读取这笔订单，请重新查询。";
@@ -897,21 +916,6 @@ async function copyText(value?: string) {
   }
 }
 
-function formatPaid(value?: number | null) {
-  if (value == null || !Number.isSafeInteger(value) || value < 0) return "金额待核实";
-  return `$${(value / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function formatTime(value?: number | null) {
-  return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
-}
-
-function partyText(order: AdminRechargeOrder) {
-  return order.targetType === "user"
-    ? `${order.username || order.userId || "用户待核实"} · ${order.tenantName || order.tenantId}`
-    : order.tenantName || order.tenantId;
-}
-
 function orderTypeText(value: string) {
   return ({
     platform_to_tenant: "平台为租户充值",
@@ -934,10 +938,6 @@ function fulfillmentStatusText(value: string, refundStatus?: string, paymentStat
   if (value === "pending" && paymentStatus === "closed") return "已关闭（未到账）";
   if (value === "pending" && paymentStatus === "expired") return "已过期（未到账）";
   return ({ pending: "待到账", credited: "已到账", partially_reversed: "部分撤回", reversed: "已撤回" } as Record<string, string>)[value] || value;
-}
-
-function refundMethodText(value: string) {
-  return value === "wechat" ? "微信退款" : "线下退款";
 }
 
 type Tone = "positive" | "warning" | "danger" | "info" | "neutral" | "accent";
@@ -964,6 +964,7 @@ function consumedCredit(credit: RechargeCreditDetail) {
 </script>
 
 <style scoped>
+.order-filters { margin-top: 12px; }
 .order-summary {
   display: grid;
   gap: 6px;

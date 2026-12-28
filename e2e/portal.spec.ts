@@ -1969,14 +1969,17 @@ for (const role of [roles[0], roles[2], roles[3]]) {
       for (const [label,param,value] of [
         ["结算待复核","settlement_filter","review"],
         ["未发往上游","upstream_attempt","not_attempted"],
-        ["已退款","settlement_filter","refunded"],
+        ["退回对账","settlement_filter","refunded"],
         ["已扣款且交付中断","settlement_filter","charged_interrupted"]
       ]) {
         const list = page.waitForRequest(req => new URL(req.url()).pathname === "/api/v2/billing/settlements" && new URL(req.url()).searchParams.get(param) === value);
         const summary = page.waitForRequest(req => new URL(req.url()).pathname === "/api/v2/request-summary" && new URL(req.url()).searchParams.get(param) === value);
         await page.getByRole("tab",{name:label,exact:true}).click();
-        await Promise.all([list,summary]);
-        await expect(page.getByRole("button",{name:"查看详情",exact:true})).toBeVisible();
+        const [listed, counted] = await Promise.all([list,summary]);
+        if (value === "refunded") {
+          for (const req of [listed, counted]) expect(new URL(req.url()).searchParams.get("time_basis")).toBe("refunded_at");
+        }
+        await expect(page.getByRole("button",{name: value === "refunded" ? "查看原请求" : "查看详情",exact:true})).toBeVisible();
       }
       await page.screenshot({path:testInfo.outputPath("records-interrupted.png"),animations:"disabled"});
       await page.getByRole("tab",{name:"请求记录",exact:true}).click();
@@ -2623,3 +2626,98 @@ for (const mode of ["stale","uncertain"] as const) {
     expect(reads).toBe(3);
   });
 }
+
+test("refund reconciliation keeps the same window across ledgers and opens only the original records", async ({ page }, info) => {
+  test.skip(!useMockApi, "Simulated historical refunds only");
+  const state = await loginAs(page, roles[1], roles[1].defaultPath);
+  state.adminRefunded = true;
+  const original = new Date();
+  original.setDate(original.getDate()-2);
+  const returned = new Date(original);
+  returned.setDate(original.getDate()+1);
+  const charge = {
+    state: "refunded", source: "payg", reason: "reported_usage", user_charged_micro: 5500, user_due_micro: 5500,
+    tenant_charged_micro: 1700, tenant_due_micro: 1700, subscription_used_micro: 0, api_key_used_micro: 5500,
+    posted_at: original.toISOString(), refunded_at: returned.toISOString(), refund_reason: "已核对原请求",
+  };
+  const usage = {
+    request_id: "demo-refund-id-83", created_at: original.toISOString(), model: "表格分析", charge,
+    user_id: "user", tenant_id: "tenant", profile: { user_name: "小蓝", tenant_name: "星河空间" },
+    delivery: "complete", tokens: {}, execution_available: false, is_error: false, source: "web_chat",
+  };
+  let usageWindow: URLSearchParams | undefined;
+  const mutations: string[] = [];
+  page.on("request", req => {
+    if (req.method() !== "GET" && /billing\/settlements|admin\/recharge/.test(req.url())) mutations.push(req.url());
+  });
+  await page.route("**/api/v2/requests?*", r => fulfillJson(r,{records:[]}));
+  await page.route("**/api/v2/request-summary?*", r => fulfillJson(r, {
+    requests: 1, tenant_refunded_micro: 1700, user_refunded_micro: 5500, subscription_refunded_micro: 0, key_refunded_micro: 5500,
+  }));
+  await page.route("**/api/v2/billing/settlements?*", r => {
+    usageWindow = new URL(r.request().url()).searchParams;
+    return fulfillJson(r,{records: usageWindow.get("time_basis") === "refunded_at" ? [usage] : []});
+  });
+  await page.route("**/api/v2/billing/settlements/demo-refund-id-83", r => fulfillJson(r,usage));
+  let window: URLSearchParams | undefined;
+  let fail = false;
+  const receipt = {
+    orderId: "e2e-refund-order", refundId: "e2e-refund", method: "wechat", refundAmountMinor: 500,
+    refundReference: "e2e-refund-reference", channelRefundId: "e2e-channel-refund",
+    targetType: "user", username: "小蓝", tenantName: "星河空间", paidAt: original.getTime(),
+    recordedAt: Date.now(), refundedAt: returned.getTime()
+  };
+  await page.route("**/api/v1/admin/recharge-refunds?*", r => {
+    window = new URL(r.request().url()).searchParams;
+    if (fail) return fulfillJson(r, { detail: "private" }, 503);
+    return fulfillJson(r,{ total: 1, totalMinor: 500, wechatMinor: 500, offlineMinor: 0, items: [receipt] });
+  });
+  await page.route("**/api/v1/admin/recharge-orders/e2e-refund-order", r => {
+    const order = adminRechargeOrderFixture(state);
+    return fulfillJson(r,{...order, paidAt: receipt.paidAt, refund: {...order.refund, refundedAt: receipt.refundedAt, createdAt: receipt.recordedAt}});
+  });
+  await page.goto("/admin/ai/usage");
+  await page.getByRole("tab",{name:"退回对账"}).click();
+  await page.getByRole("button",{name:"昨天",exact:true}).click();
+  await page.getByRole("button",{name:"按原请求时间"}).click();
+  await expect(page.getByText("当前范围没有使用费退回")).toBeVisible();
+  await page.getByRole("button",{name:"按退回时间"}).click();
+  const open = page.getByRole("button",{name:"查看原请求",exact:true});
+  await expect(open).toBeVisible();
+  await expect(page.getByText("用户余额 $0.005500",{exact:true})).toBeVisible();
+  await expect(page.getByText("租户余额 $0.001700",{exact:true})).toBeVisible();
+  await expect(page.getByText("密钥额度 $0.005500",{exact:true})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
+  await page.screenshot({path:info.outputPath("refund-usage.png"),fullPage:true,animations:"disabled"});
+  await open.click();
+  await expect(page.getByText("已核对原请求",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"返回列表",exact:true}).click();
+  await expect(open).toBeVisible();
+  await expect(page.getByRole("button",{name:"昨天",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("link",{name:"核对同期充值退款"}).click();
+  const orderButton = page.getByRole("button",{name:"查看原单",exact:true});
+  await expect(orderButton).toBeVisible();
+  expect(Number(window!.get("timeFrom"))).toBe(Date.parse(usageWindow!.get("from")!));
+  expect(Number(window!.get("timeTo"))).toBe(Date.parse(usageWindow!.get("to")!));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
+  await page.screenshot({path:info.outputPath("refund-recharge.png"),fullPage:true,animations:"disabled"});
+  await orderButton.click();
+  const drawer = page.getByRole("dialog",{name:"充值订单详情"});
+  await expect(drawer.getByText("登记时间",{exact:true})).toBeVisible();
+  await expect(drawer).toContainText("e2e-refund-reference");
+  await expect(drawer.getByRole("button",{name:"登记已完成退款"})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  fail = true;
+  await page.getByLabel("搜索退款凭证或原单").fill("e2e-refund-reference");
+  await page.getByLabel("搜索退款凭证或原单").press("Enter");
+  await expect(page.getByText("暂时无法读取退款明细", {exact:false})).toBeVisible();
+  await expect(orderButton).toHaveCount(0);
+  fail = false;
+  await page.getByRole("button",{ name: "重试", exact:true }).click();
+  await expect(orderButton).toBeVisible();
+  expect(window!.get("keyword")).toBe("e2e-refund-reference");
+  await page.getByRole("link",{name:"核对同期使用费退回"}).click();
+  await expect(open).toBeVisible();
+  expect(mutations).toEqual([]);
+});
