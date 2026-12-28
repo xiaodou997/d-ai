@@ -110,6 +110,7 @@ func noteResponsesCompletion(req *Request, data []byte, wrapped bool) (reasoning
 			Type    string `json:"type"`
 			Content []struct {
 				Text    string `json:"text"`
+				Type    string `json:"type"`
 				Refusal string `json:"refusal"`
 			} `json:"content"`
 		} `json:"output"`
@@ -126,7 +127,7 @@ func noteResponsesCompletion(req *Request, data []byte, wrapped bool) (reasoning
 			reasoningOnly = true
 		case "message":
 			for _, part := range item.Content {
-				if strings.TrimSpace(part.Text) != "" || strings.TrimSpace(part.Refusal) != "" {
+				if part.Type == "refusal" || strings.TrimSpace(part.Text) != "" || strings.TrimSpace(part.Refusal) != "" {
 					return false, nil
 				}
 			}

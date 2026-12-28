@@ -29,6 +29,7 @@ func ClassifyError(status int, headers http.Header, body string, observed time.T
 			ResetsAt   json.RawMessage `json:"resets_at"`
 			ResetAt    json.RawMessage `json:"reset_at"`
 			RetryAfter json.RawMessage `json:"retry_after"`
+			ResetsIn   json.RawMessage `json:"resets_in_seconds"`
 			Details    []struct {
 				Type       string            `json:"@type"`
 				RetryDelay string            `json:"retryDelay"`
@@ -57,8 +58,10 @@ func ClassifyError(status int, headers http.Header, body string, observed time.T
 	for _, raw := range []json.RawMessage{e.ResetsAt, e.ResetAt} {
 		facts.RetryAt = max(facts.RetryAt, ResetAt(strings.Trim(string(raw), "\""), observed))
 	}
-	if seconds := number(strings.Trim(string(e.RetryAfter), "\"")); seconds != nil && *seconds <= 31*24*3600 {
-		facts.RetryAt = max(facts.RetryAt, observed.Add(time.Duration(*seconds*float64(time.Second))).UnixMilli())
+	for _, raw := range []json.RawMessage{e.RetryAfter, e.ResetsIn} {
+		if seconds := number(strings.Trim(string(raw), "\"")); seconds != nil && *seconds > 0 && *seconds <= 31*24*3600 {
+			facts.RetryAt = max(facts.RetryAt, observed.Add(time.Duration(*seconds*float64(time.Second))).UnixMilli())
+		}
 	}
 	if !facts.QuotaExhausted {
 		message := strings.ToLower(e.Message)

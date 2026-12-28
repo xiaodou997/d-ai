@@ -187,6 +187,7 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 	choices := newStreamChoiceTracker(req)
 	var readErr error
 	var terminalFailure *upstreamSSEEvent
+	filtered := false
 	for {
 		if err := dc.ctx.Err(); err != nil {
 			readErr = err
@@ -212,6 +213,7 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 		if len(ev.data) > 0 {
 			observeReportedUsage(req, ev.data, ev.event)
 			observeProviderStreamOutcome(req, outcome)
+			observeStreamQuota(req, outcome, ev.data, resp.Headers)
 			choices.observe(ev.data, req.Candidate.Protocol)
 			finalEvent := frameFinal
 			if req.Candidate.Protocol == domain.ProtocolGeminiGenerate {
@@ -226,8 +228,12 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 			if finalEvent && choices.incomplete(req.Candidate.Protocol) {
 				markProviderTerminal(req, domain.ProviderTerminalIncomplete)
 			}
-			if finalEvent && req.ProviderTerminalState == domain.ProviderTerminalCompleted {
-				reasoningOnly, _ := noteResponsesCompletion(req, ev.data, true)
+			filtered = req.Candidate.Protocol == domain.ProtocolOpenAIResponses && outcome.ContentFiltered && req.ProviderTerminalState == domain.ProviderTerminalIncomplete
+			if filtered || (finalEvent && req.ProviderTerminalState == domain.ProviderTerminalCompleted) {
+				reasoningOnly := false
+				if !filtered {
+					reasoningOnly, _ = noteResponsesCompletion(req, ev.data, true)
+				}
 				if reasoningOnly {
 					markProviderTerminal(req, domain.ProviderTerminalFailed)
 					req.ErrorCode, req.ErrorMessage = "upstream_empty_response", reasoningOnlyResponseMessage
@@ -248,8 +254,8 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 			}
 			// Preserve usage in a following response.failed after a bare error.
 			// No error event is converted into a successful bridge finish.
-			if req.ProviderTerminalState == domain.ProviderTerminalFailed || req.ProviderTerminalState == domain.ProviderTerminalIncomplete || req.ProviderTerminalState == domain.ProviderTerminalCancelled {
-				failureTerminal := !outcome.BareError && (outcome.State == domain.ProviderTerminalFailed || outcome.State == domain.ProviderTerminalIncomplete || outcome.State == domain.ProviderTerminalCancelled)
+			if !filtered && (req.ProviderTerminalState == domain.ProviderTerminalFailed || req.ProviderTerminalState == domain.ProviderTerminalIncomplete || req.ProviderTerminalState == domain.ProviderTerminalCancelled) {
+				failureTerminal := streamFailureTerminal(dc, req, outcome)
 				if !failureTerminal && err == nil {
 					// Metadata or a contradictory success event may intervene before
 					// the failure snapshot. Keep collecting usage under the existing
@@ -265,12 +271,17 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 			if req.CaptureBody {
 				acc.AddChunk(s.restorePII(req, ev.data))
 			}
-			needSemantic := req.FirstTokenMs == 0 || (!req.ResponseCommitted && req.Candidate.Protocol == domain.ProtocolOpenAIResponses)
+			needSemantic := req.FirstTokenMs == 0
 			semantic := needSemantic && streamChunkStartsToken(string(ev.data), ev.event, req.Candidate.Protocol)
 			if semantic && req.FirstTokenMs == 0 {
 				req.MarkFirstOutput(time.Now(), start)
 			}
-			ready := req.Candidate.Protocol != domain.ProtocolOpenAIResponses || semantic || req.ProviderTerminalState == domain.ProviderTerminalCompleted
+			// Do not expose a partial attempt ID, role or heartbeat. As soon as
+			// any usable output is forwarded the request must never be replayed.
+			ready := filtered || semantic || req.ProviderTerminalState == domain.ProviderTerminalCompleted ||
+				(req.Candidate.Protocol != domain.ProtocolOpenAIResponses &&
+					req.Candidate.Protocol != domain.ProtocolAnthropicMessages &&
+					req.Candidate.Protocol != domain.ProtocolOpenAIChat)
 			if !req.ResponseCommitted && ready {
 				commit()
 				for _, pre := range pending {
@@ -294,7 +305,7 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 				break
 			}
 		}
-		if (frameFinal || (req.Candidate.Protocol == domain.ProtocolGeminiGenerate && choices.complete())) && req.ProviderTerminalState == domain.ProviderTerminalCompleted {
+		if filtered || ((frameFinal || (req.Candidate.Protocol == domain.ProtocolGeminiGenerate && choices.complete())) && req.ProviderTerminalState == domain.ProviderTerminalCompleted) {
 			readErr = io.EOF
 			break
 		}
@@ -302,6 +313,9 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 			readErr = err
 			break
 		}
+	}
+	if dc.quotaTailComplete() {
+		readErr = io.EOF
 	}
 	if readErr != nil && readErr != io.EOF {
 		if streamClientCancelled(dc, readErr) {
@@ -317,7 +331,7 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 	if req.ProviderTerminalState == domain.ProviderTerminalUnknown || (readErr == io.EOF && choices.incomplete(req.Candidate.Protocol)) {
 		markProviderTerminal(req, domain.ProviderTerminalIncomplete)
 	}
-	if req.ProviderTerminalState != domain.ProviderTerminalCompleted || req.CancellationOrigin == domain.CancellationClient {
+	if (!filtered && req.ProviderTerminalState != domain.ProviderTerminalCompleted) || req.CancellationOrigin == domain.CancellationClient {
 		if req.RequestStatus != domain.RequestCancelled {
 			req.RequestStatus = domain.RequestFailed
 		}
@@ -399,6 +413,9 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 		flusher.Flush()
 	}
 	req.RequestStatus = domain.RequestSuccess
+	if filtered {
+		req.RequestStatus = domain.RequestFailed
+	}
 	markClientDelivery(req, domain.ClientDeliveryComplete)
 	zap.L().Info("stream finished", requestLogFields(req, zap.String("usage_source", req.TokenCountSource), zap.Int("prompt_tokens", req.TokenUsage.PromptTokens), zap.Int("completion_tokens", req.TokenUsage.CompletionTokens))...)
 	return nil

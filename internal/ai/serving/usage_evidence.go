@@ -1,6 +1,9 @@
 package serving
 
 import (
+	"encoding/json"
+	"strings"
+
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/formats"
 )
@@ -44,5 +47,30 @@ func resetAttemptUsage(req *Request) {
 	req.AuditResponseMessage = nil
 	req.responsesAnchorID = ""
 	req.UpstreamErrorCode = ""
+	req.streamQuota = nil
+	req.FailureReason = ""
+	req.UpstreamResponseBody = nil
 	req.ErrorCode, req.ErrorMessage, req.InternalErrorDetail, req.FailedStep, req.BillingReason = "", "", "", "", ""
+}
+
+// LoggedReasoningEffort resolves the caller's requested mode after routing.
+// Only a matching upstream model may turn the experimental object into a
+// persistent label. Never modify the request or billing based on this hint.
+func (req *Request) LoggedReasoningEffort() string {
+	if req.ClientProtocol != domain.ProtocolOpenAIResponses || req.Candidate == nil ||
+		req.Candidate.Protocol != domain.ProtocolOpenAIResponses || req.Envelope == nil ||
+		!strings.EqualFold(strings.TrimSpace(req.Candidate.EffectiveUpstreamModel()), "gpt-6.3-astra") {
+		return req.ReasoningEffort
+	}
+	var body struct {
+		Reasoning struct {
+			Experimental struct {
+				Persistent *struct{} `json:"persistent"`
+			} `json:"experimental"`
+		} `json:"reasoning"`
+	}
+	if json.Unmarshal(req.Envelope.ClientBody, &body) == nil && body.Reasoning.Experimental.Persistent != nil {
+		return "persistent"
+	}
+	return req.ReasoningEffort
 }

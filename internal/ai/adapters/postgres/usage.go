@@ -211,7 +211,7 @@ func buildUsageLogParams(req *serving.Request, billing domain.BillingResult) usa
 		CacheWriteTokens:                   int32(usage.CacheWriteTokens),
 		CacheReadTokens:                    int32(usage.CacheReadTokens),
 		ReasoningTokens:                    int32(usage.ReasoningTokens),
-		ReasoningEffort:                    nullableText(req.ReasoningEffort),
+		ReasoningEffort:                    nullableText(req.LoggedReasoningEffort()),
 		TotalTokens:                        int32(usage.TotalTokens()),
 		BillableUnitType:                   billing.BillableUnitType,
 		BillableUnits:                      billing.BillableUnits,

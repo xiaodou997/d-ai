@@ -343,3 +343,27 @@ func TestAvailabilityListsAndResumesHealthyState(t *testing.T) {
 		t.Fatalf("states=%+v err=%v", states, err)
 	}
 }
+
+func TestLateRateLimitCannotShortenKnownReset(t *testing.T) {
+	s, _, _, now := availabilityFixture(t)
+	ctx := context.Background()
+	scope := NewFaultScope("rate_limit", "oauth_pool", "pool", "", "credential", "model", "chat")
+	permits := make([]*AdmissionPermit, 2)
+	for i := range permits {
+		p, err := s.Acquire(ctx, []FaultScope{scope}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		permits[i] = p
+	}
+	until := now.Add(time.Hour).UnixMilli()
+	for i, reset := range []int64{until, 0} {
+		if _, err := s.Complete(ctx, permits[i], AvailabilityOutcome{FailureScope: scope.Key, Reason: "quota_exhausted", CooldownUntil: reset}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	states, err := s.Read(ctx, []FaultScope{scope})
+	if err != nil || states[scope.Key].RetryAt != until {
+		t.Fatalf("cooldown=%+v err=%v", states, err)
+	}
+}

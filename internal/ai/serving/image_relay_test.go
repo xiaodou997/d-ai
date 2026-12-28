@@ -163,3 +163,26 @@ func TestImageRelayErrorBodyPrecommit(t *testing.T) {
 		t.Fatalf("HTTPStatus must stay 0 (uncommitted), got %d", req.HTTPStatus)
 	}
 }
+
+func TestZeroOutputImageDoesNotChargeRequestedQuantity(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, tc := range []struct {
+			body  string
+			count int
+		}{
+			{`{"data":[],"n":4,"size":"8K"}`, 0},
+			{`{"data":[{"revised_prompt":"description"}]}`, 0},
+			{`{"data":[{"b64_json":"aGk="},{"b64_json":"b2s="}]}`, 2},
+		} {
+			req := imageRelayReq(stream)
+			req.TokenUsage.ImageCount = 4
+			req.TokenUsage.ImageResolution = "8K"
+			dc := genTestDC()
+			err := newExecuteStepForTests().executeImageRelay(dc, req, jsonResp(tc.body), httptest.NewRecorder(), time.Now())
+			dc.stop()
+			if err != nil || req.TokenUsage.ImageCount != tc.count || DecideCompletion(req).Billable != (tc.count > 0) {
+				t.Fatalf("stream=%t result=%+v usage=%+v err=%v", stream, DecideCompletion(req), req.TokenUsage, err)
+			}
+		}
+	}
+}

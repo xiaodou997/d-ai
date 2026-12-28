@@ -53,6 +53,12 @@ func compactionEnvelope(body []byte, allowImplicitObject bool) ([]byte, error) {
 	return json.Marshal(envelope)
 }
 
+// A content filter is a provider decision, not a broken route. Deliver
+// the refusal while retaining the incomplete state for settlement.
+func rejectSyncPayload(req *Request, body []byte) bool {
+	return req.FailureReason != domain.FailureContentFiltered && payloadIsError(body)
+}
+
 func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *UpstreamResponse, w http.ResponseWriter) error {
 	bodyBytes, err := readSyncResponseBody(dc, req, resp)
 	if err != nil {
@@ -94,7 +100,7 @@ func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *Up
 
 	// A 200 whose body is actually an error object is a failed attempt — fail
 	// over to another route instead of relaying a broken success.
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && payloadIsError(bodyBytes) {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && rejectSyncPayload(req, bodyBytes) {
 		return &precommitError{
 			cause:      errUpstreamErrorBody,
 			httpStatus: http.StatusOK,
@@ -140,6 +146,9 @@ func (s *ExecuteStep) executeSync(dc *deadlineController, req *Request, resp *Up
 	}
 
 	req.RequestStatus = domain.RequestSuccess
+	if req.ProviderTerminalState == domain.ProviderTerminalIncomplete {
+		req.RequestStatus = domain.RequestFailed
+	}
 	markClientDelivery(req, domain.ClientDeliveryComplete)
 	req.HTTPStatus = resp.StatusCode
 	return nil
@@ -574,7 +583,7 @@ func (s *ExecuteStep) executeSyncConvert(dc *deadlineController, req *Request, r
 	}
 
 	// A 200 whose body is an error object is a failed attempt — fail over.
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && payloadIsError(provBody) {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && rejectSyncPayload(req, provBody) {
 		return &precommitError{
 			cause:      errUpstreamErrorBody,
 			httpStatus: http.StatusOK,
@@ -632,6 +641,9 @@ func (s *ExecuteStep) executeSyncConvert(dc *deadlineController, req *Request, r
 	}
 
 	req.RequestStatus = domain.RequestSuccess
+	if req.ProviderTerminalState == domain.ProviderTerminalIncomplete {
+		req.RequestStatus = domain.RequestFailed
+	}
 	markClientDelivery(req, domain.ClientDeliveryComplete)
 	req.HTTPStatus = resp.StatusCode
 	return nil

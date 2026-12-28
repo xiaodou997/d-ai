@@ -29,7 +29,17 @@ func streamChunkStartsToken(data, eventType string, protocol domain.UpstreamProt
 	}
 	switch protocol {
 	case domain.ProtocolAnthropicMessages:
-		return hasNestedText(payload, "text", "thinking", "partial_json", "input_json")
+		switch eventType {
+		case "ping", "message_start", "keepalive":
+			return false
+		case "content_block_start":
+			block, _ := payload["content_block"].(map[string]any)
+			switch block["type"] {
+			case "tool_use", "server_tool_use", "redacted_thinking":
+				return true
+			}
+		}
+		return hasNestedText(payload, "text", "thinking", "partial_json", "input_json", "signature")
 	case domain.ProtocolOpenAIResponses:
 		// A preamble can echo instructions or include descriptive text. It
 		// must not commit the stream before the first generated output.
@@ -38,7 +48,13 @@ func streamChunkStartsToken(data, eventType string, protocol domain.UpstreamProt
 			"codex.rate_limits", "codex.response.metadata", "keepalive":
 			return false
 		}
-		return hasNestedText(payload, "delta", "text", "output_text")
+		if eventType == "response.output_item.added" {
+			item, _ := payload["item"].(map[string]any)
+			if item["type"] == "function_call" || item["type"] == "custom_tool_call" {
+				return true
+			}
+		}
+		return hasNestedText(payload, "delta", "text", "output_text", "refusal")
 	case domain.ProtocolGeminiGenerate:
 		return hasNestedText(payload, "text", "functionCall", "function_call")
 	default:
@@ -48,7 +64,7 @@ func streamChunkStartsToken(data, eventType string, protocol domain.UpstreamProt
 		if !ok || len(choices) == 0 {
 			return false
 		}
-		return hasNestedText(payload, "content", "reasoning_content", "tool_calls", "function_call")
+		return hasNestedText(choices, "content", "refusal", "reasoning_content", "reasoning", "tool_calls", "function_call", "audio")
 	}
 }
 
@@ -73,7 +89,7 @@ func hasNestedText(value any, keys ...string) bool {
 							return true
 						}
 					case map[string]any:
-						if len(v) > 0 && walk(v) {
+						if len(v) > 0 && (key == "function_call" || key == "audio" || walk(v)) {
 							return true
 						}
 					}

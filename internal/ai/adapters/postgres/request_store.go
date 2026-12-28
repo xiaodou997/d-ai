@@ -259,7 +259,7 @@ func (s *RequestStore) Log(ctx context.Context, req *serving.Request) error {
 	reason := req.FailureReason
 	if reason == "" && decision.Error != nil && decision.Error.Stage == "execute" && len(req.Attempts) > 0 {
 		switch req.Attempts[len(req.Attempts)-1].Outcome {
-		case serving.ResultRateLimited:
+		case serving.ResultRateLimited, serving.ResultQuotaExhausted:
 			reason = domain.FailureUpstreamRateLimited
 		case serving.ResultServerError, serving.ResultTimeout, serving.ResultNetwork, serving.ResultModelError:
 			reason = domain.FailureUpstreamUnavailable

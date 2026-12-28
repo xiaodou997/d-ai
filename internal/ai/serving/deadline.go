@@ -13,6 +13,7 @@ import (
 // classifier can tell response-header / first-byte / idle / max-duration timeouts
 // apart — each maps to a different retry decision.
 var (
+	errQuotaTailComplete     = errors.New("quota error follow-up window elapsed")
 	ErrResponseHeaderTimeout = errors.New("response-header timeout: upstream did not return response headers in time")
 	ErrFirstByteTimeout      = errors.New("first-byte timeout: no response body from upstream in time")
 	ErrIdleTimeout           = errors.New("idle timeout: upstream stream stalled between chunks")
@@ -44,10 +45,11 @@ type deadlineController struct {
 	cancel context.CancelCauseFunc
 	t      domain.RouteTimeouts
 
-	mu       sync.Mutex
-	phase    *time.Timer // response-header → first-byte → idle
-	maxTimer *time.Timer // absolute max-duration
-	stopped  bool
+	mu        sync.Mutex
+	phase     *time.Timer // response-header → first-byte → idle
+	maxTimer  *time.Timer // absolute max-duration
+	quotaTail *time.Timer // optional wait for a failure snapshot
+	stopped   bool
 }
 
 // newDeadlineController returns a controller already armed for the response-
@@ -104,6 +106,21 @@ func (dc *deadlineController) syncBodyPhase() {
 	}
 }
 
+// A bare Responses quota error may precede response.failed with usage.
+// Give that snapshot a short window. A provider keeping the connection
+// alive (even with heartbeats) must not consume the entire retry budget.
+func (dc *deadlineController) limitQuotaTail() {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	if !dc.stopped && dc.quotaTail == nil {
+		dc.quotaTail = time.AfterFunc(500*time.Millisecond, func() { dc.cancel(errQuotaTailComplete) })
+	}
+}
+
+func (dc *deadlineController) quotaTailComplete() bool {
+	return context.Cause(dc.ctx) == errQuotaTailComplete
+}
+
 // stop halts all timers and releases the context. Idempotent; call once via
 // defer. Close resp.Body before stop() so a completed stream's connection can
 // still be pooled.
@@ -115,6 +132,9 @@ func (dc *deadlineController) stop() {
 	}
 	if dc.maxTimer != nil {
 		dc.maxTimer.Stop()
+	}
+	if dc.quotaTail != nil {
+		dc.quotaTail.Stop()
 	}
 	dc.mu.Unlock()
 	dc.cancel(nil)

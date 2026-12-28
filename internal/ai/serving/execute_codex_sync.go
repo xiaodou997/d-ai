@@ -39,6 +39,10 @@ func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Re
 	var size int64
 	for {
 		event, readErr := readUpstreamEvent(reader)
+		if dc.quotaTailComplete() {
+			req.BillingReason = "provider_terminal_failure"
+			return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "upstream quota exhausted"}
+		}
 		size += int64(len(event.raw))
 		if size > syncBodyLimit(req) {
 			return &precommitError{cause: errSSELineTooLong, httpStatus: resp.StatusCode, message: "upstream response exceeded the size limit"}
@@ -51,10 +55,12 @@ func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Re
 			observeReportedUsage(req, event.data, event.event)
 			outcome := formats.InspectStreamOutcome(event.data, event.event)
 			observeProviderStreamOutcome(req, outcome)
-			if req.ProviderTerminalState == domain.ProviderTerminalFailed || req.ProviderTerminalState == domain.ProviderTerminalIncomplete || req.ProviderTerminalState == domain.ProviderTerminalCancelled {
+			observeStreamQuota(req, outcome, event.data, resp.Headers)
+			filtered := outcome.ContentFiltered && req.ProviderTerminalState == domain.ProviderTerminalIncomplete
+			if !filtered && (req.ProviderTerminalState == domain.ProviderTerminalFailed || req.ProviderTerminalState == domain.ProviderTerminalIncomplete || req.ProviderTerminalState == domain.ProviderTerminalCancelled) {
 				// A bare error may be followed by a failure snapshot carrying
 				// usage. Preserve that accounting before terminating the attempt.
-				failureTerminal := !outcome.BareError && (outcome.State == domain.ProviderTerminalFailed || outcome.State == domain.ProviderTerminalIncomplete || outcome.State == domain.ProviderTerminalCancelled)
+				failureTerminal := streamFailureTerminal(dc, req, outcome)
 				if !failureTerminal && readErr == nil {
 					continue
 				}
@@ -63,7 +69,7 @@ func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Re
 					req.UpstreamResponseBody = event.data
 					return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "upstream response did not complete successfully"}
 				}
-			} else if req.ProviderTerminalState == domain.ProviderTerminalCompleted {
+			} else if filtered || req.ProviderTerminalState == domain.ProviderTerminalCompleted {
 				var completed struct {
 					Response json.RawMessage `json:"response"`
 				}

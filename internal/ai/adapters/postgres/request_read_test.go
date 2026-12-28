@@ -362,3 +362,50 @@ func TestSettlementViewsMatchTotalsWhenExecutionDetailsHaveExpired(t *testing.T)
 		}
 	}
 }
+
+func TestRecordReportsQuotaAndRoutedPersistentEffort(t *testing.T) {
+	ctx := context.Background()
+	pool, cleanup, err := testsupport.OpenAsyncTaskTestPool(ctx, testsupport.AsyncTaskPoolOptions{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(ctx)
+	store := NewRequestStore(pool, fixedUsageBiller{}, nil)
+	req := usageCompletionRequest("stream-quota", "t", "u")
+	req.RequestedModel = "customer-alias"
+	req.ClientProtocol = domain.ProtocolOpenAIResponses
+	req.Candidate.Protocol = domain.ProtocolOpenAIResponses
+	req.Candidate.UpstreamModel = "gpt-6.3-astra"
+	req.ReasoningEffort = "low"
+	req.Envelope = &serving.RequestEnvelope{ClientBody: []byte(`{"model":"customer-alias","reasoning":{"effort":"low","experimental":{"persistent":{"deadline":"24h"}}}}`)}
+	req.ProviderTerminalState = domain.ProviderTerminalFailed
+	req.ErrorCode = "upstream_error"
+	req.UpstreamAttempted = true
+	req.Attempts[0].Outcome = serving.ResultQuotaExhausted
+	if err := store.Log(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Record(ctx, domain.RecordScope{TenantID: "t", UserID: "u", EndUser: true}, req.RequestID)
+	if err != nil || got.Error == nil || got.Error.Reason != domain.FailureUpstreamRateLimited || got.Charge.State != "waived" || got.Profile.ReasoningEffort != "persistent" {
+		t.Fatalf("unexpected quota record: %+v err=%v", got, err)
+	}
+	filtered := usageCompletionRequest("filtered", "t", "u")
+	filtered.ProviderTerminalState = domain.ProviderTerminalIncomplete
+	filtered.FailureReason = domain.FailureContentFiltered
+	if err := store.Log(ctx, filtered); err != nil {
+		t.Fatal(err)
+	}
+	view, err := store.Record(ctx, domain.RecordScope{TenantID: "t", UserID: "u", EndUser: true}, filtered.RequestID)
+	if err != nil || view.Error == nil || view.Error.Reason != domain.FailureContentFiltered || view.Charge.State != "waived" {
+		t.Fatalf("unexpected filter record: %+v err=%v", view, err)
+	}
+	req.Candidate.UpstreamModel = "gpt-6.2-astra"
+	if req.LoggedReasoningEffort() != "low" {
+		t.Fatal("persistent mode leaked into another route")
+	}
+	req.Candidate.UpstreamModel = "gpt-6.3-astra"
+	req.Envelope.ClientBody = []byte(`{"reasoning":{"experimental":{"persistent":false}}}`)
+	if req.LoggedReasoningEffort() != "low" {
+		t.Fatal("a boolean was treated as a persistent configuration")
+	}
+}

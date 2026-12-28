@@ -93,6 +93,19 @@ const (
 	DecisionRetrySameCred                 // one bounded retry on explicit shared-capacity exhaustion
 )
 
+// Only explicit request-level content codes qualify. A generic 403,
+// policy_error or message containing these words can be an account fault.
+func (o Outcome) contentFiltered() bool {
+	if o.HTTPStatus != http.StatusBadRequest && o.HTTPStatus != http.StatusForbidden {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(o.ErrorCode)) {
+	case "content_policy_violation", "content_filter", "content_filtered":
+		return true
+	}
+	return false
+}
+
 // ClassifyOutcome translates a transport-level (status, err) pair into a
 // structured Outcome. Callers then read Outcome.Decision() to drive the loop.
 func ClassifyOutcome(httpStatus int, err error) Outcome {
@@ -240,6 +253,11 @@ func ClassifyResponse(status int, headers http.Header, body string, err error) O
 	}
 	if out.ErrorCode == "" {
 		out.ErrorCode = envelope.Error.Status
+	}
+	if out.contentFiltered() {
+		out.Status = ResultClientError
+		out.RetryAt = 0
+		return out
 	}
 	code := strings.ToLower(out.ErrorCode + " " + envelope.Error.Type + " " + envelope.Error.Status)
 	facts := upstreamquota.ClassifyError(status, headers, body, time.Now())

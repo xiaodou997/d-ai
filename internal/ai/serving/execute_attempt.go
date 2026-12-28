@@ -398,6 +398,18 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 		}
 		s.recordOutcome(parentCtx, req, cand, outcome)
 	}
+	// A provider may signal a request-specific content restriction with
+	// 403. It takes precedence over a status-only credential cooldown hint.
+	if outcome.contentFiltered() {
+		failure := apiError(http.StatusBadRequest, "content_filtered", "模型因内容限制未能完成本次请求。")
+		failure.Reason = domain.FailureContentFiltered
+		req.FailureReason = failure.Reason
+		req.RequestStatus = domain.RequestFailed
+		req.HTTPStatus = failure.Status
+		req.FailedStep = "execute"
+		req.ErrorCode, req.ErrorMessage = failure.Code, failure.Message
+		return attemptResult{finished: true, finalErr: failure}
+	}
 	if req.CapabilityType == domain.CapabilityImage && ambiguousImageTransport(outcome) {
 		// A timed-out image request may already be queued and running upstream.
 		// Retrying another route can create duplicate billable generations.
@@ -438,6 +450,13 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 	switch decision {
 	case DecisionAccept:
 		err := s.relay(dc, req, upResp, transportStartedAt)
+		// SSE has protocol terminals. Draining until HTTP EOF here can hold
+		// the slot (and block failover) until the provider's idle timeout.
+		if upResp.Body != nil && domain.UsesReportedTokenBilling(req.CapabilityType) &&
+			(req.IsStream || strings.Contains(strings.ToLower(upResp.Headers.Get("Content-Type")), "text/event-stream")) {
+			_ = upResp.Body.Close()
+			upResp.Body = nil
+		}
 		if err != nil && errors.Is(context.Cause(parentCtx), ErrRetryDeadlineExceeded) {
 			s.releaseAvailability(req)
 			markAttemptFailed(req, "total upstream retry deadline exceeded")
@@ -454,6 +473,15 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 		case req.ErrorCode == "completion_storage_unavailable":
 			s.recordOutcome(parentCtx, req, cand, Outcome{Status: ResultRejected})
 			return attemptResult{finished: true, finalErr: err}
+		case req.streamQuota != nil && req.CancellationOrigin != domain.CancellationClient:
+			// The transport itself succeeded. Keep its real HTTP status in
+			// the attempt log while using the same admission policy as a 429.
+			markAttemptFailed(req, "upstream quota exhausted")
+			s.recordOutcome(parentCtx, req, cand, *req.streamQuota)
+			if req.ResponseCommitted {
+				return attemptResult{finished: true}
+			}
+			return s.retryFailedTarget(req, cand, *req.streamQuota, "upstream quota exhausted")
 		case err == nil:
 			// Downstream write failures are terminal for this request but are
 			// not upstream successes; do not reward the route or persist sticky.
@@ -549,21 +577,7 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 
 	case DecisionRetry:
 		drainAndClose(upResp)
-		if s.Availability != nil && cand.IsPoolRoute() && req.SelectedCredential != nil && outcome.Status != ResultNetwork {
-			key := credentialUseKey(cand, req.SelectedCredential.ID)
-			if outcome.Status == ResultUnauthorized {
-				key = req.SelectedCredential.ID
-			}
-			req.UsedCredentials[key] = true
-			delete(req.PreparedCredentials, cand.Key())
-			return attemptResult{decision: DecisionRetryNewCred, finalErr: apiError(502, "upstream_error", "upstream credential failed")}
-		}
-
-		return attemptResult{
-			decision: DecisionRetry,
-			finalErr: apiError(upstreamStatusToGateway(status), "upstream_error",
-				fmt.Sprintf("upstream returned %d: %s", status, truncateValidUTF8(errBody, 512))),
-		}
+		return s.retryFailedTarget(req, cand, outcome, errBody)
 
 	case DecisionGiveUp:
 		drainAndClose(upResp)
@@ -582,6 +596,24 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 	default:
 		drainAndClose(upResp)
 		return attemptResult{decision: DecisionRetry}
+	}
+}
+
+func (s *ExecuteStep) retryFailedTarget(req *Request, cand *domain.RouteCandidate, outcome Outcome, errBody string) attemptResult {
+	if s.Availability != nil && cand.IsPoolRoute() && req.SelectedCredential != nil && outcome.Status != ResultNetwork {
+		key := credentialUseKey(cand, req.SelectedCredential.ID)
+		if outcome.Status == ResultUnauthorized {
+			key = req.SelectedCredential.ID
+		}
+		req.UsedCredentials[key] = true
+		delete(req.PreparedCredentials, cand.Key())
+		return attemptResult{decision: DecisionRetryNewCred, finalErr: apiError(502, "upstream_error", "upstream credential failed")}
+	}
+
+	return attemptResult{
+		decision: DecisionRetry,
+		finalErr: apiError(upstreamStatusToGateway(outcome.HTTPStatus), "upstream_error",
+			fmt.Sprintf("upstream returned %d: %s", outcome.HTTPStatus, truncateValidUTF8(errBody, 512))),
 	}
 }
 

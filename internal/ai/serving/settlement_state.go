@@ -28,6 +28,10 @@ func observeProviderStreamOutcome(req *Request, outcome formats.StreamOutcome) {
 	if outcome.State != "" {
 		markProviderTerminal(req, outcome.State)
 	}
+	if outcome.ContentFiltered && req.ProviderTerminalState == domain.ProviderTerminalIncomplete &&
+		req.Candidate != nil && req.Candidate.Protocol == domain.ProtocolOpenAIResponses && req.UpstreamStatus < 400 {
+		req.FailureReason = domain.FailureContentFiltered
+	}
 	if outcome.State == domain.ProviderTerminalFailed || outcome.State == domain.ProviderTerminalIncomplete || outcome.State == domain.ProviderTerminalCancelled {
 		req.FailedStep = "execute"
 		if outcome.Message != "" {

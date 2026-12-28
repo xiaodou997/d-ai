@@ -161,7 +161,8 @@ type Request struct {
 	TokenUsage            domain.TokenUsage
 	UsageEvidence         domain.UsageEvidence
 	UpstreamErrorCode     string
-	TokenCountSource      string // domain.TokenUsageSource* — set by Execute, read by UsageLogger
+	streamQuota           *Outcome // structured in-stream quota signal for this attempt
+	TokenCountSource      string   // domain.TokenUsageSource* — set by Execute, read by UsageLogger
 	ClientPath            string
 	UpstreamBodySize      int    // byte length of the serialised upstream request body; used for token estimation
 	UpstreamResponseBody  []byte // raw sync response body (nil for streams; used for replay)

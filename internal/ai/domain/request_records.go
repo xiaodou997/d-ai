@@ -47,6 +47,7 @@ const (
 	FailureTenantBalance       RequestFailureReason = "tenant_balance"
 	FailureUserBalance         RequestFailureReason = "user_balance"
 	FailureUserDebt            RequestFailureReason = "user_debt"
+	FailureContentFiltered     RequestFailureReason = "content_filtered"
 	FailureUpstreamRateLimited RequestFailureReason = "upstream_rate_limited"
 	FailureUpstreamUnavailable RequestFailureReason = "upstream_unavailable"
 )
@@ -78,6 +79,9 @@ func (e *RecordError) SetPublicMessage() {
 	}
 	if e.Stage == "execute" {
 		switch e.Reason {
+		case FailureContentFiltered:
+			e.Message = "模型因内容限制未能完成本次请求。"
+			return
 		case FailureUpstreamRateLimited:
 			e.Message = "上游请求受限，请稍后重试。"
 			return
