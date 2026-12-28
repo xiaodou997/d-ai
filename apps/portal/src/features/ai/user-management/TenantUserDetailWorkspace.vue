@@ -8,6 +8,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { UserRound } from "lucide-vue-next";
 
+import UserAccessDrawer from "@/components/UserAccessDrawer.vue";
 import UserEditDialog from "./UserEditDialog.vue";
 import UserGroupPolicyDialog from "./UserGroupPolicyDialog.vue";
 import { useTenantUserActions } from "./useTenantUserActions";
@@ -34,8 +35,10 @@ const editDialogOpen = ref(false);
 const groupPolicyDialogOpen = ref(false);
 const activity = ref<HTMLElement | null>(null);
 const groupsChanged = ref(false);
+const checking = ref(false);
 
 watch(userId, () => {
+  checking.value = false;
   editDialogOpen.value = false;
   groupPolicyDialogOpen.value = false;
   groupsChanged.value = false;
@@ -104,6 +107,7 @@ async function handleDelete() {
           :ai-available="overview.serviceAvailability.value.ai"
           @back="goBack"
           @show-activity="showActivity"
+          @access-check="checking = true"
           @edit-user="openEditUser"
           @open-group-policy="openGroupPolicy"
           @reset-password="handleResetPassword"
@@ -150,6 +154,14 @@ async function handleDelete() {
       </div>
     </PortalPagePanel>
 
+    <UserAccessDrawer
+      v-if="checking && overview.user.value && overview.user.value.userId === userId"
+      role="tenant"
+      :user="overview.user.value"
+      @close="checking = false"
+      @groups="checking = false; openGroupPolicy()"
+      @account="checking = false; showActivity()"
+    />
     <UserEditDialog
       :open="editDialogOpen"
       :user="overview.user.value"

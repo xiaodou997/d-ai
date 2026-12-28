@@ -2721,3 +2721,83 @@ test("refund reconciliation keeps the same window across ledgers and opens only 
   await expect(open).toBeVisible();
   expect(mutations).toEqual([]);
 });
+
+for (const role of [roles[1], roles[2]]) {
+  test("read-only user access check for " + role.theme, async ({ page }, info) => {
+    test.skip(!useMockApi, "controlled operator and model fixtures only");
+    const errors = watchBrowserErrors(page);
+    const admin = role.userType === 2;
+    const state = await loginAs(page, role, role.defaultPath);
+    const user = { ...tenantUserFixture(state), username: "小蓝", tenantName: "星河空间", balanceUsd: 0 };
+    if (!admin) {
+      await page.route("**/api/v1/tenants/me/groups", r => fulfillJson(r, {items:["日常写作","专业团队"].map((name,i) => ({id:"g"+(i+1),name,status:"active",user_default_visible:true,default_user_multiplier:1})),total:2}));
+      await page.route("**/api/v2/request-summary?*",r=>fulfillJson(r,{requests:0,errors:0,interruptions:0,user_charged_micro:0,user_refunded_micro:0}));
+      await page.route("**/api/v2/billing/settlements?*",r=>fulfillJson(r,{records:[]}));
+    }
+    await page.route("**/api/v1/users?*", route => fulfillJson(route, { items: [user], total: 1, page: 1, size: 20 }));
+    const path = admin ? "/api/v1/admin/tenants/e2e-tenant/users/e2e-end-user/access-check" : "/api/v1/tenants/me/users/e2e-end-user/access-check";
+    const methods: string[] = [];
+    let failed = false;
+    await page.route("**" + path + "?*", route => {
+      methods.push(route.request().method());
+      const query = new URL(route.request().url()).searchParams;
+      const kind = query.get("kind");
+      const model = query.get("model") || (kind === "image" ? "画图模型" : "写作助手");
+      const group = query.get("group_id") || "g1";
+      if (failed) return fulfillJson(route, { detail: "private-sql-error" }, 503);
+      const priceMissing = model === "未定价模型";
+      return fulfillJson(route, {
+        tenant_id: user.tenantId, user_id: user.userId, checked_at: new Date().toISOString(),
+        kind, model, group_id: group, models: ["写作助手", "翻译助手"],
+        groups: [{id:"g1",name:"日常写作"},{id:"g2",name:"专业团队"}],
+        checks: [
+          {key:"tenant",state:"ok",message:"已启用，未发现访问限制。"},
+          {key:"account",state:"ok",message:"已启用，未发现访问限制。"},
+          {key:"activation",state:"ok",message:"已完成激活。"},
+          {key:"billing",state:"ok",message:"平台结算正在接收新请求。"},
+          {key:"tenant_balance",state:"ok",message:"租户有可用余额。"},
+          {key:"plan",state:"ok",message:kind==="chat" ? "当前分组在套餐内，总额度和限额周期均有余量。" : "异步生图按余额计费，不占用订阅额度。"},
+          {key:"user_balance",state:kind==="chat"?"ok":"action",message:kind==="chat" ? "个人余额为零，当前分组可用订阅额度。" : "当前需按余额计费，个人余额为零。请核对充值或套餐覆盖。"},
+          {key:"groups",state:"ok",message:group === "g1" ? "可使用分组「日常写作」。" : "可使用分组「专业团队」。"},
+          {key:"model",state:priceMissing?"action":"ok",message:priceMissing?"工作台没有列出此模型，请核对分组、模型名称与价格。":"工作台可见，已匹配模型和接入方式。"},
+          {key:"price",state:priceMissing?"action":"ok",message:priceMissing?"缺少完整的销售或结算价格。请核对该分组绑定的价格表。":"存在同时配置销售价和结算价的线路。"},
+          ...(priceMissing ? [] : [{key:"line",state:group==="g1"?"ok":"unknown",message:group==="g1"?"至少一条已定价线路当前未发现限制。":"暂时查不到，请稍后重新检查。"}]),
+        ]
+      });
+    });
+    await page.goto(admin ? "/admin/organization/users" : "/tenant/users/directory/e2e-end-user");
+    await page.getByRole("button", {name:"开通检查", exact:true}).click();
+    const panel = page.getByRole("dialog", {name:"开通检查"});
+    await expect(panel).toContainText("当前分组可用订阅额度");
+    await expect(panel).toContainText("当前配置未发现异常");
+    await panel.getByLabel("用户分组").selectOption("g2");
+    await expect(panel).toContainText("1 项暂时查不到");
+    await expect(panel).toContainText("专业团队");
+    const model = panel.getByLabel("检查模型");
+    await model.selectOption("翻译助手");
+    await expect(panel).toContainText("1 项暂时查不到");
+    await panel.getByRole("button", {name:"手动输入"}).click();
+    await model.fill("未定价模型");
+    await expect(panel).not.toContainText("1 项暂时查不到");
+    await model.press("Enter");
+    await expect(panel).toContainText("缺少完整的销售或结算价格");
+    await expect(panel.getByRole("link", {name:admin?"检查平台价格":"检查模型价格"})).toHaveAttribute("href",admin?"/admin/ai/upstreams/pricing":"/tenant/ai/models/prices");
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await page.screenshot({path:info.outputPath("access-price.png"),animations:"disabled",scale:"css"});
+    await panel.getByRole("tab",{name:"工作台生图"}).click();
+    await expect(panel).toContainText("个人余额为零。请核对充值");
+    await expect(model).toHaveValue("画图模型");
+    failed = true;
+    await panel.getByRole("button",{name:"重新检查"}).click();
+    await expect(panel).toContainText("暂时无法核对这位用户");
+    await expect(panel).not.toContainText("private-sql-error");
+    await expect(panel).not.toContainText("个人余额为零");
+    failed = false;
+    await panel.getByRole("button",{name:"重试"}).click();
+    await expect(panel).toContainText("不占用订阅额度");
+    await panel.getByRole("button",{name:"关闭",exact:true}).click();
+    expect(methods).toEqual(Array(7).fill("GET"));
+    expect(state.requests.filter(item => /^\/(v1|runtime)\//.test(item.path) && item.method === "POST")).toEqual([]);
+    expect(errors.filter(error => !error.startsWith("console: Failed to load resource: the server responded with a status of 503"))).toEqual([]);
+  });
+}

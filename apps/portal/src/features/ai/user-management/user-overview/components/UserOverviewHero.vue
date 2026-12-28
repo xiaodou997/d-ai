@@ -25,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "back"): void;
   (e: "show-activity"): void;
+  (e: "access-check"): void;
   (e: "edit-user"): void;
   (e: "open-group-policy"): void;
   (e: "reset-password"): void;
@@ -68,7 +69,8 @@ const detailItems = computed(() => [
       <div class="hero-actions">
         <DsButton size="sm" @click="emit('back')">返回列表</DsButton>
         <DsButton size="sm" :disabled="loading" @click="emit('refresh')">刷新数据</DsButton>
-        <DsButton v-if="user" size="sm" variant="primary" @click="emit('show-activity')">查充值和使用</DsButton>
+        <DsButton v-if="user && aiAvailable" size="sm" variant="primary" :disabled="loading" @click="emit('access-check')">开通检查</DsButton>
+        <DsButton v-if="user" size="sm" @click="emit('show-activity')">查充值和使用</DsButton>
       </div>
     </div>
     <div v-if="notice" class="hero-notice" :class="{ 'hero-notice--attention': notice.tone !== 'success' }">

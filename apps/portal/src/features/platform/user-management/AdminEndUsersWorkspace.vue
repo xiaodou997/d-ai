@@ -64,6 +64,20 @@
         :loading="loading"
         empty-title="暂无用户"
       >
+        <template #compact-row="{ row }">
+          <div class="enduser-card">
+            <strong>{{ row.username }}</strong>
+            <span>{{ row.credentialState === 'pending_activation' ? '待激活' : row.statusDisplay }}</span>
+            <button type="button" class="endusers-tenant-link" @click="goTenantDetail(row.tenantId)">{{ row.tenantName || row.tenantId }}</button>
+            <span>{{ formatDisplayUSD(row.balanceUsd) }}</span>
+            <small>编号 {{ row.userId }}</small>
+            <div>
+              <el-button link type="primary" @click="checkTarget = row">开通检查</el-button>
+              <el-button link type="primary" @click="openAccount(row)">账户</el-button>
+              <el-button v-if="isStatusControllable(row.status) && row.credentialState !== 'pending_activation'" link :loading="isStatusUpdating(row.userId)" @click="handleStatusChange(row, row.status !== 1)">{{ row.status === 1 ? "停用" : "启用" }}</el-button>
+            </div>
+          </div>
+        </template>
         <template #cell-tenantName="{ row }">
           <button type="button" class="endusers-tenant-link" @click="goTenantDetail(row.tenantId)">
             {{ row.tenantName || row.tenantId }}
@@ -99,6 +113,7 @@
           <span class="endusers-time">{{ formatTime(row.createdTime) }}</span>
         </template>
         <template #cell-actions="{ row }">
+          <el-button link type="primary" @click="checkTarget = row">开通检查</el-button>
           <el-button link type="primary" @click="openAccount(row)">账户</el-button>
         </template>
       </DsTable>
@@ -114,6 +129,13 @@
       </template>
     </PortalPagePanel>
 
+    <UserAccessDrawer
+      v-if="checkTarget"
+      role="admin"
+      :user="checkTarget"
+      @close="checkTarget = null"
+      @account="showCheckedAccount"
+    />
     <AccountOverviewDrawer
       :open="accountDrawerVisible"
       :account-type="2"
@@ -131,6 +153,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { RefreshRight, Search } from '@element-plus/icons-vue'
 import { Users } from 'lucide-vue-next'
 import { PortalPagePanel, useListPage } from '@/platform'
+import UserAccessDrawer from '@/components/UserAccessDrawer.vue'
 import AccountOverviewDrawer from '@/components/AccountOverviewDrawer.vue'
 import {
   DsFilterBar,
@@ -156,7 +179,7 @@ const columns: DsTableColumn[] = [
   { key: 'balance', title: '余额', align: 'right' },
   { key: 'lastLoginTime', title: '最后登录' },
   { key: 'createdTime', title: '注册时间' },
-  { key: 'actions', title: '操作', width: 80 }
+  { key: 'actions', title: '操作', width: 158 }
 ]
 
 const {
@@ -200,6 +223,11 @@ const {
 const statusUpdatingIds = ref<Set<string>>(new Set())
 const accountDrawerVisible = ref(false)
 const accountTarget = ref<EndUserItem | null>(null)
+const checkTarget = ref<EndUserItem | null>(null)
+function showCheckedAccount() {
+  if (checkTarget.value) openAccount(checkTarget.value)
+  checkTarget.value = null
+}
 const isStatusUpdating = (userId: string) => statusUpdatingIds.value.has(userId)
 const isStatusControllable = (status: number) => status === 1 || status === 2
 const statusSwitchTip = (status: number) => {
@@ -264,6 +292,16 @@ const goTenantDetail = (tenantId: string) => {
 </script>
 
 <style scoped>
+.enduser-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.enduser-card > :nth-child(even) { text-align: right; }
+.enduser-card > :nth-child(n+5) { grid-column: 1 / -1; }
+.enduser-card small { color: var(--ds-muted); }
+.endusers-page :deep(.ds-table__td:last-child), .endusers-page :deep(.ds-table__th:last-child) {
+  position: sticky;
+  right: 0;
+  background: var(--ds-panel);
+  border-inline-start: 1px solid var(--ds-line);
+}
 .endusers-page {
   display: flex;
   flex-direction: column;
