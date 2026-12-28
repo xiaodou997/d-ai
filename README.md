@@ -8,12 +8,12 @@
 
 ## 项目状态
 
-> 蓝喵 v0.4.5 已于 2026-12-02 部署到生产环境，包含请求错误指引、管理端请求筛选、上游账号运行状态和账号池接入校验。该次记录的数据库为 schema 54，公网版本、Portal 资源和容器健康检查已在当时验证。基于当前源码构建的 GitHub 产物要求 schema 56；若目标库仍是 schema 54，更新前须先备份并单独完成 0055、0056 迁移。登录后的业务验收由用户执行。
+> 蓝喵 v0.4.5 已于 2026-12-02 部署到生产环境，包含请求错误指引、管理端请求筛选、上游账号运行状态和账号池接入校验。该次记录的数据库为 schema 54，公网版本、Portal 资源和容器健康检查已在当时验证。基于当前源码构建的产物要求 schema 57。若目标库仍是 schema 54，更新前须先备份并依次完成 0055、0056、0057 迁移。登录后的业务验收由用户执行。
 
 本仓库于 2026-08-05 从 UniHub 的未跟踪 `v3/` 工作目录中独立出来，UniHub 基线提交为 `cc5bc36bc93a77c0eb7aa8bd4f654e6ad5d08ad4`。当前已知状态：
 
 - Go 后端可在 `19641` 启动，PostgreSQL/Redis 和完整 schema 初始化可复现。
-- 当前源码使用 `internal/db/init.sql` 的 schema v56 完整基线。已有数据库按 `internal/db/changes/` 的迁移链显式升级，应用只校验版本。v48–v54 增加助手、私人工作区、生成图片保留策略、项目分享及内容调试授权，v55 增加演示文稿存储，v56 增加结算准入查询索引。
+- 当前源码使用 `internal/db/init.sql` 的 schema v57 完整基线。已有数据库按 `internal/db/changes/` 的迁移链显式升级，应用只校验版本。v48–v54 增加助手、私人工作区、生成图片保留策略、项目分享及内容调试授权，v55 增加演示文稿存储，v56 增加结算准入查询索引，v57 增加退回对账查询索引。
 - Portal 使用蓝喵默认品牌，保留租户自定义品牌；用户与租户为蓝色主题，管理端为紫色，深色外观跟随设备设置。工作台与三端助手管理、资料成果、项目和数据访问页已接入。
 - API facade、领域类型、设计系统和运行时基础设施均位于 `apps/portal/src`。
 - 后端按身份、计费和 AI 等业务域组织代码，对外只部署一个服务。
@@ -88,7 +88,7 @@ make deps-down
 make db-recreate
 ```
 
-当前源码要求 schema v56。需要保留数据的环境应先备份，再按[版本清单](docs/SCHEMA_CHAIN.md)逐级升级。只有确认本地数据可以清空时才使用 `make db-recreate`。
+当前源码要求 schema v57。需要保留数据的环境应先备份，再按[版本清单](docs/SCHEMA_CHAIN.md)逐级升级。只有确认本地数据可以清空时才使用 `make db-recreate`。
 
 后端默认以 `dai all` 启动。生产可按拓扑运行 `dai control-api`、`dai gateway` 和 `dai worker`，角色边界与探针见 [`docs/RUNTIME_ROLES.md`](docs/RUNTIME_ROLES.md)。业务监听可用 `curl http://localhost:19641/health` 检查存活；`/ready` 和 `/metrics` 位于仅绑定回环的管理监听 `http://localhost:19642`。Portal 开发服务器使用同一后端的 Vite 代理。
 本地开发管理员和数据库维护规则见 [`docs/DATABASE.md`](docs/DATABASE.md)。

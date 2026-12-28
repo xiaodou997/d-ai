@@ -2,7 +2,7 @@
 
 ## 当前基线
 
-- `internal/db/init.sql` 是当前唯一完整结构，schema 版本为 `56`。
+- `internal/db/init.sql` 是当前唯一完整结构，schema 版本为 `57`。
 - 初始化脚本只允许在空 PostgreSQL schema 中执行，不能用于覆盖或修复已有数据库。
 - 应用启动只校验 `dai_schema_metadata.version`，不会执行 DDL 或升级 SQL。
 - `internal/db/changes/` 存放首次发布后的人工升级 SQL。
@@ -12,6 +12,10 @@
 已有数据库必须从当前版本开始，按编号连续执行 `internal/db/changes/` 中的升级脚本；
 不能通过直接修改版本号跳过升级。不需要保留数据的本地开发库可以使用
 `make db-recreate` 按最新基线重建。
+
+## 按退回时间查账（schema 57）
+
+[0057](../internal/db/changes/0057_20261228_settlement_refund_time.sql) 在 `bill_settlements` 上为已退回记录建立 `(refunded_at DESC, request_id DESC)` 部分索引。原请求时间分区与历史扣费数据保持不变。现有分区构建索引时可能阻塞写入，请先备份，在维护窗口执行，确认版本 57 与索引有效后再切换应用。充值退款使用现有 `pay_refunds.refunded_at` 索引。
 
 ## 蓝喵助手数据（schema 48–50）
 

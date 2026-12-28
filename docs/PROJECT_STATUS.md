@@ -5,7 +5,7 @@
 ## 源码基线
 
 - D-AI 使用一个 Go module、一个 PostgreSQL 数据库和一个 Vue Portal。前端资源可嵌入同一个服务端二进制。运行时可以按 [运行角色说明](RUNTIME_ROLES.md)拆分控制面、网关和后台工作进程。
-- [数据库基线](../internal/db/init.sql)要求 schema 56。本轮没有新增迁移。已有数据库按[升级清单](SCHEMA_CHAIN.md)和[数据库发布手册](SCHEMA_RELEASE_RUNBOOK.md)核对目标版本。应用启动时只检查版本。
+- [数据库基线](../internal/db/init.sql)要求 schema 57。0057 为已退回的使用费增加按退回时间查账的索引。已有数据库按[升级清单](SCHEMA_CHAIN.md)和[数据库发布手册](SCHEMA_RELEASE_RUNBOOK.md)核对目标版本。应用启动时只检查版本。
 - 版本号仍为 v0.4.6。下表列出其后的源码变更，详见[未发布变更](../CHANGELOG.md)。本次本地验收没有执行生产迁移、真实支付、上游模型调用或发布。
 
 ## 各端验收路径
