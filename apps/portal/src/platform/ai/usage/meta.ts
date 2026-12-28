@@ -49,6 +49,7 @@ export const conversionMeta: Record<string, UsageTagMeta> = {
 
 /** 推理强度分级配色：低→灰蓝渐进到 max→红。 */
 export const reasoningEffortMeta: Record<string, UsageTagMeta> = {
+  persistent: { label: "持续推理", tone: "accent" },
   low: { label: "low", tone: "neutral" },
   medium: { label: "medium", tone: "info" },
   high: { label: "high", tone: "accent" },

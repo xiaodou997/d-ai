@@ -36,6 +36,22 @@ export function deliveryOutcome(record: RequestRecord): Outcome {
         tone: "warning",
       };
     }
+    if (record.error?.reason === "upstream_rate_limited") {
+      return {
+        kind: "error",
+        label: "模型服务暂时受限",
+        note: "本次请求因模型服务的用量或频率限制未能完成。",
+        tone: "warning",
+      };
+    }
+    if (record.error?.reason === "content_filtered") {
+      return {
+        kind: "error",
+        label: "模型因内容限制停止生成",
+        note: "模型因内容限制未能完成本次请求。",
+        tone: "warning",
+      };
+    }
     if (record.upstream_attempted === false) {
       return { kind: "error", label: "未开始生成", note: "这次请求在生成前就已停止。", tone: "warning" };
     }
@@ -151,6 +167,16 @@ function actionFor(record: RequestRecord, role: RecordRole, delivery: Outcome, f
   }
   if (record.error?.reason === "user_balance" || record.error?.reason === "user_debt") {
     return customer ? "请核对余额和待结清费用，再决定是否充值。" : "请协助客户核对账户余额和待结清费用。";
+  }
+  if (record.error?.reason === "upstream_rate_limited") {
+    return customer
+      ? "请先查看原任务是否已有结果。若持续受限，请提供请求编号给客服。"
+      : "个人充值无法解除模型服务限制。若同一模型多次受限，请把请求编号、模型和时间交给技术同事核对。";
+  }
+  if (record.error?.reason === "content_filtered") {
+    return customer
+      ? "请查看模型返回的说明。如有疑问，可提供请求编号给客服。"
+      : "请向客户说明模型的内容限制。若客户认为是误判，请记录请求编号交给技术同事核对，无需收集原始对话。";
   }
   if (delivery.kind === "interrupted") {
     return customer

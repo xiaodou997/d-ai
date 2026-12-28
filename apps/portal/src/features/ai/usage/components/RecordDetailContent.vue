@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { usageTagMeta } from "@/platform/ai/usage/meta";
 import { DsTable, type DsTableColumn } from "@/shared/ui";
 import { balanceFailureNotice, customerRechargePath } from "@/platform/ai/requestFailure";
 import { chargeLabel, chargeReason, microUSD, tokenCount, type RequestRecord } from "../recordsApi";
@@ -39,7 +40,7 @@ const amounts = computed(() => {
 });
 const usage = computed(() => {
   const r = props.record, p = r.profile;
-  return [fact("输入 Token", tokenCount(r.tokens.input)), fact("输出 Token", tokenCount(r.tokens.output)), fact("缓存读", tokenCount(r.tokens.cache_read)), fact("缓存写", tokenCount(r.tokens.cache_write)), fact("推理 Token", tokenCount(r.tokens.reasoning)), fact("总 Token", tokenCount(r.tokens.total)), ...(r.media_units != null ? [fact("媒体用量", `${r.media_units} ${r.media_unit_type}`), fact("规格", p?.resolution)] : []), fact("分组倍率", multiplier(p?.group_default_user_multiplier_snapshot)), fact("用户覆盖倍率", multiplier(p?.user_multiplier_override_snapshot)), fact("有效用户倍率", multiplier(p?.effective_user_multiplier_snapshot))];
+  return [fact("输入 Token", tokenCount(r.tokens.input)), fact("输出 Token", tokenCount(r.tokens.output)), fact("缓存读", tokenCount(r.tokens.cache_read)), fact("缓存写", tokenCount(r.tokens.cache_write)), fact("推理 Token", tokenCount(r.tokens.reasoning)), fact("总 Token", tokenCount(r.tokens.total)), ...(p?.reasoning_effort ? [fact("推理模式", usageTagMeta("effort", p.reasoning_effort)?.label)] : []), ...(r.media_units != null ? [fact("媒体用量", `${r.media_units} ${r.media_unit_type}`), fact("规格", p?.resolution)] : []), fact("分组倍率", multiplier(p?.group_default_user_multiplier_snapshot)), fact("用户覆盖倍率", multiplier(p?.user_multiplier_override_snapshot)), fact("有效用户倍率", multiplier(p?.effective_user_multiplier_snapshot))];
 });
 const prices = computed(() => receiptFacts(props.record, props.role));
 const hasMatchedPricing = computed(() => {

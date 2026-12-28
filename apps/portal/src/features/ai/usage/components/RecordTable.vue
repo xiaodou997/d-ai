@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { usageTagMeta } from "@/platform/ai/usage/meta";
 import { DsTable, DsTag } from "@/shared/ui";
 import { chargeLabel, microUSD, type RequestRecord } from "../recordsApi";
 import { compactCount, compactMs, copyRecordText, multiplier, recordColumns, sourceLabel, type RecordRole } from "../recordPresentation";
@@ -17,7 +18,7 @@ const positive = (value?: number | null) => value != null && value > 0;
     <template #cell-model="{ row }">
       <strong class="record-model" :title="row.profile?.requested_model || row.model">{{ row.profile?.requested_model || row.model || '未命中模型' }}</strong>
       <small v-if="role === 'admin' && row.admin_context?.resolved_logical_model && row.admin_context.resolved_logical_model !== (row.profile?.requested_model || row.model)">{{ row.admin_context.resolved_logical_model }}</small>
-      <span class="record-meta"><DsTag tone="info">{{ sourceLabel(row.source) }}</DsTag><span v-if="row.stream">流式</span><span v-if="row.profile?.reasoning_effort" class="record-effort">{{ row.profile.reasoning_effort }}</span></span>
+      <span class="record-meta"><DsTag tone="info">{{ sourceLabel(row.source) }}</DsTag><span v-if="row.stream">流式</span><span v-if="row.profile?.reasoning_effort" class="record-effort">{{ usageTagMeta("effort", row.profile.reasoning_effort)?.label }}</span></span>
     </template>
     <template #cell-profile="{ row }"><strong class="record-inline" :title="row.profile?.group_name_snapshot || row.profile?.group_id"><span>{{ row.profile?.group_name_snapshot || row.profile?.group_id || '未记录分组' }}</span><span v-if="row.profile?.group_default_user_multiplier_snapshot != null" class="record-multiplier">{{ multiplier(row.profile.group_default_user_multiplier_snapshot) }}</span></strong><small class="record-key" :title="row.profile?.api_key_name || row.profile?.api_key_id">{{ row.profile?.api_key_name || row.profile?.api_key_id || '非 Key 调用' }}</small></template>
     <template #cell-upstream="{ row }"><strong class="record-inline" :title="row.admin_context?.upstream_account_name || row.admin_context?.upstream_account_id"><span>{{ row.admin_context?.upstream_account_name || row.admin_context?.upstream_account_id || '未记录账号' }}</span><span v-if="(row.admin_context?.upstream_account_name || row.admin_context?.upstream_account_id) && row.admin_context?.tenant_multiplier != null" class="record-multiplier" title="租户倍率">{{ multiplier(row.admin_context.tenant_multiplier) }}</span></strong><small class="record-provider">{{ row.admin_context?.provider_code || '—' }}</small></template>

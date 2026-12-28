@@ -138,6 +138,25 @@ describe("ordinary-language usage explanation", () => {
     expect(deliveryOutcome({ ...row, is_error: true }).kind).toBe("error");
     expect(deliveryOutcome({ ...row, is_error: true, upstream_attempted: false }).label).toBe("未开始生成");
   });
+  it.each([
+    ["upstream_rate_limited", "模型服务暂时受限", "频率限制"],
+    ["content_filtered", "模型因内容限制停止生成", "内容限制"],
+  ])("explains %s using the public reason and actual charge state", (reason, label, note) => {
+    const failed = {
+      ...withCharge({ state: "waived", user_charged_micro: 0, tenant_charged_micro: 0 }),
+      is_error: true,
+      error: { stage: "execute", code: "provider_terminal_error", message: "private", origin: "upstream", reason },
+    };
+    const result = requestOutcome(failed, "tenant");
+    expect(result.delivery.label).toBe(label);
+    expect(result.reply).toContain(note);
+    expect(result.reply).toContain("未扣除");
+    expect(result.reply).not.toMatch(/充值|private|封号/);
+    expect(requestOutcome(failed, "customer").action).not.toMatch(/充值|private|再次提交/);
+    const review = requestOutcome({ ...failed, charge: { ...failed.charge, state: "review" } }, "admin");
+    expect(review.action).toContain("结算");
+    expect(review.reply).not.toContain("未扣除");
+  });
   it("never suggests personal top-up when a tenant is short of funds", () => {
     const result = requestOutcome(
       {
