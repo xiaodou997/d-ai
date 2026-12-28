@@ -144,8 +144,21 @@ func openaiResponsesResponseFrom(body json.RawMessage) (*Response, bool) {
 	if !ok {
 		return nil, false
 	}
+	// Refusals are distinct from ordinary empty messages, including when
+	// the provider withholds the explanation. Messages uses visible text
+	// and a stop reason rather than a separate refusal content type.
+	refused := false
+	for i, block := range content {
+		if block.Kind == BlockUnknown && block.RawType == "refusal" {
+			part, _ := decodeObject(block.Payload)
+			content[i] = ContentBlock{Kind: BlockText, Text: getStr(part, "refusal")}
+			refused = true
+		}
+	}
 	sr := StopEndTurn
-	if getStr(obj, "status") == "incomplete" {
+	if refused {
+		sr = StopRefusal
+	} else if getStr(obj, "status") == "incomplete" {
 		sr = StopMaxTokens
 		details, _ := decodeObject(field(obj, "incomplete_details"))
 		if getStr(details, "reason") == "content_filter" {
@@ -174,7 +187,7 @@ func responsesFinishStatus(stop *StopReason) (status, reason string) {
 	switch *stop {
 	case StopMaxTokens:
 		return "incomplete", "max_output_tokens"
-	case StopContentFiltered:
+	case StopContentFiltered, StopRefusal:
 		return "incomplete", "content_filter"
 	default:
 		return "completed", ""
@@ -480,6 +493,9 @@ func responsesOutputToBlocks(raw json.RawMessage) ([]ContentBlock, bool) {
 					text := getStr(sObj, "text")
 					if trimmed(text) == "" {
 						continue
+					}
+					if emitted {
+						text = "\n\n" + text
 					}
 					ext := collectExtensions(obj, nsResponses, "type", "id", "status", "summary", "encrypted_content")
 					ext.ensure("openai")["omit_reasoning_parts"] = mustRaw(true)

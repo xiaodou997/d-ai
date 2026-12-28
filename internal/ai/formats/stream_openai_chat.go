@@ -26,6 +26,7 @@ type openaiChatProvider struct {
 	started       bool
 	finished      bool
 	pendingFinish string
+	refused       bool
 	tools         map[int]*openaiChatToolState
 }
 
@@ -69,7 +70,7 @@ func (p *openaiChatProvider) PushLine(line []byte) ([]StreamFrame, error) {
 			p.ensureStarted(&out)
 			id, model := p.identity()
 			out = append(out, StreamFrame{ID: id, Model: model, Event: EvFinish,
-				FinishReason: p.pendingFinish, HasFinish: true, Usage: u})
+				FinishReason: p.effectiveFinish(p.pendingFinish), HasFinish: true, Usage: u})
 			p.pendingFinish = ""
 			p.finished = true
 		} else if !hasChoices && objHasKey(obj, "choices") {
@@ -98,6 +99,14 @@ func (p *openaiChatProvider) PushLine(line []byte) ([]StreamFrame, error) {
 			p.ensureStarted(&out)
 			id, model := p.identity()
 			out = append(out, StreamFrame{ID: id, Model: model, Event: EvTextDelta, Text: text})
+		}
+		if explanation := getStr(delta, "refusal"); explanation != "" {
+			p.refused = true
+			p.ensureStarted(&out)
+			if getStr(delta, "content") != explanation {
+				id, model := p.identity()
+				out = append(out, StreamFrame{ID: id, Model: model, Event: EvTextDelta, Text: explanation})
+			}
 		}
 		if rc, ok := asString(field(delta, "reasoning_content")); ok && rc != "" {
 			p.ensureStarted(&out)
@@ -171,12 +180,19 @@ func appendToolStart(out *[]StreamFrame, id, model string, index int, st *openai
 	return out
 }
 
+func (p *openaiChatProvider) effectiveFinish(finish string) string {
+	if p.refused {
+		return "content_filter"
+	}
+	return finish
+}
+
 func (p *openaiChatProvider) emitFinish(finish string, obj map[string]json.RawMessage, out *[]StreamFrame) {
 	if u := streamUsageFromOpenAI(obj); u != nil {
 		p.ensureStarted(out)
 		id, model := p.identity()
 		*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvFinish,
-			FinishReason: finish, HasFinish: true, Usage: u})
+			FinishReason: p.effectiveFinish(finish), HasFinish: true, Usage: u})
 		p.finished = true
 	} else {
 		p.pendingFinish = finish
@@ -190,7 +206,7 @@ func (p *openaiChatProvider) Finish() ([]StreamFrame, error) {
 	p.finished = true
 	id, model := p.identity()
 	return []StreamFrame{{ID: id, Model: model, Event: EvFinish,
-		FinishReason: p.pendingFinish, HasFinish: true}}, nil
+		FinishReason: p.effectiveFinish(p.pendingFinish), HasFinish: true}}, nil
 }
 
 // streamUsageFromOpenAI 仅当 usage 含 token 字段时返回规范化用量。

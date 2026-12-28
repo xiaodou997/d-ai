@@ -41,7 +41,9 @@ type responsesProvider struct {
 	started          bool
 	finished         bool
 	text             string
-	reasoning        string
+	refusal          string
+	refused          bool
+	summaryParts     map[[2]int]string
 	tools            map[int]*responsesProviderToolState
 	toolResults      map[int]*responsesProviderToolResultState
 	toolIndexByKey   map[string]int
@@ -52,6 +54,7 @@ type responsesProvider struct {
 func newResponsesProvider(fallbackModel string) *responsesProvider {
 	return &responsesProvider{
 		fallbackModel:  fallbackModel,
+		summaryParts:   make(map[[2]int]string),
 		tools:          map[int]*responsesProviderToolState{},
 		toolResults:    map[int]*responsesProviderToolResultState{},
 		toolIndexByKey: map[string]int{},
@@ -136,16 +139,23 @@ func (p *responsesProvider) PushLine(line []byte) ([]StreamFrame, error) {
 			id, model := p.identity()
 			out = append(out, StreamFrame{ID: id, Model: model, Event: EvTextDelta, Text: piece})
 		}
+	case "response.refusal.delta":
+		p.emitRefusal(getStr(obj, "delta"), false, &out)
+	case "response.refusal.done":
+		p.emitRefusal(getStr(obj, "refusal"), true, &out)
 	case "response.content_part.added", "response.content_part.done":
-		if part, ok := decodeObject(field(obj, "part")); ok && getStr(part, "type") == "output_text" {
-			if text := getStr(part, "text"); text != "" {
-				p.emitMissingText(text, &out)
+		if part, ok := decodeObject(field(obj, "part")); ok {
+			switch getStr(part, "type") {
+			case "output_text":
+				p.emitMissingText(getStr(part, "text"), &out)
+			case "refusal":
+				p.emitRefusal(getStr(part, "refusal"), true, &out)
 			}
 		}
 	case "response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
 		if part, ok := decodeObject(field(obj, "part")); ok && getStr(part, "type") == "summary_text" {
 			if text := getStr(part, "text"); text != "" {
-				p.emitMissingReasoning(text, &out)
+				p.emitSummaryPart(summaryPosition(obj), text, false, &out)
 			}
 		}
 	case "response.output_text.done":
@@ -154,14 +164,11 @@ func (p *responsesProvider) PushLine(line []byte) ([]StreamFrame, error) {
 		}
 	case "response.reasoning_summary_text.delta":
 		if piece := getStr(obj, "delta"); piece != "" {
-			p.ensureStarted(&out)
-			p.reasoning += piece
-			id, model := p.identity()
-			out = append(out, StreamFrame{ID: id, Model: model, Event: EvReasoningDelta, Text: piece})
+			p.emitSummaryPart(summaryPosition(obj), piece, true, &out)
 		}
 	case "response.reasoning_summary_text.done":
 		if text := responsesDoneText(obj); text != "" {
-			p.emitMissingReasoning(text, &out)
+			p.emitSummaryPart(summaryPosition(obj), text, false, &out)
 		}
 	case "response.output_item.added", "response.output_item.done":
 		if item, ok := decodeObject(field(obj, "item")); ok {
@@ -174,8 +181,13 @@ func (p *responsesProvider) PushLine(line []byte) ([]StreamFrame, error) {
 		p.handleArgsDone(obj, &out)
 	case "response.function_call_output.delta", "response.function_call_output.done":
 		p.handleToolOutput(obj, &out)
-	case "response.completed", "response.done":
+	case "response.completed", "response.done", "response.complete":
 		p.handleCompleted(obj, &out)
+	case "response.incomplete":
+		resp, _ := decodeObject(field(obj, "response"))
+		if details, _ := decodeObject(field(resp, "incomplete_details")); getStr(details, "reason") == "content_filter" {
+			p.handleCompleted(obj, &out)
+		}
 	default:
 		id, model := p.identity()
 		out = append(out, StreamFrame{ID: id, Model: model, Event: EvUnknown, Unknown: raw})
@@ -192,7 +204,7 @@ func (p *responsesProvider) dispatchOutputItem(item map[string]json.RawMessage, 
 	case "message":
 		p.emitMessageItem(item, out)
 	case "reasoning":
-		p.emitReasoningItem(item, out)
+		p.emitReasoningItem(item, outputIndex, out)
 	default:
 		id, model := p.identity()
 		*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvUnknown, Unknown: mustRaw(item)})
@@ -247,8 +259,12 @@ func (p *responsesProvider) emitMessageItem(item map[string]json.RawMessage, out
 			if !ok {
 				continue
 			}
-			if getStr(co, "type") == "output_text" {
+			switch getStr(co, "type") {
+			case "output_text":
 				b.WriteString(getStr(co, "text"))
+			case "refusal":
+				p.emitMissingText(b.String(), out)
+				p.emitRefusal(getStr(co, "refusal"), true, out)
 			}
 		}
 	}
@@ -257,24 +273,19 @@ func (p *responsesProvider) emitMessageItem(item map[string]json.RawMessage, out
 	}
 }
 
-func (p *responsesProvider) emitReasoningItem(item map[string]json.RawMessage, out *[]StreamFrame) {
-	if getStr(item, "type") != "reasoning" {
-		return
-	}
-	var b strings.Builder
-	if summary, ok := decodeArray(field(item, "summary")); ok {
-		for _, s := range summary {
-			so, ok := decodeObject(s)
-			if !ok {
-				continue
-			}
-			if getStr(so, "type") == "summary_text" {
-				b.WriteString(getStr(so, "text"))
-			}
+func summaryPosition(obj map[string]json.RawMessage) [2]int {
+	output, _ := responsesOutputIndex(obj)
+	part, _ := asUint(field(obj, "summary_index"))
+	return [2]int{output, int(part)}
+}
+
+func (p *responsesProvider) emitReasoningItem(item map[string]json.RawMessage, outputIndex int, out *[]StreamFrame) {
+	summary, _ := decodeArray(field(item, "summary"))
+	for i, raw := range summary {
+		part, _ := decodeObject(raw)
+		if getStr(part, "type") == "summary_text" {
+			p.emitSummaryPart([2]int{outputIndex, i}, getStr(part, "text"), false, out)
 		}
-	}
-	if b.Len() > 0 {
-		p.emitMissingReasoning(b.String(), out)
 	}
 }
 
@@ -360,6 +371,9 @@ func (p *responsesProvider) handleCompleted(obj map[string]json.RawMessage, out 
 		return
 	}
 	p.ensureStarted(out)
+	if details, _ := decodeObject(field(resp, "incomplete_details")); getStr(details, "reason") == "content_filter" {
+		p.refused = true
+	}
 	if items, ok := decodeArray(field(resp, "output")); ok {
 		for outputIndex, it := range items {
 			item, ok := decodeObject(it)
@@ -374,21 +388,47 @@ func (p *responsesProvider) handleCompleted(obj map[string]json.RawMessage, out 
 			case "function_call_output":
 				p.emitToolResultItem(item, outputIndex, true, out)
 			case "reasoning":
-				p.emitReasoningItem(item, out)
+				p.emitReasoningItem(item, outputIndex, out)
 			default:
 				id, model := p.identity()
 				*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvUnknown, Unknown: it})
 			}
 		}
 	}
-	finish := "stop"
-	if len(p.tools) > 0 {
-		finish = "tool_calls"
-	}
+	finish := p.finishReason()
 	id, model := p.identity()
 	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvFinish,
 		FinishReason: finish, HasFinish: true, Usage: openaiUsageToCanonical(field(resp, "usage"))})
 	p.finished = true
+}
+
+func (p *responsesProvider) finishReason() string {
+	if p.refused {
+		return "content_filter"
+	}
+	if len(p.tools) > 0 {
+		return "tool_calls"
+	}
+	return "stop"
+}
+
+// A refusal can arrive only in the terminal snapshot, or in deltas
+// followed by several copies. Keep it independent of any text preface.
+func (p *responsesProvider) emitRefusal(text string, snapshot bool, out *[]StreamFrame) {
+	p.refused = true
+	p.ensureStarted(out)
+	if snapshot {
+		if strings.HasPrefix(p.refusal, text) {
+			return
+		}
+		text = streamTextDelta(text, p.refusal)
+	}
+	if text == "" {
+		return
+	}
+	p.refusal += text
+	id, model := p.identity()
+	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvTextDelta, Text: text})
 }
 
 func (p *responsesProvider) emitMissingText(text string, out *[]StreamFrame) {
@@ -402,15 +442,27 @@ func (p *responsesProvider) emitMissingText(text string, out *[]StreamFrame) {
 	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvTextDelta, Text: missing})
 }
 
-func (p *responsesProvider) emitMissingReasoning(text string, out *[]StreamFrame) {
-	missing := streamTextDelta(text, p.reasoning)
-	if missing == "" {
+// Delta and snapshot events refer to one summary part. Only the first
+// nonempty chunk of a new part needs a separator.
+func (p *responsesProvider) emitSummaryPart(key [2]int, text string, delta bool, out *[]StreamFrame) {
+	previous := p.summaryParts[key]
+	if !delta {
+		if strings.HasPrefix(previous, text) {
+			return
+		}
+		text = streamTextDelta(text, previous)
+	}
+	if text == "" {
 		return
 	}
+	separate := previous == "" && len(p.summaryParts) > 0
+	p.summaryParts[key] = previous + text
+	if separate {
+		text = "\n\n" + text
+	}
 	p.ensureStarted(out)
-	p.reasoning += missing
 	id, model := p.identity()
-	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvReasoningDelta, Text: missing})
+	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvReasoningDelta, Text: text})
 }
 
 func (p *responsesProvider) emitMissingToolResult(index int, toolUseID, name string, hasName bool, content string, out *[]StreamFrame) {
@@ -443,10 +495,7 @@ func (p *responsesProvider) Finish() ([]StreamFrame, error) {
 		return nil, nil
 	}
 	p.finished = true
-	finish := "stop"
-	if len(p.tools) > 0 {
-		finish = "tool_calls"
-	}
+	finish := p.finishReason()
 	id, model := p.identity()
 	return []StreamFrame{{ID: id, Model: model, Event: EvFinish, FinishReason: finish, HasFinish: true}}, nil
 }

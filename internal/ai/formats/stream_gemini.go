@@ -32,6 +32,7 @@ type geminiStreamToolResultState struct {
 }
 
 type geminiProvider struct {
+	usage          *Usage
 	fallbackModel  string
 	seenID         string
 	seenModel      string
@@ -82,7 +83,7 @@ func (p *geminiProvider) PushLine(line []byte) ([]StreamFrame, error) {
 	}
 	// CodeAssist 封套：真正的事件可能裹在 response 字段里（带 candidates）。
 	eventObj := rawObj
-	if inner, ok := decodeObject(field(rawObj, "response")); ok && objHasKey(inner, "candidates") {
+	if inner, ok := decodeObject(field(rawObj, "response")); ok && (objHasKey(inner, "candidates") || objHasKey(inner, "usageMetadata")) {
 		eventObj = inner
 	}
 	if s := getStr(eventObj, "responseId"); s != "" {
@@ -92,6 +93,7 @@ func (p *geminiProvider) PushLine(line []byte) ([]StreamFrame, error) {
 		p.seenModel = s
 	}
 
+	p.usage = mergeGeminiUsage(p.usage, field(eventObj, "usageMetadata"))
 	var out []StreamFrame
 	candidates, ok := decodeArray(field(eventObj, "candidates"))
 	if !ok {
@@ -107,12 +109,12 @@ func (p *geminiProvider) PushLine(line []byte) ([]StreamFrame, error) {
 		}
 		content, ok := decodeObject(field(cand, "content"))
 		if !ok {
-			p.maybeFinish(cand, eventObj, &out)
+			p.maybeFinish(cand, &out)
 			continue
 		}
 		parts, ok := decodeArray(field(content, "parts"))
 		if !ok {
-			p.maybeFinish(cand, eventObj, &out)
+			p.maybeFinish(cand, &out)
 			continue
 		}
 		if len(parts) > 0 {
@@ -121,7 +123,7 @@ func (p *geminiProvider) PushLine(line []byte) ([]StreamFrame, error) {
 		for index, raw := range parts {
 			p.handlePart(index, raw, &out)
 		}
-		p.maybeFinish(cand, eventObj, &out)
+		p.maybeFinish(cand, &out)
 	}
 	return out, nil
 }
@@ -220,7 +222,7 @@ func (p *geminiProvider) handlePart(index int, raw json.RawMessage, out *[]Strea
 	}
 }
 
-func (p *geminiProvider) maybeFinish(cand, eventObj map[string]json.RawMessage, out *[]StreamFrame) {
+func (p *geminiProvider) maybeFinish(cand map[string]json.RawMessage, out *[]StreamFrame) {
 	reason := strFirst(cand, "finishReason", "finish_reason")
 	if reason == "" {
 		return
@@ -232,7 +234,7 @@ func (p *geminiProvider) maybeFinish(cand, eventObj map[string]json.RawMessage, 
 	p.ensureStarted(out)
 	id, model := p.identity()
 	*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvFinish,
-		FinishReason: finish, HasFinish: true, Usage: geminiUsageToCanonical(field(eventObj, "usageMetadata"))})
+		FinishReason: finish, HasFinish: true, Usage: p.usage})
 	p.finished = true
 }
 
@@ -255,7 +257,7 @@ func (p *geminiProvider) Finish() ([]StreamFrame, error) {
 	}
 	p.finished = true
 	id, model := p.identity()
-	return []StreamFrame{{ID: id, Model: model, Event: EvFinish, HasFinish: true}}, nil
+	return []StreamFrame{{ID: id, Model: model, Event: EvFinish, HasFinish: true, Usage: p.usage}}, nil
 }
 
 // geminiStreamPartText 把可渲染为文本的 part 转成文本（text / executableCode /

@@ -167,6 +167,14 @@ func openaiChatResponseFrom(body json.RawMessage) (*Response, bool) {
 				content = append([]ContentBlock{{Kind: BlockThinking, Text: rc}}, content...)
 			}
 		}
+		stop := openaiFinishReasonToCanonical(getStr(choice, "finish_reason"))
+		if explanation := getStr(msg, "refusal"); explanation != "" {
+			reason := StopRefusal
+			stop = &reason
+			if getStr(msg, "content") != explanation {
+				content = append(content, ContentBlock{Kind: BlockText, Text: explanation})
+			}
+		}
 		idx := i
 		if v, ok := asUint(field(choice, "index")); ok {
 			idx = int(v)
@@ -175,7 +183,7 @@ func openaiChatResponseFrom(body json.RawMessage) (*Response, bool) {
 			Index:      idx,
 			Role:       RoleAssistant,
 			Content:    content,
-			StopReason: openaiFinishReasonToCanonical(getStr(choice, "finish_reason")),
+			StopReason: stop,
 		})
 	}
 	if len(outputs) == 0 {

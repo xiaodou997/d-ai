@@ -9,11 +9,12 @@ import (
 )
 
 type StreamOutcome struct {
-	Event     string
-	State     domain.ProviderTerminalState
-	Code      string
-	Message   string
-	BareError bool
+	Event           string
+	State           domain.ProviderTerminalState
+	Code            string
+	Message         string
+	BareError       bool
+	ContentFiltered bool
 }
 
 // InspectStreamOutcome is shared by precommit validation and lifecycle
@@ -25,13 +26,18 @@ func InspectStreamOutcome(data []byte, event string) StreamOutcome {
 		out.State = domain.ProviderTerminalCompleted
 		return out
 	}
+	type incompleteDetails struct {
+		Reason string `json:"reason"`
+	}
 	var root struct {
-		Type     string          `json:"type"`
-		Status   string          `json:"status"`
-		Error    json.RawMessage `json:"error"`
+		Details  incompleteDetails `json:"incomplete_details"`
+		Type     string            `json:"type"`
+		Status   string            `json:"status"`
+		Error    json.RawMessage   `json:"error"`
 		Response *struct {
-			Status string          `json:"status"`
-			Error  json.RawMessage `json:"error"`
+			Details incompleteDetails `json:"incomplete_details"`
+			Status  string            `json:"status"`
+			Error   json.RawMessage   `json:"error"`
 		} `json:"response"`
 	}
 	_ = json.Unmarshal(data, &root)
@@ -59,6 +65,11 @@ func InspectStreamOutcome(data []byte, event string) StreamOutcome {
 		out.Code, out.Message = detail.Code, detail.Message
 	case status == "incomplete", out.Event == "response.incomplete":
 		out.State = domain.ProviderTerminalIncomplete
+		details := root.Details
+		if root.Response != nil {
+			details = root.Response.Details
+		}
+		out.ContentFiltered = details.Reason == "content_filter"
 	case status == "cancelled", status == "canceled", out.Event == "response.cancelled", out.Event == "response.canceled", out.Event == "cancelled", out.Event == "canceled":
 		out.State = domain.ProviderTerminalCancelled
 	case status == "completed", status == "complete", status == "succeeded", out.Event == "response.completed", out.Event == "response.complete", out.Event == "response.done", out.Event == "message_stop", out.Event == "done":

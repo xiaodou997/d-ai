@@ -806,21 +806,34 @@ func canonicalToolChoiceToGemini(tc *ToolChoice) map[string]any {
 }
 
 func geminiUsageToCanonical(raw json.RawMessage) *Usage {
+	return mergeGeminiUsage(nil, raw)
+}
+
+// Gemini reports cumulative counters. A later frame can contain only the
+// fields that changed. Missing counters keep their values, never sum reports.
+func mergeGeminiUsage(prev *Usage, raw json.RawMessage) *Usage {
 	obj, ok := decodeObject(raw)
 	if !ok {
-		return nil
+		return prev
 	}
-	input, _ := asUint(fieldOr(obj, "promptTokenCount", "prompt_token_count"))
-	visible, _ := asUint(fieldOr(obj, "candidatesTokenCount", "candidates_token_count"))
-	reasoning, _ := asUint(fieldOr(obj, "thoughtsTokenCount", "thoughts_token_count"))
-	output := visible + reasoning
-	u := &Usage{InputTokens: input, OutputTokens: output, ReasoningTokens: reasoning}
-	if total, ok := asUint(fieldOr(obj, "totalTokenCount", "total_token_count")); ok {
-		u.TotalTokens = total
-	} else {
-		u.TotalTokens = input + output
+	u := Usage{}
+	if prev != nil {
+		u = *prev
 	}
-	return u
+	visible := u.OutputTokens - min(u.OutputTokens, u.ReasoningTokens)
+	update := func(dst *uint64, key, alias string) {
+		if n, ok := asUint(fieldOr(obj, key, alias)); ok {
+			*dst = n
+		}
+	}
+	update(&u.InputTokens, "promptTokenCount", "prompt_token_count")
+	update(&visible, "candidatesTokenCount", "candidates_token_count")
+	update(&u.ReasoningTokens, "thoughtsTokenCount", "thoughts_token_count")
+	update(&u.CacheReadTokens, "cachedContentTokenCount", "cached_content_token_count")
+	u.OutputTokens = visible + u.ReasoningTokens
+	u.TotalTokens = u.InputTokens + u.OutputTokens
+	update(&u.TotalTokens, "totalTokenCount", "total_token_count")
+	return &u
 }
 
 func canonicalUsageToGeminiMetadata(u *Usage) json.RawMessage {

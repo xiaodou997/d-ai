@@ -156,6 +156,8 @@ func claudeStopToOpenAIFinish(stop string, hasToolCalls bool) string {
 		mapped = "length"
 	case "tool_use":
 		mapped = "tool_calls"
+	case "refusal", "content_filtered":
+		mapped = "content_filter"
 	default:
 		mapped = ""
 	}
@@ -173,7 +175,7 @@ func openaiFinishToClaudeStop(value string) string {
 	case "tool_calls", "function_call":
 		return "tool_use"
 	case "content_filter":
-		return "content_filtered"
+		return "refusal"
 	default:
 		return "end_turn"
 	}

@@ -385,7 +385,20 @@ func canonicalMessagesToClaude(req *Request) []json.RawMessage {
 		default: // system / developer
 			continue
 		}
-		blocks := canonicalBlocksToClaude(msg.Content, msg.Role)
+		content := msg.Content
+		if msg.Role == RoleAssistant && hasThinking(content) {
+			// Only replay verifiable assistant thinking in request history.
+			// This is intentionally not applied when emitting a new reply.
+			kept := make([]ContentBlock, 0, len(content))
+			for _, b := range content {
+				if b.Kind == BlockThinking && trimmed(b.Signature) == "" && trimmed(b.EncryptedContent) == "" {
+					continue
+				}
+				kept = append(kept, b)
+			}
+			content = kept
+		}
+		blocks := canonicalBlocksToClaude(content, msg.Role)
 		if len(blocks) == 0 {
 			continue
 		}
@@ -902,10 +915,8 @@ func canonicalStopReasonToClaude(sr *StopReason) string {
 		return "tool_use"
 	case StopPauseTurn:
 		return "pause_turn"
-	case StopRefusal:
+	case StopRefusal, StopContentFiltered:
 		return "refusal"
-	case StopContentFiltered:
-		return "content_filtered"
 	default:
 		return "end_turn"
 	}
