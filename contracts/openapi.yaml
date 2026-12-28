@@ -14460,6 +14460,87 @@ components:
         - total_user_charged_usd
         - net_user_charged_usd
       type: object
+    UserAccessGroup:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+      type: object
+    UserAccessItem:
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+        message:
+          type: string
+        state:
+          enum:
+            - ok
+            - action
+            - unknown
+          type: string
+      required:
+        - key
+        - state
+        - message
+      type: object
+    UserAccessReport:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/UserAccessReport.json
+          format: uri
+          readOnly: true
+          type: string
+        checked_at:
+          format: date-time
+          type: string
+        checks:
+          items:
+            $ref: "#/components/schemas/UserAccessItem"
+          type:
+            - array
+            - "null"
+        group_id:
+          type: string
+        groups:
+          items:
+            $ref: "#/components/schemas/UserAccessGroup"
+          type:
+            - array
+            - "null"
+        kind:
+          type: string
+        model:
+          type: string
+        models:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        tenant_id:
+          type: string
+        user_id:
+          type: string
+      required:
+        - tenant_id
+        - user_id
+        - checked_at
+        - groups
+        - models
+        - group_id
+        - model
+        - kind
+        - checks
+      type: object
     UserAvailableModelDTO:
       additionalProperties: false
       properties:
@@ -17217,6 +17298,63 @@ paths:
       summary: 按实际退款时间核对已登记的充值退款
       tags:
         - admin-payment
+  /api/v1/admin/tenants/{tenantID}/users/{userID}/access-check:
+    get:
+      operationId: ai-admin-user-access-check
+      parameters:
+        - in: path
+          name: userID
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+        - explode: false
+          in: query
+          name: model
+          schema:
+            maxLength: 256
+            type: string
+        - explode: false
+          in: query
+          name: group_id
+          schema:
+            maxLength: 64
+            type: string
+        - explode: false
+          in: query
+          name: kind
+          schema:
+            default: chat
+            enum:
+              - chat
+              - image
+            type: string
+        - in: path
+          name: tenantID
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserAccessReport"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/AppError"
+          description: Error
+      summary: 只读核对指定租户用户的工作台开通情况
+      tags:
+        - user-access
   /api/v1/admin/wechat-config:
     get:
       operationId: admin-get-wechat-config
@@ -24216,6 +24354,57 @@ paths:
       summary: 租户自助用量模型汇总
       tags:
         - usage
+  /api/v1/tenants/me/users/{userID}/access-check:
+    get:
+      operationId: ai-tenant-user-access-check
+      parameters:
+        - in: path
+          name: userID
+          required: true
+          schema:
+            maxLength: 128
+            type: string
+        - explode: false
+          in: query
+          name: model
+          schema:
+            maxLength: 256
+            type: string
+        - explode: false
+          in: query
+          name: group_id
+          schema:
+            maxLength: 64
+            type: string
+        - explode: false
+          in: query
+          name: kind
+          schema:
+            default: chat
+            enum:
+              - chat
+              - image
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserAccessReport"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/AppError"
+          description: Error
+      summary: 只读核对本租户用户的工作台开通情况
+      tags:
+        - user-access
   /api/v1/tenants/me/users/{userID}/groups:
     get:
       operationId: ai-list-user-groups

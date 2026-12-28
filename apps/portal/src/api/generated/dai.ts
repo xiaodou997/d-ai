@@ -815,6 +815,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/tenants/{tenantID}/users/{userID}/access-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只读核对指定租户用户的工作台开通情况 */
+        get: operations["ai-admin-user-access-check"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/wechat-config": {
         parameters: {
             query?: never;
@@ -3589,6 +3606,23 @@ export interface paths {
          * @description 按当前租户 token 按模型聚合本租户用量，支持精确的 [start, end) 时间窗口。
          */
         get: operations["ai-list-tenant-self-usage-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/me/users/{userID}/access-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只读核对本租户用户的工作台开通情况 */
+        get: operations["ai-tenant-user-access-check"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13844,6 +13878,34 @@ export interface components {
             /** @description 用户 ID */
             user_id: string;
         };
+        UserAccessGroup: {
+            id: string;
+            name: string;
+        };
+        UserAccessItem: {
+            key: string;
+            message: string;
+            /** @enum {string} */
+            state: "ok" | "action" | "unknown";
+        };
+        UserAccessReport: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/UserAccessReport.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            checked_at: string;
+            checks: components["schemas"]["UserAccessItem"][] | null;
+            group_id: string;
+            groups: components["schemas"]["UserAccessGroup"][] | null;
+            kind: string;
+            model: string;
+            models: string[] | null;
+            tenant_id: string;
+            user_id: string;
+        };
         UserAvailableModelDTO: {
             /**
              * Format: double
@@ -16259,6 +16321,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RechargeRefundPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AppError"];
+                };
+            };
+        };
+    };
+    "ai-admin-user-access-check": {
+        parameters: {
+            query?: {
+                model?: string;
+                group_id?: string;
+                kind?: "chat" | "image";
+            };
+            header?: never;
+            path: {
+                userID: string;
+                tenantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAccessReport"];
                 };
             };
             /** @description Error */
@@ -24058,6 +24157,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageSummaryOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AppError"];
+                };
+            };
+        };
+    };
+    "ai-tenant-user-access-check": {
+        parameters: {
+            query?: {
+                model?: string;
+                group_id?: string;
+                kind?: "chat" | "image";
+            };
+            header?: never;
+            path: {
+                userID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAccessReport"];
                 };
             };
             /** @description Error */

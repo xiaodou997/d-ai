@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
+	"xiaodou/dai/internal/ai/accesscheck"
 	"xiaodou/dai/internal/ai/adapters/bridgefmt"
 	"xiaodou/dai/internal/ai/adapters/clientcredentials"
 	"xiaodou/dai/internal/ai/adapters/clienttransport"
@@ -255,13 +256,13 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 		Stats: routeStats,
 	}
 
-	runtimeBinder := coreruntime.NewCachedBindingResolver(
-		aiadapters.NewRuntimeTargetBinder(q, pool, cfg.Security.SecretMasterKey).WithBridgeSupport(bridgeRuntime),
-		coreruntime.BindingResolverOptions{
-			DisableCache: true,
-			Authorizer:   aiadapters.NewRuntimeBindingAuthorizer(pool),
-		},
-	)
+	binder := aiadapters.NewRuntimeTargetBinder(q, pool, cfg.Security.SecretMasterKey).WithBridgeSupport(bridgeRuntime)
+	bindingOptions := coreruntime.BindingResolverOptions{
+		DisableCache: true, Authorizer: aiadapters.NewRuntimeBindingAuthorizer(pool),
+	}
+	runtimeBinder := coreruntime.NewCachedBindingResolver(binder, bindingOptions)
+	checkBinder := coreruntime.NewCachedBindingResolver(binder.ReadOnly(), bindingOptions)
+	checkPlanner := coreruntime.NewResolver(coreruntime.NewPlanner(commercialSvc), checkBinder)
 	runtimePlanner := coreruntime.NewResolver(coreruntime.NewPlanner(commercialSvc), runtimeBinder)
 	commercialRepo.WithRuntimeResolver(runtimePlanner)
 	runtimeRouteSelector := gateway.NewRuntimeRouteSelector(runtimePlanner, appLogger)
@@ -466,6 +467,9 @@ func buildAIModules(cfg *config.Config, pool, billingPool *pgxpool.Pool, redisCl
 				IdentityEnrichmentFailures: identityEnrichmentFailures,
 			},
 			Usage: transport.AIUsageHTTPDeps{
+				Access: &accesscheck.Service{Directory: routeInspector, Bans: banChecker, Groups: commercialSvc,
+					Balances: balanceGateStep.Resolver, Plans: subsSvc, Selector: gateway.NewRuntimeRouteSelector(checkPlanner, zap.NewNop()), Pricing: priceBookBiller,
+					Lines: &accesscheck.Lines{Availability: availabilityService, Capacity: upstreamConcurrencyLimiter, Pool: oauthCreds, Catalog: poolModelCatalog}},
 				Diagnostics:                diagnosticLibrary,
 				Records:                    usageLogger,
 				UsageQueries:               usageSvc,

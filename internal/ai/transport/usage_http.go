@@ -8,6 +8,7 @@ import "xiaodou/dai/internal/ai/workspace/ports"
 // routes. Tenant, end-user and workspace routes receive shared query ports
 // through their own explicit modules.
 type UsageHTTPDeps struct {
+	Access                     AccessChecker
 	Diagnostics                ports.DiagnosticLibrary
 	Records                    domain.RequestRecordRepository
 	Auth                       HTTPAuthDeps
@@ -20,6 +21,7 @@ type UsageHTTPDeps struct {
 // group.
 func RegisterUsage(api huma.API, d UsageHTTPDeps) {
 	registerRequestRecords(api, d)
+	registerAccessCheck(api, d)
 	management := huma.NewGroup(api)
 	management.UseMiddleware(platformUserAuth(api, d.Auth))
 	registerUsage(management, d)

@@ -31,6 +31,7 @@ type RuntimeTargetBinder struct {
 	poolStore     *OAuthCredentialStore
 	bridgeSupport corebridge.SupportMatrix
 	masterKey     string
+	readOnly      bool
 }
 
 func NewRuntimeTargetBinder(q *dbgen.Queries, pool *pgxpool.Pool, masterKey string) *RuntimeTargetBinder {
@@ -46,6 +47,12 @@ func NewRuntimeTargetBinder(q *dbgen.Queries, pool *pgxpool.Pool, masterKey stri
 func (b *RuntimeTargetBinder) WithBridgeSupport(support corebridge.SupportMatrix) *RuntimeTargetBinder {
 	b.bridgeSupport = normalizeBridgeSupport(support)
 	return b
+}
+
+// ReadOnly keeps operator checks separate from request-time key upgrades.
+func (b RuntimeTargetBinder) ReadOnly() *RuntimeTargetBinder {
+	b.readOnly = true
+	return &b
 }
 
 var _ coreupstream.RuntimeBindingResolver = (*RuntimeTargetBinder)(nil)
@@ -181,7 +188,7 @@ func (b *RuntimeTargetBinder) bindDirectUpstream(
 	if err != nil {
 		return coreupstream.RuntimeBinding{}, credentialRejection(err)
 	}
-	if clientsecret.IsConfigured() && clientsecret.NeedsReencrypt(row.ApiKeyCiphertext) {
+	if !b.readOnly && clientsecret.IsConfigured() && clientsecret.NeedsReencrypt(row.ApiKeyCiphertext) {
 		if encrypted, err := secret.EncryptProviderKey(b.masterKey, apiKey); err == nil {
 			_, _ = b.pool.Exec(ctx, `
 				UPDATE ai_upstream_accounts SET api_key_ciphertext = $1, updated_at = now() WHERE id = $2

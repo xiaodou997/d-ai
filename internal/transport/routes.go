@@ -76,6 +76,7 @@ type AIOverviewHTTPDeps struct {
 // AIUsageHTTPDeps contains the collaborators owned by the independently
 // registered management usage HTTP module.
 type AIUsageHTTPDeps struct {
+	Access                     aitransport.AccessChecker
 	Diagnostics                workspaceports.DiagnosticLibrary
 	Records                    domain.RequestRecordRepository
 	UsageQueries               aitransport.UsageQueryReader
@@ -784,6 +785,7 @@ func buildOverviewHTTPDeps(platform aiPlatformDeps, d AIOverviewHTTPDeps, identi
 
 func buildUsageHTTPDeps(platform aiPlatformDeps, d AIUsageHTTPDeps, identity aiIdentityProvider) aitransport.UsageHTTPDeps {
 	deps := aitransport.UsageHTTPDeps{
+		Access:                     d.Access,
 		Diagnostics:                d.Diagnostics,
 		Records:                    d.Records,
 		Auth:                       buildAIHTTPAuthDeps(platform, d.BanChecker),

@@ -3,9 +3,9 @@
 
 Source: `contracts/openapi.yaml`
 
-Contract SHA-256: `5227c8ef8be8ac14639df41f09a76ff4d818dbcab9ec8d437f1dcdcb8cc29a28`
+Contract SHA-256: `b4cf9be28ae4ae293df7a6a40556fc3f255053abb5ca58a4f6a8163b23bcbaf4`
 
-Coverage: **444/444 operations (100%)**
+Coverage: **446/446 operations (100%)**
 
 The matrix is a review artifact and a generation gate. Middleware and application services remain the enforcement points; `ownership` describes the second authorization check required after capability admission.
 
@@ -16,13 +16,13 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `api_key_or_session` | 4 | `api_key_or_session` | `resource` |
 | `authenticated` | 19 | `authenticated` | `actor.user` |
 | `customer_self` | 78 | `customer_self` | `actor.user` |
-| `platform_admin` | 188 | `platform_admin` | `actor.user` |
+| `platform_admin` | 189 | `platform_admin` | `actor.user` |
 | `platform_or_tenant` | 8 | `platform_or_tenant` | `actor.tenant/resource` |
 | `public` | 9 | `public` | `none` |
 | `super_admin` | 2 | `super_admin` | `global` |
 | `tenant_or_customer` | 4 | `tenant_or_customer` | `actor.tenant + actor.user` |
 | `tenant_or_customer_self` | 1 | `tenant_or_customer_self` | `claims tenant/user` |
-| `tenant_self` | 131 | `tenant_self` | `actor.tenant` |
+| `tenant_self` | 132 | `tenant_self` | `actor.tenant` |
 
 ## Operation matrix
 
@@ -84,6 +84,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `POST` | `/api/v1/admin/recharge-orders/{orderId}/reverse-credit` | `admin-reverse-recharge-order-credit` | `platform_admin` | `global/resource` |
 | `POST` | `/api/v1/admin/recharge-orders/{orderId}/sync` | `admin-sync-recharge-order` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/admin/recharge-refunds` | `admin-list-recharge-refunds` | `platform_admin` | `global/resource` |
+| `GET` | `/api/v1/admin/tenants/{tenantID}/users/{userID}/access-check` | `ai-admin-user-access-check` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/admin/wechat-config` | `admin-get-wechat-config` | `platform_admin` | `global/resource` |
 | `PUT` | `/api/v1/admin/wechat-config` | `admin-update-wechat-config` | `platform_admin` | `global/resource` |
 | `GET` | `/api/v1/admin/withdrawals` | `admin-list-withdrawals` | `platform_admin` | `global/resource` |
@@ -284,6 +285,7 @@ The matrix is a review artifact and a generation gate. Middleware and applicatio
 | `GET` | `/api/v1/tenants/me/subscriptions` | `ai-list-tenant-self-subscriptions` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/upstream-resources` | `ai-list-tenant-upstream-resources` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/usage-summary` | `ai-list-tenant-self-usage-summary` | `tenant_self` | `actor.tenant` |
+| `GET` | `/api/v1/tenants/me/users/{userID}/access-check` | `ai-tenant-user-access-check` | `tenant_self` | `actor.tenant` |
 | `GET` | `/api/v1/tenants/me/users/{userID}/groups` | `ai-list-user-groups` | `tenant_self` | `actor.tenant` |
 | `DELETE` | `/api/v1/tenants/me/users/{userID}/groups/{groupID}` | `ai-delete-user-group` | `tenant_self` | `actor.tenant` |
 | `PUT` | `/api/v1/tenants/me/users/{userID}/groups/{groupID}` | `ai-upsert-user-group` | `tenant_self` | `actor.tenant` |
