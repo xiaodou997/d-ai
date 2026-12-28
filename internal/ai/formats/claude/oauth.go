@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -16,7 +17,9 @@ func SanitizeOAuthRequestBody(body []byte) ([]byte, error) {
 // client-facing alias to decide whether omitted thinking means adaptive mode.
 func SanitizeOAuthRequestBodyForModel(body []byte, upstreamModel string) ([]byte, error) {
 	var obj map[string]any
-	if err := json.Unmarshal(body, &obj); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&obj); err != nil || len(bytes.TrimSpace(body[decoder.InputOffset():])) != 0 {
 		return body, nil
 	}
 	if obj == nil {

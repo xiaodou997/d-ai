@@ -441,3 +441,14 @@ func TestCompactAdmissionAndRequestProjection(t *testing.T) {
 		}
 	}
 }
+
+func TestForceStreamKeepsExactToolArguments(t *testing.T) {
+	executor := &runExecutorStub{}
+	gw := &Gateway{runtimeEngine: executor}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"model","stream":false,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"maximum":9007199254740993}}}]}`))
+	subject := &coreidentity.Subject{TenantID: "tenant-a", Scope: coreidentity.ScopeTenant, AuthMethod: coreidentity.AuthMethodAPIKey}
+	gw.ExecuteRuntime(httptest.NewRecorder(), req, domain.CapabilityChat, RuntimeOverride{}, subject, true)
+	if !executor.input.Request.Stream || !strings.Contains(string(executor.input.Request.Body), "9007199254740993") {
+		t.Fatalf("forced stream body=%s", executor.input.Request.Body)
+	}
+}

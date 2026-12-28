@@ -2,6 +2,7 @@ package clientcatalog
 
 import (
 	"context"
+	"mime"
 	"slices"
 	"strings"
 
@@ -71,8 +72,11 @@ func observedCodexLimits(card clientruntime.ModelCard) domain.CodexModelLimits {
 	}
 	if modes, ok := card.Capabilities["input_modalities"].([]any); ok {
 		for _, mode := range modes {
-			if mode == "image" {
+			raw, _ := mode.(string)
+			mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(raw))
+			if err == nil && (mediaType == "image" || strings.HasPrefix(mediaType, "image/")) {
 				out.ImageInput = true
+				break
 			}
 		}
 	}

@@ -134,12 +134,12 @@ func (s *Gateway) ExecuteRuntime(
 		return coreruntime.Result{}
 	}
 	if forceStream {
-		var payload map[string]any
+		var payload map[string]json.RawMessage
 		if err := json.Unmarshal(body, &payload); err != nil {
 			WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Invalid request body: expected JSON object.", "invalid_body")
 			return coreruntime.Result{}
 		}
-		payload["stream"] = true
+		payload["stream"] = json.RawMessage("true")
 		body, err = json.Marshal(payload)
 		if err != nil {
 			WriteRuntimeErrorByProtocol(w, clientProto, http.StatusBadRequest, "Invalid request body.", "invalid_body")

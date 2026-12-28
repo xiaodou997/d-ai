@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"xiaodou/dai/internal/ai/domain"
@@ -87,7 +88,7 @@ func applyClaudeMessagesContract(body []byte, model string, stream bool) ([]byte
 	if err != nil {
 		return nil, fmt.Errorf("sanitize claude oauth request: %w", err)
 	}
-	var doc map[string]any
+	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(sanitized, &doc); err != nil {
 		return nil, fmt.Errorf("decode claude messages body: %w", err)
 	}
@@ -95,9 +96,12 @@ func applyClaudeMessagesContract(body []byte, model string, stream bool) ([]byte
 		return nil, fmt.Errorf("claude messages body must be an object")
 	}
 	if model = strings.TrimSpace(model); model != "" {
-		doc["model"] = model
+		doc["model"], err = json.Marshal(model)
+		if err != nil {
+			return nil, err
+		}
 	}
-	doc["stream"] = stream
+	doc["stream"] = json.RawMessage(strconv.FormatBool(stream))
 	return json.Marshal(doc)
 }
 

@@ -1,6 +1,7 @@
 package clientruntime
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -100,8 +101,13 @@ func applyGeminiCLIContract(in Invocation) ([]byte, error) {
 
 func decodeGeminiEnvelopeSource(body []byte) (map[string]any, map[string]any, error) {
 	var source map[string]any
-	if err := json.Unmarshal(body, &source); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&source); err != nil {
 		return nil, nil, fmt.Errorf("decode Gemini request: %w", err)
+	}
+	if len(bytes.TrimSpace(body[decoder.InputOffset():])) != 0 {
+		return nil, nil, fmt.Errorf("unexpected data after Gemini request")
 	}
 	if source == nil {
 		return nil, nil, fmt.Errorf("gemini request body must be an object")

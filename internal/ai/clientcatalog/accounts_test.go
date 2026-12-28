@@ -295,3 +295,17 @@ func TestObservedCodexEffortsIntersectByID(t *testing.T) {
 		t.Fatal("unknown route advertised reasoning")
 	}
 }
+
+func TestCodexImageModalities(t *testing.T) {
+	for _, tc := range []struct {
+		mode any
+		want bool
+	}{
+		{"image", true}, {"image/png", true}, {" IMAGE/JPEG ", true}, {"image/*", true}, {"image/webp; q=1", true}, {"image/", false}, {"text/image", false}, {"image-data", false}, {"audio/mp3", false}, {123, false},
+	} {
+		got := observedCodexLimits(clientruntime.ModelCard{Capabilities: map[string]any{"input_modalities": []any{"text", tc.mode}}})
+		if got.ImageInput != tc.want {
+			t.Errorf("mode=%v got %t", tc.mode, got.ImageInput)
+		}
+	}
+}
