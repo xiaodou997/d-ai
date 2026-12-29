@@ -4,6 +4,8 @@ All notable changes to D-AI are documented in this file.
 
 ## [Unreleased]
 
+- 新增可独立安装的[蓝喵生图技能](docs/IMAGE_SKILL.md)。运行 `make image-skill` 生成安装包，支持 Agent 使用平台 API 密钥生成和编辑图片。
+
 ## [0.4.7] - 2026-12-28
 
 - 平台终端用户列表和租户用户详情新增「开通检查」。按所选分组和模型分别核对工作台对话、生图的授权、余额、套餐、价格及线路状态。只读取现有数据，不发起生成或激活套餐。本项沿用 schema 57。

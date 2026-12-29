@@ -50,6 +50,10 @@ db-recreate: ## 删除本地数据卷并用 init.sql 重建（会清空本地数
 
 # ---- 构建 ----
 
+.PHONY: image-skill
+image-skill: ## 生成可独立分发的蓝喵生图技能 ZIP
+	python3 scripts/package_image_skill.py
+
 build: frontend frontend-static embed database-artifacts legal-artifacts ## 构建静态 Portal、embed 二进制和发布附件
 	@echo "Building $(BINARY) v$(VERSION)..."
 	mkdir -p $(BUILD_DIR)

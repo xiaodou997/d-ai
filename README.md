@@ -125,6 +125,9 @@ make release-smoke DAI_RELEASE_SMOKE_PUBLIC_URL=https://portal.example.com DAI_R
 ## 构建
 
 ```bash
+# 独立打包蓝喵生图技能，生成 release/lanmiao-image-V2.zip
+make image-skill
+
 # 生成 release/dai，并附带数据库 SQL、许可证和第三方通知
 make build
 
@@ -137,6 +140,7 @@ make build-linux-amd64
 
 ## 文档
 
+- [蓝喵生图技能安装与配置](docs/IMAGE_SKILL.md)适用于支持技能和 Python 脚本的 Agent，使用平台 API 密钥生成或编辑图片。
 - [`docs/LANMIAO_PHASE1_DESIGN.md`](docs/LANMIAO_PHASE1_DESIGN.md)：蓝喵第一期页面、助手生命周期、数据权限与接口设计。
 - [`docs/implementation/lanmiao-phase1.md`](docs/implementation/lanmiao-phase1.md)：蓝喵第一期实施顺序、任务拆分和验收清单。
 - [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)：项目现状、已完成重构、剩余验收项和实施顺序。

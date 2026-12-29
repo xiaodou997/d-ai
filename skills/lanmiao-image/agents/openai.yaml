@@ -1,0 +1,4 @@
+interface:
+  display_name: "蓝喵生图"
+  short_description: "通过蓝喵 OpenAI Images 接口生成或编辑图片，保存到本地"
+  default_prompt: "用 $lanmiao-image 为我画一张水彩风格的海边灯塔，保存为正方形图片。"
