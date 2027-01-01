@@ -18,6 +18,12 @@ var (
 	ErrNoAccessibleGroup       = errors.New("no accessible group")
 )
 
+// ModelNotAllowedError deliberately carries no account, group, or model ID.
+// An explicit dispatch rule must take precedence over compatibility aliases.
+type ModelNotAllowedError struct{ MatchedRule bool }
+
+func (*ModelNotAllowedError) Error() string { return "model is not available to this caller" }
+
 // ResolveAccessibleGroups expands a tenant-owned group catalog for one runtime
 // subject. End users see groups marked default-visible or explicitly bound to
 // them; binding existence is the authorization and a multiplier override
@@ -169,6 +175,7 @@ func (s *Service) ResolveDispatch(
 
 	out := make([]DispatchResolution, 0, len(groups))
 	acceptedSurface := false
+	deniedRule := false
 	for _, item := range groups {
 		clientSurfaces := dispatchData.ClientSurfaces[item.Group.ID]
 		accepted, allowProtocolConversion := ResolveGroupClientSurfacePolicy(clientSurfaces, clientSurface, item.Group.AllowProtocolConversion)
@@ -187,6 +194,7 @@ func (s *Service) ResolveDispatch(
 			resolvedModelID = matchedRule.TargetModelID
 		}
 		if len(subject.AllowedModels) > 0 && !containsString(subject.AllowedModels, resolvedModelID) {
+			deniedRule = deniedRule || matchedRule != nil
 			continue
 		}
 
@@ -203,6 +211,9 @@ func (s *Service) ResolveDispatch(
 	}
 	if len(groups) > 0 && !acceptedSurface {
 		return nil, ErrClientSurfaceNotAllowed
+	}
+	if len(out) == 0 && acceptedSurface && len(subject.AllowedModels) > 0 {
+		return nil, &ModelNotAllowedError{MatchedRule: deniedRule}
 	}
 
 	return out, nil

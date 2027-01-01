@@ -271,6 +271,11 @@ func ClassifyResponse(status int, headers http.Header, body string, err error) O
 		return out
 	}
 	if status == http.StatusTooManyRequests {
+		// A structured model rejection does not exhaust unrelated models.
+		// Explicit quota and capacity signals above still take precedence.
+		if modelUnavailableCode(out.ErrorCode) {
+			out.Status, out.RetryAt = ResultModelError, 0
+		}
 		return out
 	}
 	modelError := strings.Contains(code, "model_not_found") || strings.Contains(code, "model_not_available") || strings.Contains(code, "model_access") || strings.Contains(code, "unsupported_model") || strings.Contains(code, "insufficient_quota")
@@ -286,4 +291,13 @@ func ClassifyResponse(status int, headers http.Header, body string, err error) O
 		out.Status = ResultUnauthorized
 	}
 	return out
+}
+
+func modelUnavailableCode(code string) bool {
+	switch code {
+	case "model_not_found", "model_access_denied", "unsupported_model":
+		return true
+	default:
+		return false
+	}
 }

@@ -449,6 +449,8 @@ func mapServiceError(err error) error {
 		return httpx.ErrForbidden.WithDetail("no group is accessible to this caller").WithCause(err)
 	case errors.Is(err, commercial.ErrClientSurfaceNotAllowed):
 		return httpx.ErrForbidden.WithDetail("this API endpoint is not enabled for the group").WithCause(err)
+	case coreruntime.IsModelUnavailable(err):
+		return httpx.New("model_not_found", http.StatusNotFound, "Not Found").WithDetail("requested model is not available").WithCause(err)
 	case errors.Is(err, coreruntime.ErrNoDispatchOption), errors.Is(err, coreruntime.ErrNoRouteCandidates):
 		return httpx.New("no_available_route", http.StatusServiceUnavailable, "Service Unavailable").
 			WithDetail("no available upstream route for this request").

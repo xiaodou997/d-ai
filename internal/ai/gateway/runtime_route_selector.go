@@ -14,6 +14,7 @@ import (
 	"xiaodou/dai/internal/ai/commercial"
 	coreidentity "xiaodou/dai/internal/ai/core/identity"
 	coreruntime "xiaodou/dai/internal/ai/core/runtime"
+	"xiaodou/dai/internal/ai/core/surface"
 	coreupstream "xiaodou/dai/internal/ai/core/upstream"
 	"xiaodou/dai/internal/ai/domain"
 	"xiaodou/dai/internal/ai/runtimecompat"
@@ -80,6 +81,9 @@ func (s *RuntimeRouteSelector) SelectCandidates(ctx context.Context, req *servin
 		req.SubscriptionGroupQuotaDebitMultipliers = nil
 		planReq.AllowedGroupIDs = nil
 		plan, err = s.planner.Resolve(ctx, *subject, planReq)
+	}
+	if err != nil && req.ClientProtocol == domain.ProtocolAnthropicMessages && req.CapabilityType == domain.CapabilityChat && req.ClientPath == "/v1/messages" {
+		plan, err = s.resolveMessagesAlias(ctx, *subject, planReq, err)
 	}
 	if err != nil {
 		var noRoute *coreruntime.NoRouteError
@@ -248,8 +252,8 @@ func plannedCandidate(planned coreruntime.PlannedTarget, req coreruntime.Request
 
 // logRouteFailure records why a request could not be routed.
 //
-// The client only ever sees "no available upstream route" — a deliberately
-// vague 503, since the reasons name internal groups, targets and credentials.
+// The client sees only a safe error category, never the internal groups,
+// targets, and credentials named by the rejection details.
 // That leaves the server as the only place the actual cause can live, and until
 // this existed there was none: a mismatched secret master key silently
 // dropped every candidate and produced no log line at all.
@@ -275,12 +279,52 @@ func (s *RuntimeRouteSelector) logRouteFailure(req *serving.Request, subject *co
 		zap.Int("rejected_targets", len(noRoute.Rejections)))...)
 }
 
+// Exact bindings win. On a pure miss, try the Messages context suffix once,
+// through the same authorization, subscription and pricing model resolution.
+// No provider request has been made, and the original request stays auditable.
+func (s *RuntimeRouteSelector) resolveMessagesAlias(ctx context.Context, subject coreidentity.Subject, req coreruntime.Request, original error) (coreruntime.RoutePlan, error) {
+	var denied *commercial.ModelNotAllowedError
+	if !coreruntime.IsModelUnavailable(original) || (errors.As(original, &denied) && denied.MatchedRule) {
+		return coreruntime.RoutePlan{}, original
+	}
+	name := strings.TrimSpace(req.RequestedModel)
+	base := name
+	for len(base) >= 4 && strings.EqualFold(base[len(base)-4:], "[1m]") {
+		base = strings.TrimSpace(base[:len(base)-4])
+	}
+	if base == "" || base == name {
+		return coreruntime.RoutePlan{}, original
+	}
+	req.RequestedModel, req.ResolvedModelID = base, base
+	plan, err := s.planner.Resolve(ctx, subject, req)
+	if errors.Is(err, coreruntime.ErrNoAllowedGroup) {
+		return coreruntime.RoutePlan{}, original
+	}
+	if err != nil {
+		return coreruntime.RoutePlan{}, err
+	}
+	var compatible []coreruntime.PlannedTarget
+	for _, target := range plan.Candidates {
+		wire := target.Binding.ModelBinding.RequestSurface
+		if target.Group.Group.AllowProtocolConversion && (wire == surface.OpenAIChat || wire == surface.OpenAIResponses) {
+			compatible = append(compatible, target)
+		}
+	}
+	if len(compatible) == 0 {
+		return coreruntime.RoutePlan{}, original
+	}
+	plan.Candidates = compatible
+	return plan, nil
+}
+
 func routePlanningError(err error) error {
 	switch {
 	case errors.Is(err, commercial.ErrNoAccessibleGroup):
 		return &serving.APIError{Status: http.StatusForbidden, Code: "no_accessible_group", Message: "no group is accessible to this caller"}
 	case errors.Is(err, commercial.ErrClientSurfaceNotAllowed):
 		return &serving.APIError{Status: http.StatusForbidden, Code: "endpoint_not_allowed", Message: "this API endpoint is not enabled for the accessible groups"}
+	case coreruntime.IsModelUnavailable(err):
+		return &serving.APIError{Status: http.StatusNotFound, Code: "model_not_found", Message: "Requested model is not available."}
 	case errors.Is(err, coreruntime.ErrNoDispatchOption), errors.Is(err, coreruntime.ErrNoRouteCandidates):
 		return &serving.APIError{Status: http.StatusServiceUnavailable, Code: "no_available_route", Message: "no available upstream route for this request"}
 	default:

@@ -362,8 +362,15 @@ func (s *ExecuteStep) Execute(ctx context.Context, req *Request) error {
 		return apiError(http.StatusBadGateway, req.ErrorCode, req.ErrorMessage)
 	}
 	allProbeBlocked := len(req.Attempts) > 0
+	allModelRejected := len(req.SkippedAttempts) == 0 && len(req.PlanningSkipped) == 0
 	for _, attempt := range req.Attempts {
+		allModelRejected = allModelRejected && attempt.Outcome == ResultModelError &&
+			attempt.HTTPStatus >= 400 && attempt.HTTPStatus < 500 && modelUnavailableCode(attempt.UpstreamErrorCode)
 		allProbeBlocked = allProbeBlocked && attempt.UpstreamErrorCode == upstreamcompat.ProbeBlockedCode
+	}
+	if allModelRejected {
+		req.ErrorCode, req.ErrorMessage = "model_not_found", "Requested model is not available."
+		return apiError(http.StatusNotFound, req.ErrorCode, req.ErrorMessage)
 	}
 	if allProbeBlocked {
 		req.ErrorCode = upstreamcompat.ProbeBlockedCode

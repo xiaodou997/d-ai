@@ -2,6 +2,7 @@ package serving
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
@@ -592,6 +593,21 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 		req.ErrorMessage = truncateValidUTF8(errBody, 1024)
 		req.FailedStep = "execute"
 		req.InternalErrorDetail = RedactInternalErrorDetail(errBody)
+		if status == http.StatusBadRequest {
+			// ClassifyResponse can fall back to error.type or error.status;
+			// public parameter hints require a literal JSON error.code string.
+			var envelope struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if json.Unmarshal([]byte(errBody), &envelope) == nil {
+				if msg := domain.PublicParameterMessage(envelope.Error.Code); msg != "" {
+					req.ErrorCode, req.ErrorMessage = envelope.Error.Code, msg
+					return attemptResult{finished: true, finalErr: apiError(status, req.ErrorCode, msg)}
+				}
+			}
+		}
 		return attemptResult{
 			finished: true,
 			finalErr: apiError(upstreamStatusToGateway(status), "upstream_error",

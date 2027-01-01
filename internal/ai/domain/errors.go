@@ -167,3 +167,20 @@ func (e *GroupRoutePolicyConflictError) Error() string {
 }
 
 func (e *GroupRoutePolicyConflictError) Is(target error) bool { return target == ErrConflict }
+
+// PublicParameterMessage is an exact allowlist. Never expose an upstream
+// message, field path, or arbitrary upstream identifier as a client hint.
+func PublicParameterMessage(code string) string {
+	switch code {
+	case "unsupported_parameter":
+		return "The model does not support a requested parameter."
+	case "invalid_function_parameters":
+		return "Check the function parameter schema."
+	case "context_length_exceeded":
+		return "The request exceeds the model context length."
+	case "invalid_parameter":
+		return "Check the request parameters."
+	default:
+		return ""
+	}
+}

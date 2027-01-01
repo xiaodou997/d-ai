@@ -20,8 +20,7 @@ var ErrNoAllowedGroup = errors.New("no allowed group in dispatch plan")
 // operators have nothing to go on. The rejection reasons are computed anyway
 // (see Resolver.inspect); this type just stops them from being thrown away.
 //
-// It unwraps to ErrNoRouteCandidates, so existing errors.Is checks and the
-// client-facing error mapping are unaffected.
+// It unwraps to ErrNoRouteCandidates for generic availability checks.
 type NoRouteError struct {
 	Rejections []RejectedTarget
 }
@@ -29,6 +28,25 @@ type NoRouteError struct {
 func (e *NoRouteError) Error() string { return ErrNoRouteCandidates.Error() }
 
 func (e *NoRouteError) Unwrap() error { return ErrNoRouteCandidates }
+
+// Only an explicit model restriction or unanimous missing binding is a model
+// miss. A missing credential, disabled target, or mixed verdict stays transient.
+func IsModelUnavailable(err error) bool {
+	var denied *commercial.ModelNotAllowedError
+	if errors.As(err, &denied) {
+		return true
+	}
+	var noRoute *NoRouteError
+	if !errors.As(err, &noRoute) || len(noRoute.Rejections) == 0 {
+		return false
+	}
+	for _, r := range noRoute.Rejections {
+		if r.Code != RejectionModelBindingMissing || r.MatchedRule != nil {
+			return false
+		}
+	}
+	return true
+}
 
 // Resolver is the first runtime-kernel execution-preparation service. It takes
 // a request through commercial planning and resolves all usable upstream
