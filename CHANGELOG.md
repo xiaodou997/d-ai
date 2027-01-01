@@ -4,6 +4,9 @@ All notable changes to D-AI are documented in this file.
 
 ## [Unreleased]
 
+- 修复 Gemini 中间图和预览重复计量，按候选保留独立图片；文件引用不直接计费。Claude 与 Gemini 互转保留工具失败标记。
+- 兼容 Messages 模型尾部 `[1m]`，区分模型不可用（404）、线路故障（503）与真实限流（429），保留安全的参数错误码。详见 [Sub2API 0.2.34 对照与回归](docs/SUB2API_0.2.34_REVIEW.md)。
+
 - 新增可独立安装的[蓝喵生图技能](docs/IMAGE_SKILL.md)。运行 `make image-skill` 生成安装包，支持 Agent 使用平台 API 密钥生成和编辑图片。
 
 ## [0.4.7] - 2026-12-28
