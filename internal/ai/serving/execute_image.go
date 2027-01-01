@@ -12,6 +12,8 @@ import (
 	"xiaodou/dai/internal/ai/egress"
 )
 
+var errNoGeminiImageBytes = errors.New("no final image data available for conversion")
+
 func (s *ExecuteStep) executeImageRelay(dc *deadlineController, req *Request, resp *UpstreamResponse, w http.ResponseWriter, startTime time.Time) error {
 	if s.Bridge == nil {
 		return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode,
@@ -71,6 +73,11 @@ func (s *ExecuteStep) executeImageRelay(dc *deadlineController, req *Request, re
 	fillEstimatedUsage(req, len(providerBody))
 
 	observeMediaOutput(req, providerBody)
+	// A native Gemini client can consume a file reference. An OpenAI image
+	// client needs a deliverable image, not a fabricated URL or a second run.
+	if req.Candidate.Protocol == domain.ProtocolGeminiGenerate && req.ClientProtocol == domain.ProtocolOpenAIImages && !req.MediaUsageConfirmed {
+		return &precommitError{local: true, cause: errNoGeminiImageBytes, httpStatus: resp.StatusCode, message: errNoGeminiImageBytes.Error()}
+	}
 
 	// Translate provider → client (passthrough when the protocols match, since
 	// the image response bridge only defines cross-surface conversions).

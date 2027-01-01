@@ -531,6 +531,11 @@ func (s *ExecuteStep) runAttempt(parentCtx context.Context, req *Request, cand *
 				req.ErrorCode, req.ErrorMessage = "upstream_error", pre.message
 				return attemptResult{finished: true, finalErr: apiError(http.StatusBadGateway, req.ErrorCode, req.ErrorMessage)}
 			}
+			if errors.Is(pre, errNoGeminiImageBytes) {
+				req.RequestStatus, req.HTTPStatus, req.FailedStep = domain.RequestFailed, http.StatusBadGateway, "execute"
+				req.ErrorCode, req.ErrorMessage = "image_output_unavailable", errNoGeminiImageBytes.Error()
+				return attemptResult{finished: true, finalErr: apiError(req.HTTPStatus, req.ErrorCode, req.ErrorMessage)}
+			}
 			if req.CapabilityType == domain.CapabilityImage && !payloadIsError(req.UpstreamResponseBody) {
 				return finishAmbiguousImageTimeout(req, "image generation timed out while the upstream may still be processing it")
 			}

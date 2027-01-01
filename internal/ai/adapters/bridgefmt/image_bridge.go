@@ -192,15 +192,16 @@ func aggregateOpenAIImageStreamBody(_ *serving.Request, rawBody []byte) ([]byte,
 }
 
 func aggregateGeminiImageStreamBody(_ *serving.Request, rawBody []byte) ([]byte, error) {
-	var (
-		responseID string
-		model      string
-		usage      any
-		reason     string
-		text       string
-		images     []map[string]any
-		seenB64    = map[string]bool{}
-	)
+	// Candidate indices, not the stream as a whole, scope cumulative snapshots.
+	type candidate struct {
+		index        int64
+		reason, text string
+		parts        []map[string]any
+		seen         map[formats.GeminiOutputImage]bool
+	}
+	byIndex := map[int64]*candidate{}
+	var ordered []*candidate
+	out := map[string]any{}
 	for _, block := range splitSSEBlocks(rawBody) {
 		_, payload, ok := parseSSEBlock(block)
 		if !ok {
@@ -210,91 +211,81 @@ func aggregateGeminiImageStreamBody(_ *serving.Request, rawBody []byte) ([]byte,
 		if err != nil || doc == nil {
 			continue
 		}
-		if s, ok := textValue(doc["responseId"]); ok && strings.TrimSpace(s) != "" {
-			responseID = strings.TrimSpace(s)
-		}
-		if s, ok := textValue(doc["modelVersion"]); ok && strings.TrimSpace(s) != "" {
-			model = strings.TrimSpace(s)
+		for _, k := range []string{"responseId", "modelVersion"} {
+			if v, ok := textValue(doc[k]); ok && strings.TrimSpace(v) != "" {
+				out[k] = strings.TrimSpace(v)
+			}
 		}
 		if v := doc["usageMetadata"]; v != nil {
-			usage = v
+			out["usageMetadata"] = v
 		}
-		if s, ok := textValue(doc["finishReason"]); ok && strings.TrimSpace(s) != "" {
-			reason = strings.TrimSpace(s)
+		candidates, _ := doc["candidates"].([]any)
+		for pos, v := range candidates {
+			cand, ok := v.(map[string]any)
+			if !ok {
+				continue
+			}
+			index, ok := integerFromAny(cand["index"])
+			if !ok || index < 0 {
+				index = int64(pos)
+			}
+			dst := byIndex[index]
+			if dst == nil {
+				dst = &candidate{index: index, seen: make(map[formats.GeminiOutputImage]bool)}
+				byIndex[index] = dst
+				ordered = append(ordered, dst)
+			}
+			if r := strings.TrimSpace(textFromAny(cand["finishReason"])); r != "" {
+				dst.reason = r
+			}
+			content, _ := cand["content"].(map[string]any)
+			parts, _ := content["parts"].([]any)
+			for _, raw := range parts {
+				part, _ := raw.(map[string]any)
+				if part["thought"] == true {
+					continue
+				}
+				if text, ok := textValue(part["text"]); ok && strings.TrimSpace(text) != "" {
+					dst.text = strings.TrimSpace(text)
+				}
+				image, ok := formats.GeminiFinalImage(part)
+				if !ok || dst.seen[image] {
+					continue
+				}
+				dst.seen[image] = true
+				if image.Data != "" {
+					dst.parts = append(dst.parts, map[string]any{"inlineData": map[string]any{"mimeType": image.MIME, "data": image.Data}})
+				} else {
+					dst.parts = append(dst.parts, map[string]any{"fileData": map[string]any{"mimeType": image.MIME, "fileUri": image.FileURI}})
+				}
+			}
 		}
-		candidates, ok := doc["candidates"].([]any)
-		if !ok {
+		if r := strings.TrimSpace(textFromAny(doc["finishReason"])); r != "" {
+			for _, dst := range ordered {
+				if dst.reason == "" {
+					dst.reason = r
+				}
+			}
+		}
+	}
+	var result []map[string]any
+	for _, dst := range ordered {
+		if len(dst.parts) == 0 {
 			continue
 		}
-		for _, candValue := range candidates {
-			cand, ok := candValue.(map[string]any)
-			if !ok {
-				continue
-			}
-			if s, ok := textValue(cand["finishReason"]); ok && strings.TrimSpace(s) != "" {
-				reason = strings.TrimSpace(s)
-			}
-			content, ok := cand["content"].(map[string]any)
-			if !ok {
-				continue
-			}
-			parts, ok := content["parts"].([]any)
-			if !ok {
-				continue
-			}
-			for _, partValue := range parts {
-				part, ok := partValue.(map[string]any)
-				if !ok {
-					continue
-				}
-				if partText, ok := textValue(part["text"]); ok && strings.TrimSpace(partText) != "" {
-					text = strings.TrimSpace(partText)
-				}
-				mimeType, b64, ok := geminiInlineImage(part)
-				if !ok {
-					continue
-				}
-				if seenB64[b64] {
-					continue
-				}
-				images = append(images, map[string]any{
-					"inlineData": map[string]any{
-						"mimeType": mimeType,
-						"data":     b64,
-					},
-				})
-				seenB64[b64] = true
-			}
+		if dst.text != "" {
+			dst.parts = append([]map[string]any{{"text": dst.text}}, dst.parts...)
 		}
+		cand := map[string]any{"index": dst.index, "content": map[string]any{"role": "model", "parts": dst.parts}}
+		if dst.reason != "" {
+			cand["finishReason"] = dst.reason
+		}
+		result = append(result, cand)
 	}
-	if len(images) == 0 {
+	if len(result) == 0 {
 		return nil, fmt.Errorf("bridgefmt: gemini image stream contains no images")
 	}
-	parts := make([]map[string]any, 0, len(images)+1)
-	if text != "" {
-		parts = append(parts, map[string]any{"text": text})
-	}
-	parts = append(parts, images...)
-	out := map[string]any{
-		"candidates": []any{
-			map[string]any{
-				"index":   0,
-				"content": map[string]any{"role": "model", "parts": parts},
-			},
-		},
-	}
-	if responseID != "" {
-		out["responseId"] = responseID
-	}
-	if model != "" {
-		out["modelVersion"] = model
-	}
-	if reason != "" {
-		out["candidates"].([]any)[0].(map[string]any)["finishReason"] = reason
-	}
-	if usage != nil {
-		out["usageMetadata"] = usage
-	}
+	out["candidates"] = result
 	return json.Marshal(out)
 }
 
@@ -497,24 +488,29 @@ func buildOpenAIImageResponseFromGemini(env corebridge.ResponseEnvelope, body []
 		created = time.Now().Unix()
 	}
 	data := make([]map[string]any, 0, 4)
-	var revisedPrompt string
 	if candidates, ok := doc["candidates"].([]any); ok {
 		for _, candidateValue := range candidates {
 			candidate, _ := candidateValue.(map[string]any)
 			content, _ := candidate["content"].(map[string]any)
 			parts, _ := content["parts"].([]any)
+			var revisedPrompt string
+			seen := map[string]bool{}
 			for _, partValue := range parts {
 				part, _ := partValue.(map[string]any)
+				if part["thought"] == true {
+					continue
+				}
 				if text, ok := textValue(part["text"]); ok {
 					revisedPrompt = text
 				}
-				mimeType, b64, ok := geminiInlineImage(part)
-				if !ok {
+				image, ok := formats.GeminiFinalImage(part)
+				if !ok || image.Data == "" || seen[image.Data] {
 					continue
 				}
+				seen[image.Data] = true
 				item := map[string]any{
-					"b64_json":      b64,
-					"output_format": outputFormatFromMimeType(mimeType),
+					"b64_json":      image.Data,
+					"output_format": outputFormatFromMimeType(image.MIME),
 				}
 				if revisedPrompt != "" {
 					item["revised_prompt"] = revisedPrompt

@@ -2,8 +2,9 @@ package serving
 
 import (
 	"encoding/json"
-	"strings"
+
 	"xiaodou/dai/internal/ai/domain"
+	"xiaodou/dai/internal/ai/formats"
 )
 
 // Only output-bearing protocol fields establish media quantity. Echoed request
@@ -15,6 +16,13 @@ func observeMediaOutput(req *Request, body []byte) {
 	var root map[string]any
 	if json.Unmarshal(body, &root) != nil {
 		return
+	}
+	if req.CapabilityType == domain.CapabilityImage {
+		if candidates, ok := root["candidates"].([]any); ok {
+			req.TokenUsage.ImageCount = formats.GeminiFinalImageCount(candidates)
+			req.MediaUsageConfirmed = req.TokenUsage.ImageCount > 0
+			return
+		}
 	}
 	images := 0
 	seconds := 0.0
@@ -35,12 +43,6 @@ func observeMediaOutput(req *Request, body []byte) {
 				if output && (text(x, "b64_json") != "" || text(x, "url") != "") {
 					images++
 					return
-				}
-				for _, k := range []string{"inlineData", "inline_data"} {
-					if m, ok := x[k].(map[string]any); ok && text(m, "data") != "" && (strings.HasPrefix(text(m, "mimeType"), "image/") || strings.HasPrefix(text(m, "mime_type"), "image/")) {
-						images++
-						return
-					}
 				}
 			} else if output && (text(x, "url") != "" || text(x, "uri") != "" || text(x, "video_url") != "") {
 				for _, k := range []string{"duration_seconds", "duration", "seconds"} {
