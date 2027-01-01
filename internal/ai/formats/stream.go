@@ -50,6 +50,7 @@ type StreamFrame struct {
 	Arguments string
 	// tool result
 	ToolUseID string
+	IsError   bool
 	Content   string
 	// finish — FinishReason 用 OpenAI 口径（stop/length/tool_calls/content_filter）
 	FinishReason string

@@ -313,14 +313,8 @@ func geminiPartToBlock(raw json.RawMessage, index int) (ContentBlock, bool) {
 		if len(respVal) == 0 {
 			respVal = json.RawMessage("{}")
 		}
-		// 若 response 是对象且含 result，取 result；否则整体作为 output
-		output := respVal
-		if rObj, ok := decodeObject(respVal); ok {
-			if r := field(rObj, "result"); r != nil {
-				output = r
-			}
-		}
-		return ContentBlock{Kind: BlockToolResult, ToolUseID: toolUseID, Name: name,
+		output, failed := geminiToolOutput(respVal)
+		return ContentBlock{Kind: BlockToolResult, ToolUseID: toolUseID, Name: name, IsError: failed,
 			Output: output, HasOutput: true, ContentText: toolOutputText(output), HasContentText: true,
 			Extensions: collectExtensions(obj, "gemini", "functionResponse", "function_response")}, true
 	}
@@ -375,6 +369,7 @@ func geminiSystemInstruction(req *Request) map[string]any {
 }
 
 func canonicalMessagesToGeminiContents(messages []Message) []json.RawMessage {
+	names := make(map[string]string)
 	var out []json.RawMessage
 	for i := range messages {
 		msg := &messages[i]
@@ -389,6 +384,13 @@ func canonicalMessagesToGeminiContents(messages []Message) []json.RawMessage {
 		}
 		var parts []json.RawMessage
 		for _, b := range msg.Content {
+			// Claude carries the name on the matching tool_use, not the result.
+			if b.Kind == BlockToolUse && b.ID != "" {
+				names[b.ID] = b.Name
+			}
+			if b.Kind == BlockToolResult && b.Name == "" {
+				b.Name = names[b.ToolUseID]
+			}
 			if p, ok := canonicalBlockToGeminiPart(b); ok {
 				parts = append(parts, p)
 			}
@@ -480,14 +482,39 @@ func geminiFunctionArgs(input json.RawMessage) json.RawMessage {
 	return mustRaw(map[string]any{"value": input})
 }
 
-func geminiFunctionResponse(b ContentBlock) json.RawMessage {
-	if b.HasOutput && len(b.Output) > 0 {
-		if obj, ok := decodeObject(b.Output); ok {
-			return mustRaw(obj)
+// Preserve the error envelope for clients without a separate failure flag.
+// Only a structured, non-empty top-level error signals failure.
+func geminiToolOutput(raw json.RawMessage) (json.RawMessage, bool) {
+	if obj, ok := decodeObject(raw); ok {
+		if objErrorFieldIsPresent(obj) {
+			return raw, true
 		}
-		return mustRaw(map[string]any{"result": b.Output})
+		if result := field(obj, "result"); result != nil {
+			return result, false
+		}
+		if output := field(obj, "output"); len(obj) == 1 && output != nil {
+			return output, false
+		}
 	}
-	return mustRaw(map[string]any{"result": b.ContentText})
+	return raw, false
+}
+
+func geminiFunctionResponse(b ContentBlock) json.RawMessage {
+	output := b.Output
+	if !b.HasOutput || len(output) == 0 {
+		output = rawString(b.ContentText)
+	}
+	if b.IsError {
+		if !ErrorFieldIsPresent(output) || strings.TrimSpace(toolOutputText(output)) == "" {
+			output = rawString("Tool execution failed")
+		}
+		return mustRaw(map[string]any{"error": output})
+	}
+	// A successful tool may itself return a business field named "error".
+	if obj, ok := decodeObject(output); ok && !objErrorFieldIsPresent(obj) {
+		return output
+	}
+	return mustRaw(map[string]any{"result": output})
 }
 
 func compactGeminiContents(contents []json.RawMessage) []json.RawMessage {

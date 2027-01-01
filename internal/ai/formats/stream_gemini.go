@@ -169,7 +169,8 @@ func (p *geminiProvider) handlePart(index int, raw json.RawMessage, out *[]Strea
 			toolUseID = generatedToolCallID(index)
 		}
 		name := trimmed(getStr(fr, "name"))
-		content := geminiStreamFunctionResponseContent(field(fr, "response"))
+		value, failed := geminiToolOutput(field(fr, "response"))
+		content := toolOutputText(value)
 		st := p.toolResults[index]
 		if st == nil {
 			st = &geminiStreamToolResultState{}
@@ -183,7 +184,7 @@ func (p *geminiProvider) handlePart(index int, raw json.RawMessage, out *[]Strea
 			st.emitted = true
 			st.content += delta
 			*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvToolResultDelta,
-				ToolIndex: index, ToolUseID: toolUseID, Name: name, Content: delta})
+				ToolIndex: index, ToolUseID: toolUseID, Name: name, Content: delta, IsError: failed})
 		}
 		return
 	}
@@ -275,21 +276,6 @@ func geminiStreamPartText(part map[string]json.RawMessage) (string, bool) {
 		return "```output\n" + getStr(res, "output") + "\n```", true
 	}
 	return "", false
-}
-
-// geminiStreamFunctionResponseContent 把 functionResponse.response 折叠成内容字符串
-// （对象取 result 否则整体；其余值直出），对照 Aether gemini_function_response_content。
-func geminiStreamFunctionResponseContent(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	if obj, ok := decodeObject(raw); ok {
-		if r := field(obj, "result"); r != nil {
-			return compactJSON(r)
-		}
-		return compactJSON(raw)
-	}
-	return compactJSON(raw)
 }
 
 // geminiStreamFinishReason 把 Gemini finishReason 映射为 OpenAI 口径。
@@ -428,7 +414,7 @@ func (e *geminiEmitter) Emit(frame StreamFrame) ([]byte, error) {
 		st.emitted = true
 		return e.emitCandidate([]any{geminiToolCallPart(frame.ToolIndex, st)}, "", false, nil), nil
 	case EvToolResultDelta:
-		return e.emitCandidate([]any{geminiFunctionResponsePart(frame.ToolUseID, frame.Name, frame.Content)}, "", false, nil), nil
+		return e.emitCandidate([]any{geminiFunctionResponsePart(frame)}, "", false, nil), nil
 	case EvFinish:
 		if e.finished {
 			return nil, nil
@@ -467,20 +453,24 @@ func geminiToolCallPart(index int, st *geminiEmitterToolState) map[string]any {
 	return map[string]any{"functionCall": map[string]any{"id": callID, "name": name, "args": args}}
 }
 
-func geminiFunctionResponsePart(toolUseID, name, content string) map[string]any {
-	n := trimmed(name)
+func geminiFunctionResponsePart(frame StreamFrame) map[string]any {
+	n := trimmed(frame.Name)
 	if n == "" {
 		n = "unknown"
 	}
+	response := geminiStreamFunctionResponseValue(frame.Content)
+	if frame.IsError {
+		response = geminiFunctionResponse(ContentBlock{IsError: true, ContentText: frame.Content})
+	}
 	return map[string]any{"functionResponse": map[string]any{
-		"id": toolUseID, "name": n, "response": geminiStreamFunctionResponseValue(content)}}
+		"id": frame.ToolUseID, "name": n, "response": response}}
 }
 
 func geminiStreamFunctionResponseValue(content string) any {
 	if trimmed(content) == "" {
 		return map[string]any{}
 	}
-	if obj, ok := decodeObject(json.RawMessage(content)); ok {
+	if obj, ok := decodeObject(json.RawMessage(content)); ok && !objErrorFieldIsPresent(obj) {
 		return rawObjToAny(obj)
 	}
 	if json.Valid([]byte(content)) {

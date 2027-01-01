@@ -150,6 +150,11 @@ func (p *claudeProvider) handleBlockStart(obj map[string]json.RawMessage, out *[
 			p.ensureStarted(out)
 			*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvTextDelta, Text: text})
 		}
+	case "tool_result":
+		p.ensureStarted(out)
+		failed, _ := asBool(field(block, "is_error"))
+		*out = append(*out, StreamFrame{ID: id, Model: model, Event: EvToolResultDelta,
+			ToolIndex: index, ToolUseID: getStr(block, "tool_use_id"), Name: getStr(block, "name"), IsError: failed, Content: toolOutputText(field(block, "content"))})
 	case "tool_use":
 		p.ensureStarted(out)
 		st := p.tool(index)
@@ -419,6 +424,12 @@ func (e *claudeEmitter) emitToolResult(frame StreamFrame) []byte {
 	idx := e.nextBlockIndex
 	e.nextBlockIndex++
 	cb := map[string]any{"type": "tool_result", "tool_use_id": frame.ToolUseID, "content": frame.Content}
+	if frame.IsError {
+		cb["is_error"] = true
+		if obj, ok := decodeObject(json.RawMessage(frame.Content)); ok && objErrorFieldIsPresent(obj) {
+			cb["content"] = toolOutputText(field(obj, "error"))
+		}
+	}
 	if frame.Name != "" {
 		cb["name"] = frame.Name
 	}

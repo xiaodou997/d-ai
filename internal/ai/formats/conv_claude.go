@@ -499,6 +499,11 @@ func canonicalBlockToClaude(b ContentBlock, role Role) (json.RawMessage, bool) {
 		} else {
 			content = b.ContentText
 		}
+		if b.IsError && b.HasOutput {
+			if obj, ok := decodeObject(b.Output); ok && objErrorFieldIsPresent(obj) {
+				content = toolOutputText(field(obj, "error"))
+			}
+		}
 		out := map[string]any{"type": "tool_result", "tool_use_id": b.ToolUseID,
 			"content": content, "is_error": b.IsError}
 		emitExtensions(out, b.Extensions, "claude")
