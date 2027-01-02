@@ -230,3 +230,30 @@ func TestParseImageBillingMetaUsesRequestedOutputCount(t *testing.T) {
 		t.Fatalf("Gemini billing meta = (%d, %q)", count, size)
 	}
 }
+
+func TestImageRouteMetadataMatchesTheWireRequest(t *testing.T) {
+	for _, body := range []string{
+		`{"generationConfig":{"candidateCount":2,"imageConfig":{"imageSize":"2K"}}}`,
+		`{"generation_config":{"candidate_count":2,"image_config":{"image_size":"2K"}}}`,
+		`{"generationConfig":{"candidate_count":2,"image_config":{"imageSize":"2K"}}}`,
+	} {
+		n, size := parseImageBillingMeta([]byte(body), "application/json")
+		if n != 2 || size != "2K" {
+			t.Fatalf("got %d / %q for %s", n, size, body)
+		}
+	}
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for k, v := range map[string]string{"n": "2", "size": "2048x2048"} {
+		if err := w.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n, size := parseImageBillingMeta(buf.Bytes(), w.FormDataContentType())
+	if n != 2 || size != "2048x2048" {
+		t.Fatalf("multipart got %d / %q", n, size)
+	}
+}

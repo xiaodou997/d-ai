@@ -320,24 +320,43 @@ func parseImageBillingMeta(body []byte, contentType string) (count int, size str
 		}
 		return count, fields["size"]
 	}
+	// Match the accepted Gemini spelling variants on the request path.
+	// Preserve native size hints; do not infer pixels or an OpenAI price tier.
+	type imageConfig struct {
+		Size      string `json:"imageSize"`
+		SizeSnake string `json:"image_size"`
+	}
+	type generationConfig struct {
+		imageConfig
+		Count      int         `json:"candidateCount"`
+		CountSnake int         `json:"candidate_count"`
+		Image      imageConfig `json:"imageConfig"`
+		ImageSnake imageConfig `json:"image_config"`
+	}
 	var meta struct {
-		N                int    `json:"n"`
-		Size             string `json:"size"`
-		GenerationConfig struct {
-			CandidateCount int    `json:"candidateCount"`
-			ImageSize      string `json:"imageSize"`
-		} `json:"generationConfig"`
+		N               int               `json:"n"`
+		Size            string            `json:"size"`
+		Generation      *generationConfig `json:"generationConfig"`
+		GenerationSnake *generationConfig `json:"generation_config"`
 	}
 	_ = json.Unmarshal(body, &meta)
+	cfg := meta.Generation
+	if cfg == nil {
+		cfg = meta.GenerationSnake
+	}
 	if validOpenAIImageCount(meta.N) {
 		count = meta.N
-	} else if validOpenAIImageCount(meta.GenerationConfig.CandidateCount) {
-		count = meta.GenerationConfig.CandidateCount
+	} else if cfg != nil {
+		if validOpenAIImageCount(cfg.Count) {
+			count = cfg.Count
+		} else if validOpenAIImageCount(cfg.CountSnake) {
+			count = cfg.CountSnake
+		}
 	}
-	if meta.Size == "" {
-		meta.Size = meta.GenerationConfig.ImageSize
+	if meta.Size != "" || cfg == nil {
+		return count, meta.Size
 	}
-	return count, meta.Size
+	return count, firstNonEmptyRuntime(cfg.Size, cfg.SizeSnake, cfg.Image.Size, cfg.Image.SizeSnake, cfg.ImageSnake.Size, cfg.ImageSnake.SizeSnake)
 }
 
 func writePipelineErrorByProtocol(w http.ResponseWriter, clientProto domain.UpstreamProtocol, err error) {

@@ -639,40 +639,61 @@ func lookupResolutionUSD(prices []domain.ResolutionUSDPrice, defaultPrice float6
 // estimateRouteCost compares candidates using one consistent synthetic usage.
 // Actual charging still uses provider-reported usage and the immutable snapshot.
 func estimateRouteCost(req *serving.Request, cand *domain.RouteCandidate, snapshot domain.BillingSnapshot) int64 {
-	body := []byte(nil)
-	if req.Envelope != nil {
-		body = req.Envelope.ClientBody
-	}
-	var input struct {
-		MaxTokens           int    `json:"max_tokens"`
-		MaxOutputTokens     int    `json:"max_output_tokens"`
-		MaxCompletionTokens int    `json:"max_completion_tokens"`
-		N                   int    `json:"n"`
-		Size                string `json:"size"`
-	}
-	_ = json.Unmarshal(body, &input)
-	output := 1024
-	if input.MaxTokens > 0 {
-		output = input.MaxTokens
-	}
-	if input.MaxOutputTokens > 0 {
-		output = input.MaxOutputTokens
-	}
-	if input.MaxCompletionTokens > 0 {
-		output = input.MaxCompletionTokens
-	}
-	usage := domain.TokenUsage{PromptTokens: (len(body) + 2) / 3, CompletionTokens: output}
-	if cand.CapabilityType == domain.CapabilityEmbedding || cand.CapabilityType == domain.CapabilityRerank {
-		usage.CompletionTokens = 0
-	}
-	usage.ImageCount = input.N
-	if usage.ImageCount < 1 {
-		usage.ImageCount = 1
-	}
-	usage.ImageResolution = input.Size
+	usage := routeEstimateUsage(req, cand.CapabilityType)
 	breakdown, err := priceBreakdownForCapability(usage, snapshot.AccountEntry, cand.CapabilityType)
 	if err != nil {
 		return math.MaxInt64
 	}
 	return costLineFromBreakdown(breakdown, cand.TenantMultiplier).CostMicro
+}
+
+// The gateway has already decoded JSON and multipart media metadata. Never
+// mutate those counters or promote this estimate to evidence for settlement.
+func routeEstimateUsage(req *serving.Request, capability domain.CapabilityType) domain.TokenUsage {
+	var body []byte
+	if req.Envelope != nil {
+		body = req.Envelope.ClientBody
+	}
+	switch capability {
+	case domain.CapabilityImage:
+		n, size := req.TokenUsage.ImageCount, req.TokenUsage.ImageResolution
+		if n == 0 && size == "" {
+			// Internal callers may provide only an OpenAI JSON envelope.
+			var in struct {
+				N    int    `json:"n"`
+				Size string `json:"size"`
+			}
+			if json.Unmarshal(body, &in) == nil {
+				n, size = in.N, in.Size
+			}
+		}
+		if n < 1 || n > domain.MaxImageOutputCount {
+			n = domain.DefaultImageOutputCount
+		}
+		return domain.TokenUsage{ImageCount: n, ImageResolution: size}
+	case domain.CapabilityVideo:
+		seconds := req.TokenUsage.VideoSeconds
+		if seconds <= 0 {
+			seconds = 1 // Compare unit rates if no duration was supplied.
+		}
+		return domain.TokenUsage{VideoSeconds: seconds, VideoResolution: req.TokenUsage.VideoResolution}
+	}
+
+	usage := domain.TokenUsage{PromptTokens: (len(body) + 2) / 3}
+	if capability == domain.CapabilityEmbedding || capability == domain.CapabilityRerank {
+		return usage
+	}
+	var in struct {
+		MaxTokens           int `json:"max_tokens"`
+		MaxOutputTokens     int `json:"max_output_tokens"`
+		MaxCompletionTokens int `json:"max_completion_tokens"`
+	}
+	_ = json.Unmarshal(body, &in)
+	for _, limit := range []int{in.MaxCompletionTokens, in.MaxOutputTokens, in.MaxTokens, 1024} {
+		if limit > 0 {
+			usage.CompletionTokens = limit
+			break
+		}
+	}
+	return usage
 }
