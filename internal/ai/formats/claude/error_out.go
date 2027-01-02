@@ -46,7 +46,7 @@ func mapErrorType(code string) string {
 		return "not_found_error"
 	case "model_not_authorized", "forbidden":
 		return "permission_error"
-	case "rate_limit_exceeded":
+	case "rate_limit_exceeded", "upstream_capacity_exhausted":
 		return "rate_limit_error"
 	case "quota_exceeded", "insufficient_balance", "quota_reserve_failed":
 		return "billing_error"

@@ -452,3 +452,24 @@ func TestForceStreamKeepsExactToolArguments(t *testing.T) {
 		t.Fatalf("forced stream body=%s", executor.input.Request.Body)
 	}
 }
+
+func TestMessagesCapacityExhaustionIsNotARequestError(t *testing.T) {
+	for _, code := range []string{"upstream_capacity_exhausted", "rate_limit_exceeded"} {
+		for _, stream := range []string{"true", "false"} {
+			g := &Gateway{runtimeEngine: &runExecutorStub{err: &serving.APIError{Status: http.StatusTooManyRequests, Code: code, Message: "try later"}}}
+			r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"public","stream":`+stream+`,"messages":[{"role":"user","content":"sample"}]}`))
+			r = r.WithContext(context.WithValue(r.Context(), runtimeAuthContextKey{}, RuntimeAuth{Subject: coreidentity.Subject{
+				AuthMethod: coreidentity.AuthMethodAPIKey, RequestSource: coreidentity.RequestSourceAPIKey, Scope: coreidentity.ScopeTenant, TenantID: "tenant-a", APIKeyID: "key-1", GroupID: "group-1",
+			}}))
+			w := httptest.NewRecorder()
+			g.handleRuntime(domain.CapabilityChat).ServeHTTP(w, r)
+			var got struct {
+				Type  string
+				Error struct{ Type, Message, Code string }
+			}
+			if json.Unmarshal(w.Body.Bytes(), &got) != nil || w.Code != http.StatusTooManyRequests || got.Type != "error" || got.Error.Type != "rate_limit_error" || got.Error.Message != "try later" || got.Error.Code != "" {
+				t.Fatalf("%s stream=%s status=%d body=%s", code, stream, w.Code, w.Body)
+			}
+		}
+	}
+}

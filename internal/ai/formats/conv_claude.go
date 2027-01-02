@@ -64,7 +64,7 @@ func claudeRequestFrom(body json.RawMessage) (*Request, bool) {
 		"stop", "stop_sequences", "stream", "tools", "tool_choice", "metadata",
 		"thinking", "output_config")
 	if len(builtin) > 0 {
-		req.Extensions.setField("claude", "builtin_tools", mustRaw(builtin))
+		req.claudeWebSearch = &claudeWebSearch{declarations: builtin, choice: obj["tool_choice"]}
 	}
 	return req, true
 }
@@ -667,10 +667,8 @@ func canonicalToolsToClaude(req *Request) []json.RawMessage {
 		emitExtensions(out, t.Extensions, "claude")
 		tools = append(tools, mustRaw(out))
 	}
-	if bucket := req.Extensions.get("claude"); bucket != nil {
-		if arr, ok := decodeArray(bucket["builtin_tools"]); ok {
-			tools = append(tools, arr...)
-		}
+	if req.claudeWebSearch != nil {
+		tools = append(tools, req.claudeWebSearch.declarations...)
 	}
 	return tools
 }

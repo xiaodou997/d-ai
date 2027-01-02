@@ -59,7 +59,7 @@ func EmitRequest(dst FormatID, req *Request, mappedModel string, upstreamStream 
 	case FormatOpenAIChat:
 		return openaiChatRequestTo(req, upstreamStream), nil
 	case FormatOpenAIResponses:
-		return openaiResponsesRequestTo(req, upstreamStream), nil
+		return openaiResponsesRequestTo(req, upstreamStream)
 	case FormatClaudeMessages:
 		return claudeRequestTo(req, upstreamStream), nil
 	case FormatGeminiGenerate:

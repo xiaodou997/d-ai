@@ -79,7 +79,7 @@ func openaiResponsesRequestFrom(body json.RawMessage) (*Request, bool) {
 	return req, true
 }
 
-func openaiResponsesRequestTo(req *Request, upstreamStream bool) json.RawMessage {
+func openaiResponsesRequestTo(req *Request, upstreamStream bool) (json.RawMessage, error) {
 	out := map[string]any{"model": req.Model}
 	if instr := canonicalInstructionsToResponses(req); instr != "" {
 		out["instructions"] = instr
@@ -109,11 +109,22 @@ func openaiResponsesRequestTo(req *Request, upstreamStream bool) json.RawMessage
 	if tc := canonicalTextConfigToResponses(req); tc != nil {
 		out["text"] = tc
 	}
-	if len(req.Tools) > 0 {
-		out["tools"] = canonicalToolsToResponses(req)
-	}
+	tools := canonicalToolsToResponses(req)
 	if req.ToolChoice != nil {
 		out["tool_choice"] = canonicalToolChoiceToResponses(req.ToolChoice)
+	}
+	if search := req.claudeWebSearch; search != nil {
+		hosted, force, err := search.toResponses(req)
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, hosted)
+		if force {
+			out["tool_choice"] = map[string]string{"type": "web_search"}
+		}
+	}
+	if len(tools) > 0 {
+		out["tools"] = tools
 	}
 	if req.Thinking != nil {
 		if r := reasoningConfigToResponses(req.Thinking, req.Model); r != nil {
@@ -122,7 +133,7 @@ func openaiResponsesRequestTo(req *Request, upstreamStream bool) json.RawMessage
 	}
 	emitExtensions(out, req.Extensions, nsResponses)
 	delete(out, "verbosity")
-	return mustRaw(out)
+	return mustRaw(out), nil
 }
 
 // ----------------------------------------------------------------------------

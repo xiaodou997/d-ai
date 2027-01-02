@@ -208,6 +208,8 @@ type Usage struct {
 
 // Request 是规范化后的生成请求。
 type Request struct {
+	// Only populated from actual Messages tool declarations, never from a top-level extension.
+	claudeWebSearch  *claudeWebSearch
 	Model            string
 	Instructions     []Instruction
 	System           string
