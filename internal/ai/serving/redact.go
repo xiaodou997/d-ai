@@ -31,7 +31,7 @@ func RedactInternalErrorDetail(s string) string {
 	}
 	s = RedactCredentialText(s)
 	if len(s) > internalErrorDetailMaxLen {
-		s = s[:internalErrorDetailMaxLen] + "...[truncated]"
+		s = truncateValidUTF8(s, internalErrorDetailMaxLen) + "...[truncated]"
 	}
 	return s
 }

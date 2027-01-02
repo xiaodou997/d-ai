@@ -321,10 +321,19 @@ func classifyWebhookResult(attempt, maxAttempts, statusCode int, err error) deli
 	}
 }
 
-func (e *Engine) finishWebhookDelivery(ctx context.Context, delivery claimedDelivery, outcome deliveryOutcome) {
-	if len(outcome.LastError) > 1024 {
-		outcome.LastError = outcome.LastError[:1024]
+func webhookErrorText(detail string) string {
+	const limit = 1024
+	if len(detail) > limit {
+		detail = detail[:limit]
 	}
+	// A single-byte replacement cannot exceed the original byte budget.
+	return strings.ReplaceAll(strings.ToValidUTF8(detail, "?"), "\x00", "?")
+}
+
+func (e *Engine) finishWebhookDelivery(ctx context.Context, delivery claimedDelivery, outcome deliveryOutcome) {
+	// Error strings may contain arbitrary bytes. A split rune or NUL makes
+	// PostgreSQL reject the entire update and leaves the delivery running.
+	outcome.LastError = webhookErrorText(outcome.LastError)
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	written, err := e.store.finishDelivery(writeCtx, delivery.ID, e.workerID, outcome)
