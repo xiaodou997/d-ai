@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,13 +26,21 @@ func NewUsageRepo(q *dbgen.Queries, pool *pgxpool.Pool) *UsageRepo {
 
 var _ observabilitycontrol.UsageRepository = (*UsageRepo)(nil)
 
+// The queries add their own surrounding wildcards. Treat user-provided
+// characters literally, including PostgreSQL's default LIKE escape.
+var usageNameEscapes = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func usageNameFilter(s string) pgtype.Text {
+	return akText(usageNameEscapes.Replace(s))
+}
+
 func (r *UsageRepo) CountLogs(ctx context.Context, f domain.UsageFilter) (int64, error) {
 	return r.q.CountUsageLogs(ctx, dbgen.CountUsageLogsParams{
 		ErrorsOnly:    f.ErrorsOnly,
 		TenantID:      akText(f.TenantID),
-		TenantName:    akText(f.TenantName),
+		TenantName:    usageNameFilter(f.TenantName),
 		UserID:        akText(f.UserID),
-		UserName:      akText(f.UserName),
+		UserName:      usageNameFilter(f.UserName),
 		ModelCode:     akText(f.ModelCode),
 		RequestStatus: akText(f.RequestStatus),
 		RequestSource: akText(f.RequestSource),
@@ -78,9 +87,9 @@ const usageStatsSQL = `
 func (r *UsageRepo) StatsFor(ctx context.Context, f domain.UsageFilter) (domain.UsageStats, error) {
 	row := r.pool.QueryRow(ctx, usageStatsSQL,
 		akText(f.TenantID),
-		akText(f.TenantName),
+		usageNameFilter(f.TenantName),
 		akText(f.UserID),
-		akText(f.UserName),
+		usageNameFilter(f.UserName),
 		akText(f.ModelCode),
 		akText(f.RequestStatus),
 		akText(f.RequestSource),
@@ -114,11 +123,11 @@ func (r *UsageRepo) ListLogs(ctx context.Context, f domain.UsageFilter, limit, o
 	rows, err := r.q.ListUsageLogs(ctx, dbgen.ListUsageLogsParams{
 		ErrorsOnly:    f.ErrorsOnly,
 		TenantID:      akText(f.TenantID),
-		TenantName:    akText(f.TenantName),
+		TenantName:    usageNameFilter(f.TenantName),
 		Limit:         limit,
 		Offset:        offset,
 		UserID:        akText(f.UserID),
-		UserName:      akText(f.UserName),
+		UserName:      usageNameFilter(f.UserName),
 		ModelCode:     akText(f.ModelCode),
 		RequestStatus: akText(f.RequestStatus),
 		RequestSource: akText(f.RequestSource),
