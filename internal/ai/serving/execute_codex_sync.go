@@ -36,6 +36,7 @@ func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Re
 	if domain.IsResponsesCompactPath(req.ClientPath) {
 		return &precommitError{cause: errUpstreamErrorBody, httpStatus: resp.StatusCode, message: "compaction requires a JSON response"}
 	}
+	outputRepair := newResponsesOutputRepair(req)
 	var size int64
 	for {
 		event, readErr := readUpstreamEvent(reader)
@@ -56,6 +57,9 @@ func (s *ExecuteStep) executeResponsesSyncStream(dc *deadlineController, req *Re
 			outcome := formats.InspectStreamOutcome(event.data, event.event)
 			observeProviderStreamOutcome(req, outcome)
 			observeStreamQuota(req, outcome, event.data, resp.Headers)
+			if repaired := outputRepair.patch(event, outcome, req.ProviderTerminalState); repaired != nil {
+				event.data = repaired
+			}
 			filtered := outcome.ContentFiltered && req.ProviderTerminalState == domain.ProviderTerminalIncomplete
 			if !filtered && (req.ProviderTerminalState == domain.ProviderTerminalFailed || req.ProviderTerminalState == domain.ProviderTerminalIncomplete || req.ProviderTerminalState == domain.ProviderTerminalCancelled) {
 				// A bare error may be followed by a failure snapshot carrying

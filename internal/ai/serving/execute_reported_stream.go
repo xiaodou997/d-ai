@@ -185,6 +185,7 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 		return emit(frames)
 	}
 	choices := newStreamChoiceTracker(req)
+	outputRepair := newResponsesOutputRepair(req)
 	var readErr error
 	var terminalFailure *upstreamSSEEvent
 	filtered := false
@@ -215,6 +216,10 @@ func (s *ExecuteStep) executeReportedStream(dc *deadlineController, req *Request
 			observeProviderStreamOutcome(req, outcome)
 			observeStreamQuota(req, outcome, ev.data, resp.Headers)
 			choices.observe(ev.data, req.Candidate.Protocol)
+			if repaired := outputRepair.patch(ev, outcome, req.ProviderTerminalState); repaired != nil {
+				ev.raw = ev.withData(repaired)
+				ev.data = repaired
+			}
 			finalEvent := frameFinal
 			if req.Candidate.Protocol == domain.ProtocolGeminiGenerate {
 				finalEvent = choices.complete()
