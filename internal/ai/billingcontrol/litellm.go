@@ -20,7 +20,20 @@ const llmCacheTTL = 6 * time.Hour
 const litellmPerMillion = 1_000_000.0
 const DefaultLiteLLMURL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 
+// Only standard token and cache-read rates are published here. A missing
+// cache creation rate uses the existing input-price fallback, not a TTL fee.
+func geminiFlashStandard() LiteLLMModel {
+	return LiteLLMModel{Mode: "chat", InputCostPerToken: 1.5 / litellmPerMillion,
+		OutputCostPerToken: 7.5 / litellmPerMillion, CacheReadInputTokenCost: 0.15 / litellmPerMillion,
+		cacheReadPricePresent: true}
+}
+
 var builtInLiteLLMModels = map[string]LiteLLMModel{
+	// Google Standard, effective 2027-01-01. Hourly cache storage is not
+	// a cache write, and Priority isn't a standard text tariff.
+	// https://aistudio.google.com/docs/pricing#gemini-3.8-flash
+	"gemini-3.6-flash": geminiFlashStandard(),
+	"gemini-3.8-flash": geminiFlashStandard(),
 	// Official standard API rates, checked 2026-12-22. Provider-qualified
 	// models on other endpoints retain their own catalog rates.
 	// https://platform.claude.com/docs/en/models/opus-5-6/overview
@@ -369,6 +382,7 @@ var commonModels = [][]string{
 	{"gemini-3.1-pro-preview"},
 	{"gemini-3.1-pro-preview-customtools"},
 	{"gemini-3.6-flash", "gemini/gemini-3.6-flash"},
+	{"gemini-3.8-flash", "gemini/gemini-3.8-flash"},
 	{"gemini-4-carbon", "gemini/gemini-4-carbon"},
 	{"gemini-4-neon", "gemini/gemini-4-neon"},
 	{"gemini-4-hydrogen", "gemini/gemini-4-hydrogen"},
@@ -564,6 +578,13 @@ func mergedLiteLLMData(remote map[string]LiteLLMModel) map[string]LiteLLMModel {
 		merged[name] = model
 	}
 	for name, model := range builtInLiteLLMModels {
+		// A bare fallback must not shadow a live provider-qualified price
+		// or cause the same Gemini model to be imported twice.
+		if strings.HasPrefix(name, "gemini-") {
+			if live, ok := remote["gemini/"+name]; ok && (live.InputCostPerToken > 0 || live.OutputCostPerToken > 0) {
+				continue
+			}
+		}
 		if _, exists := merged[name]; !exists {
 			merged[name] = model
 		}

@@ -445,15 +445,15 @@ func TestImportFromLiteLLMSkipsImageModels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportFromLiteLLM error = %v", err)
 	}
-	if res.Fetched != 11 || res.Imported != 9 || res.Skipped != 2 {
-		t.Fatalf("result = %+v, want fetched=11 imported=9 skipped=2", res)
+	if res.Fetched != 13 || res.Imported != 11 || res.Skipped != 2 {
+		t.Fatalf("result = %+v, want fetched=13 imported=11 skipped=2", res)
 	}
 	gotCodes := make([]string, 0, len(repo.importedEntries))
 	for _, entry := range repo.importedEntries {
 		gotCodes = append(gotCodes, entry.ModelCode)
 	}
 	slices.Sort(gotCodes)
-	wantCodes := []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "claude-opus-5-6", "claude-sonnet-5-6", "codex-auto-review", "gpt-5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
+	wantCodes := []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "claude-opus-5-6", "claude-sonnet-5-6", "codex-auto-review", "gemini-3.6-flash", "gemini-3.8-flash", "gpt-5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
 	if !slices.Equal(gotCodes, wantCodes) {
 		t.Fatalf("imported model codes = %v, want %v", gotCodes, wantCodes)
 	}
@@ -581,8 +581,8 @@ func TestSyncCommonModelsIncludesBuiltInFallbackModels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncCommonModels error = %v", err)
 	}
-	if res.Synced != 8 {
-		t.Fatalf("synced = %d, want 8", res.Synced)
+	if res.Synced != 10 {
+		t.Fatalf("synced = %d, want 10", res.Synced)
 	}
 	if !slices.Contains(res.Missing, "gpt-5.5") {
 		t.Fatalf("missing = %v, want gpt-5.5 to remain missing", res.Missing)
@@ -593,7 +593,7 @@ func TestSyncCommonModelsIncludesBuiltInFallbackModels(t *testing.T) {
 		gotCodes = append(gotCodes, entry.ModelCode)
 	}
 	slices.Sort(gotCodes)
-	wantCodes := []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "claude-opus-5-6", "claude-sonnet-5-6", "codex-auto-review", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
+	wantCodes := []string{"MiniMax-M4", "MiniMax-M4-Highspeed", "claude-opus-5-6", "claude-sonnet-5-6", "codex-auto-review", "gemini-3.6-flash", "gemini-3.8-flash", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"}
 	if !slices.Equal(gotCodes, wantCodes) {
 		t.Fatalf("imported model codes = %v, want %v", gotCodes, wantCodes)
 	}
@@ -673,13 +673,15 @@ func TestSyncCommonModelsSelectsNewCatalogKeys(t *testing.T) {
 	}
 }
 
-func TestClaude56AndMiniMaxOfficialFallbackPriceReferences(t *testing.T) {
+func TestOfficialFallbackPriceReferences(t *testing.T) {
 	for _, tc := range []struct {
 		code                             string
 		input, output, write, read, long float64
 	}{
 		{"claude-opus-5-6", 4, 20, 5, 0.2, 8},
 		{"claude-sonnet-5-6", 2, 10, 2.5, 0.1, 4},
+		{"gemini-3.6-flash", 1.5, 7.5, 1.5, 0.15, 0},
+		{"gemini-3.8-flash", 1.5, 7.5, 1.5, 0.15, 0},
 		{"MiniMax-M4", 0.8, 3.1, 0.8, 0.05, 0},
 		{"MiniMax-M4-Highspeed", 1.6, 6.2, 1.6, 0.1, 0},
 	} {
@@ -717,5 +719,20 @@ func TestLiteLLMParsesOneHourCacheRateAndExplicitFree(t *testing.T) {
 	}
 	if tokenPriceTiersFromLiteLLM(missing)[0].CacheWrite1hPerToken != nil {
 		t.Fatal("null must not be imported as free")
+	}
+}
+
+func TestGeminiFallbackDoesNotShadowLiveAliases(t *testing.T) {
+	for _, name := range []string{"gemini-3.6-flash", "gemini-3.8-flash"} {
+		for _, key := range []string{name, "gemini/" + name} {
+			remote := LiteLLMModel{Mode: "chat", InputCostPerToken: 0.000002}
+			models := mergedLiteLLMData(map[string]LiteLLMModel{key: remote})
+			if models[key].InputCostPerToken != remote.InputCostPerToken {
+				t.Fatalf("lost remote rate for %s", key)
+			}
+			if _, duplicate := models[name]; key != name && duplicate {
+				t.Fatalf("bare fallback shadowed %s", key)
+			}
+		}
 	}
 }
