@@ -13,6 +13,7 @@ import { DsFilterBar, DsPagination, DsTable, DsTag, type DsTableColumn } from '@
 import { formatMultiplier } from '@/platform/ai/utils'
 import type { PriceBookRecord } from '@/features/ai/price-books/pricingTypes'
 import { firstActivePriceBookId } from '@/features/ai/price-books/priceBookSelection'
+import LineStatusCards from '@/features/ai/upstream-stability/LineStatusCards.vue'
 import { useUpstreamStability } from '@/features/ai/upstream-stability/useUpstreamStability'
 import type { StabilityWindow } from '@/features/ai/upstream-stability/api'
 import UpstreamAccountStatusControl from './components/UpstreamAccountStatusControl.vue'
@@ -217,6 +218,7 @@ onMounted(async () => {
   <div class="page-container accounts-view">
     <PortalPagePanel :icon="Database" :breadcrumbs="[{ label: '智能服务' }, { label: '网关配置' }, { label: '上游账号' }]" description="查找、比较和管理上游账号；每个账号对应一个端点，进入详情统一编辑连接、配置模型及查看运行诊断。" fill>
       <template #actions>
+        <LineStatusCards kind="direct_upstream" :resources="accounts" />
         <el-button :icon="Refresh" :loading="loading" @click="refreshWorkspace">刷新</el-button>
         <el-button :icon="Upload" @click="openImportDialog">导入</el-button>
         <el-button :icon="Download" :disabled="!selectedExportAccounts.length" @click="openExportDialog">导出<span v-if="selectedExportAccounts.length">（{{ selectedExportAccounts.length }}）</span></el-button>

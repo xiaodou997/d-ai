@@ -1,10 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { stabilityApi } from '@/features/ai/upstream-stability/api'
 import CredentialPoolsWorkspace from './CredentialPoolsWorkspace.vue'
 
 const api = vi.hoisted(() => ({ listCredentialPools: vi.fn(), listPriceBooks: vi.fn(), listPoolCredentials: vi.fn(), createPoolCredential: vi.fn(), getPoolAvailableModels: vi.fn() }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ userInfo: { sub: 'admin' } }) }))
 vi.mock('@/api/aiAdmin', () => ({ aiAdminApi: api }))
+vi.mock('@/features/ai/upstream-stability/api', () => ({ stabilityApi: { list: vi.fn() } }))
 vi.mock('@/features/ai/upstream-stability/useUpstreamStability', async () => {
   const { ref } = await import('vue')
   return { useUpstreamStability: () => ({ items: ref([]) }) }
@@ -14,13 +17,13 @@ vi.mock('@/features/ai/upstream-stability/StabilityBadge.vue', () => ({ default:
 vi.mock('@/features/ai/upstream-model-bindings/UpstreamModelBindingsPanel.vue', () => ({ default: { template: '<div/>' } }))
 vi.mock('./PoolAccountEditorDialog.vue', () => ({ default: { template: '<div/>' } }))
 const Slot = defineComponent({ template: '<section><slot name="actions"/><slot/><slot name="footer"/></section>' })
-vi.mock('@/platform', () => ({ PortalPagePanel: { template: '<main><slot/></main>' }, PortalContentCard: { template: '<section><slot name="actions"/><slot/></section>' } }))
+vi.mock('@/platform', () => ({ PortalPagePanel: { template: '<main><slot name="actions"/><slot/></main>' }, PortalContentCard: { template: '<section><slot name="actions"/><slot/></section>' } }))
 const pools = ['A', 'B'].map(id => ({ id, name: `Pool ${id}`, fixed_provider_type: 'codex', status: 'active', oauth_strategy: 'round_robin' }))
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done }); return { promise, resolve } }
 async function mountWorkspace() {
   const wrapper = mount(CredentialPoolsWorkspace, { global: { directives: { loading: {} }, stubs: {
     DsTable: defineComponent({ props: ['rows'], template: '<div class="credentials"><div v-for="row in rows" :key="row.id" :data-id="row.id">{{ row.name }}<slot name="cell-models" :row="row"/></div></div>' }),
-    DsTag: Slot, DsEmpty: Slot, DsNumberInput: true,
+    teleport: true, DsTag: Slot, DsEmpty: Slot, DsNumberInput: true,
     ElDialog: defineComponent({ props: ['modelValue', 'title'], template: '<section v-if="modelValue" :aria-label="title"><slot/><slot name="footer"/></section>' }),
     ElTabs: Slot, ElTabPane: Slot, ElForm: Slot, ElFormItem: Slot, ElSelect: Slot, ElOption: true,
     ElInput: true, ElDatePicker: true, ElSwitch: true, ElTag: Slot,
@@ -36,6 +39,16 @@ describe('credential pool workspace', () => {
     api.listPoolCredentials.mockReset().mockResolvedValue({ items: [] })
     api.createPoolCredential.mockReset().mockResolvedValue({})
     api.getPoolAvailableModels.mockReset().mockResolvedValue({ models: [], accounts: [] })
+  })
+  it('opens status cards for pools, not individual OAuth credentials', async () => {
+    vi.mocked(stabilityApi.list).mockResolvedValue({ items: [] })
+    const wrapper = await mountWorkspace()
+    await wrapper.findAll('button').find(el => el.text() === '线路状态')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role=dialog] h2').text()).toBe('账号池线路状态')
+    expect(wrapper.findAll('article h3').map(el => el.text())).toEqual(['Pool A', 'Pool B'])
+    expect(vi.mocked(stabilityApi.list).mock.calls.map(([kind, w]) => [kind, w])).toEqual([['oauth_pool', '24h'], ['oauth_pool', '7d']])
+    wrapper.unmount()
   })
   it('ignores late credentials from an earlier pool selection', async () => {
     const old = deferred<{ items: { id: string; name: string }[] }>()

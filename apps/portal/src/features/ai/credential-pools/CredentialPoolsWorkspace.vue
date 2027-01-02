@@ -27,6 +27,7 @@ import UpstreamModelBindingsPanel from '@/features/ai/upstream-model-bindings/Up
 
 import StabilityBadge from '@/features/ai/upstream-stability/StabilityBadge.vue'
 import UpstreamStabilityPanel from '@/features/ai/upstream-stability/UpstreamStabilityPanel.vue'
+import LineStatusCards from '@/features/ai/upstream-stability/LineStatusCards.vue'
 import { useUpstreamStability } from '@/features/ai/upstream-stability/useUpstreamStability'
 const stability = useUpstreamStability('oauth_pool')
 const stabilityById = computed(() => new Map(stability.items.value.map(item => [item.resource_id, item])))
@@ -453,6 +454,7 @@ const expiryTone = (ms: any) => {
       description="按 Provider 类型管理 OAuth Token、公共模型、结算价格表和租户扣费倍率。"
       fill
     >
+      <template #actions><LineStatusCards kind="oauth_pool" :resources="allPools" /></template>
       <!-- 工作台主体:body 无内边距,用 24px 容器承载左右两栏 -->
       <div class="pools-body">
         <!-- Left: Provider type tabs + pool list -->

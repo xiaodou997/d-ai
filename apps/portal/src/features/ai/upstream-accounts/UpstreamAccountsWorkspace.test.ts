@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   updateUpstreamAccountStatus: vi.fn()
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ userInfo: { sub: 'admin' } }) }))
 vi.mock('@/api/aiAdmin', () => ({ aiAdminApi: api }))
 vi.mock('@/features/ai/upstream-stability/api', () => ({ stabilityApi: { list: vi.fn(), detail: vi.fn(), resume: vi.fn() } }))
 vi.mock('@/platform', () => ({
@@ -57,6 +58,7 @@ async function mountPage(path = '/admin/ai/upstreams/accounts') {
       plugins: [router],
       directives: { loading: {} },
       stubs: {
+        teleport: true,
         ElButton: defineComponent({ emits: ['click'], template: '<button @click="$emit(\'click\')"><slot/></button>' }),
         ElInput: InputStub,
         ElSelect: SelectStub,
@@ -103,6 +105,18 @@ describe('UpstreamAccountsWorkspace', () => {
     expect(table.findAll('thead th').map(cell => cell.text())).toContain('描述')
     expect(table.findAll('thead th').map(cell => cell.text())).not.toContain('端点')
     expect(table.find('.description-cell').attributes('title')).toBe('Description 1')
+    wrapper.unmount()
+  })
+
+  it('opens the direct account comparison from the list without fetching per-account details', async () => {
+    const { wrapper } = await mountPage()
+    vi.mocked(stabilityApi.list).mockClear()
+    await wrapper.findAll('button').find(el => el.text() === '线路状态')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role=dialog] h2').text()).toBe('上游账号线路状态')
+    expect(wrapper.findAll('article h3').map(el => el.text())).toEqual(['Account 1', 'Account 2'])
+    expect(vi.mocked(stabilityApi.list).mock.calls.map(([kind, w]) => [kind, w])).toEqual([['direct_upstream', '24h'], ['direct_upstream', '7d']])
+    expect(stabilityApi.detail).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
